@@ -31,12 +31,12 @@ Decision: target **net8.0-windows** (matches Bloxstrap; runtime already present)
 - [ ] `.gitignore` (VS/dotnet), solution file, initial git commit
 - **Exit:** `dotnet build` green; empty WPF window launches elevated.
 
-## Phase 1 — Core foundation
+## Phase 1 — Core foundation ✅
 **Goal:** settings + storage + logging.
-- [ ] `Storage/AppPaths` → `%LOCALAPPDATA%\Zox` layout (settings.json, flags.json, presets/, cache/)
-- [ ] `Storage/SettingsStore` — JSON settings (defaults: port of v3.1 DEFAULT_SETTINGS)
-- [ ] `Logging/EventSink` — thread-safe log event bus the UI can subscribe to
-- **Exit:** unit tests for settings round-trip + defaults.
+- [x] `Storage/AppPaths` → `%LOCALAPPDATA%\Zox` layout (settings.json, flags.json, presets/, cache/)
+- [x] `Storage/SettingsStore` — JSON settings (defaults: port of v3.1 DEFAULT_SETTINGS)
+- [x] `Logging/EventSink` — thread-safe log event bus the UI can subscribe to
+- **Exit:** unit tests for settings round-trip + defaults. (17/17 tests passing)
 
 ## Phase 2 — Memory engine port (from vanta_injector.py)
 **Goal:** the proven write engine in C#.
