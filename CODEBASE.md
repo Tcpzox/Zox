@@ -139,8 +139,10 @@ zox/
 
 - `%LOCALAPPDATA%\Zox\` — settings.json, flags.json, overrides.json, presets/,
   cache/, logs/YYYY-MM-DD.log (created on app start)
-- NOTE: this folder pre-existed with FOREIGN files (fflag_database.json,
-  old-schema settings) — user was asked, unresolved. Loader tolerates junk.
+- The foreign-files mystery was resolved 2026-10-02: the folder came from the
+  user's OTHER Zox-named project; they OK'd deletion and it was wiped. Sibling
+  folders Zoxa / com.zox.app / zox_finalv2 belong to that other project and
+  were intentionally left untouched.
 
 ## Gotchas learned the hard way (don't re-trip)
 
