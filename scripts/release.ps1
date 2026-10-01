@@ -10,7 +10,11 @@
 [CmdletBinding()]
 param(
     [switch]$Sign,
-    [string]$Version = ""
+    [string]$Version = "",
+    # Self-contained bundles the whole .NET runtime (~70 MB exe, runs anywhere).
+    # Default (like Bloxstrap): framework-dependent (~15-20 MB, needs the
+    # free .NET 8 Desktop Runtime installed on the target machine).
+    [switch]$SelfContained
 )
 
 $ErrorActionPreference = "Stop"
@@ -20,14 +24,20 @@ try {
     $extraArgs = @()
     if ($Version) { $extraArgs += @("-p:Version=$Version") }
 
-    Write-Host "Publishing Zox (win-x64, self-contained single-file)..."
+    if ($SelfContained) {
+        Write-Host "Publishing Zox (win-x64, SELF-CONTAINED single-file)..."
+    }
+    else {
+        Write-Host "Publishing Zox (win-x64, framework-dependent single-file)..."
+    }
+    # single-file compression is only supported self-contained
+    $compression = if ($SelfContained) { "true" } else { "false" }
     dotnet publish src/Zox.App/Zox.App.csproj `
         -c Release -r win-x64 `
-        --self-contained true `
         -p:PublishSingleFile=true `
         -p:PublishTrimmed=false `
         -p:IncludeNativeLibrariesForSelfExtract=true `
-        -p:EnableCompressionInSingleFile=true `
+        -p:EnableCompressionInSingleFile=$compression `
         @extraArgs
     if ($LASTEXITCODE -ne 0) {
         Write-Error "dotnet publish failed (exit $LASTEXITCODE)."

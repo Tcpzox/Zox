@@ -17,6 +17,9 @@ public partial class App : Application
         var paths = AppPaths.Instance;
         paths.EnsureDirectories();
 
+        // attach the file logger FIRST so the startup line is captured
+        Log.Event += (_, evt) => AppendLogFile(evt);
+
         var store = new SettingsStore();
         bool loadedOk = true;
         Settings = store.Load();
@@ -28,8 +31,6 @@ public partial class App : Application
         Log.Info($"Zox started — data: {paths.Root}");
         if (!loadedOk)
             Log.Warn("Could not write settings.json (permissions?)");
-
-        Log.Event += (_, evt) => AppendLogFile(evt);
     }
 
     /// <summary>Fire-and-forget file log; failures must never crash the app.</summary>
