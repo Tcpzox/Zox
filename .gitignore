@@ -18,3 +18,9 @@ Thumbs.db
 # Test results
 TestResults/
 *.trx
+
+# Signing material — NEVER commit certificates or secrets
+*.pfx
+*.p12
+*.snk
+SHA256SUMS.txt.tmp

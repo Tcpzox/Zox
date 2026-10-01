@@ -10,7 +10,26 @@
     <RootNamespace>Zox.App</RootNamespace>
     <AssemblyName>Zox</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <ApplicationIcon>Assets\AppIcon.ico</ApplicationIcon>
+
+    <!-- ============================================================
+         Version + Windows metadata (SINGLE authoritative source).
+         Override on the CLI / CI:  -p:Version=1.2.3
+         ============================================================ -->
+    <Version>0.1.0</Version>
+    <VersionSuffix Condition="'$(VersionSuffix)' == ''"></VersionSuffix>
+    <Product>Zox</Product>
+    <Description>Zox Roblox Launcher and FastFlag Manager</Description>
+    <!-- AssemblyTitle maps to the Explorer "File description" field -->
+    <AssemblyTitle>Zox Roblox Launcher and FastFlag Manager</AssemblyTitle>
+    <!-- Publisher is intentionally configurable; set in CI or Directory.Build.props,
+         never hardcoded here until the official publisher name exists. -->
+    <Company Condition="'$(Company)' == ''"></Company>
+    <Copyright>Copyright © Zox contributors</Copyright>
+    <!-- OriginalFilename derives from AssemblyName (Zox.exe) automatically. -->
+
+    <!-- Executable icon: generated from branding/favicon.svg by
+         branding/convert.py. Linked so the master asset lives in branding/. -->
+    <ApplicationIcon>..\..\branding\zox.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
@@ -20,6 +39,12 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Zox.Core\Zox.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Ship the .ico next to the exe as well (shortcuts / installers pick it up). -->
+    <None Include="..\..\branding\zox.ico" Link="Assets\Branding\zox.ico"
+          CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>
