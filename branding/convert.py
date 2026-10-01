@@ -215,14 +215,11 @@ def rgba_to_dib(w: int, h: int, rgba: bytes) -> bytes:
 
 
 def center_on_square(w: int, h: int, rgba: bytes, size: int) -> tuple[int, int, bytes]:
-    """Paste the rendered glyph (w x h) centered on a transparent size x square.
-    The glyph's height rounds up 1px past the canvas at small sizes (e.g.
-    16/0.894 = 17.9 -> 18), so it's cropped to fit by copying only the rows
-    that land inside the canvas - visually lossless at these sizes."""
-    if h > size:
-        h = size                              # crop overflow rows
-    if w > size:
-        raise ValueError(f"glyph width {w} exceeds canvas {size}")
+    """Paste the rendered glyph (w x h, h <= w) centered on a transparent
+    size x size canvas. The render is height-fit, so the glyph must never
+    exceed the canvas in either dimension - abort loudly if it does."""
+    if h > size or w > size:
+        raise ValueError(f"glyph {w}x{h} does not fit {size}x{size} canvas")
     canvas = bytearray(size * size * 4)
     y_off = (size - h) // 2
     x_off = (size - w) // 2
@@ -240,9 +237,11 @@ def build_ico(chrome: Path) -> None:
 
     entries: list[tuple[int, int, bytes]] = []   # (size, bytesInRes, image)
     for size in BMP_SIZES + PNG_SIZES:
-        # render the glyph at natural aspect, then center on a square canvas
-        gw = size
-        gh = max(1, round(size / aspect))
+        # The Zox mark is TALLER than wide (aspect ~0.894). Fit by HEIGHT -
+        # the limiting dimension - so the full glyph (bottom bar included)
+        # always fits the square canvas, then center horizontally.
+        gh = size
+        gw = max(1, round(size * aspect))
         w, h, rgba = render_rgba(chrome, svg, gw, gh)
         w, h, rgba = center_on_square(w, h, rgba, size)
         if size in PNG_SIZES:
