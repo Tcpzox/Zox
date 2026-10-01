@@ -29,8 +29,15 @@
       </ui:TitleBar.Header>
     </ui:TitleBar>
 
-    <TextBlock Grid.Row="1" Text="Zox — Phase 0 scaffold"
-               HorizontalAlignment="Center" VerticalAlignment="Center"
-               FontSize="18" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+    <StackPanel Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center">
+      <TextBlock Text="Engine ready — UI arrives in Phase 5"
+                 FontSize="18" FontWeight="SemiBold"
+                 Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                 HorizontalAlignment="Center" />
+      <TextBlock Text="Phase 0 scaffold · Phase 1 storage/settings/log · Phase 2 memory engine"
+                 FontSize="12" Margin="0,8,0,0"
+                 Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                 HorizontalAlignment="Center" />
+    </StackPanel>
   </Grid>
 </ui:FluentWindow>
