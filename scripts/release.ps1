@@ -34,7 +34,21 @@ try {
     }
 
     $publishDir = "src/Zox.App/bin/Release/net8.0-windows/win-x64/publish"
-    Write-Host "Published to $publishDir"
+    $exe = Join-Path $publishDir "Zox.exe"
+    if (-not (Test-Path $exe)) {
+        Write-Error "Publish succeeded but Zox.exe not found at $exe"
+    }
+
+    # Copy to an easy-to-find dist/ folder at the repo root
+    $distDir = Join-Path $repoRoot "dist"
+    New-Item -ItemType Directory -Force -Path $distDir | Out-Null
+    Copy-Item $exe (Join-Path $distDir "Zox.exe") -Force
+    $distExe = Join-Path $distDir "Zox.exe"
+
+    $sizeMb = [math]::Round((Get-Item $distExe).Length / 1MB, 1)
+    Write-Host ""
+    Write-Host "Zox.exe ($sizeMb MB) copied to: $distExe"
+    Write-Host "(also at: $exe)"
 
     if ($Sign) {
         Write-Host "Signing release..."
