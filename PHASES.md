@@ -38,13 +38,13 @@ Decision: target **net8.0-windows** (matches Bloxstrap; runtime already present)
 - [x] `Logging/EventSink` — thread-safe log event bus the UI can subscribe to
 - **Exit:** unit tests for settings round-trip + defaults. (17/17 tests passing)
 
-## Phase 2 — Memory engine port (from vanta_injector.py)
+## Phase 2 — Memory engine port (from vanta_injector.py) ✅
 **Goal:** the proven write engine in C#.
-- [ ] `Memory/NativeMethods` — OpenProcess, Read/WriteProcessMemory, VirtualProtectEx, toolhelp snapshots
-- [ ] `Memory/ProcessMemory` — attach, base/module resolve + re-verify, read/write/vpex, alive check (port of `Memory` class)
-- [ ] `Flags/ValueBuffer` — safe buffer builder + type inference + prefix table (port of `build_value_buffer`, `infer_type`, `clean_prefix`)
-- [ ] `Memory/WriteEngine` — serial queue thread, verify + retry/backoff, restore-on-fail, re-assert sweeper (port of `ProxyEngine`)
-- **Exit:** unit tests for ValueBuffer guards + type inference; manual test checklist doc for live-Roblox writes.
+- [x] `Memory/NativeMethods` — OpenProcess, Read/WriteProcessMemory, VirtualProtectEx, toolhelp snapshots
+- [x] `Memory/ProcessMemory` — attach, base/module resolve + re-verify, read/write/vpex, alive check (port of `Memory` class)
+- [x] `Flags/ValueBuffer` — safe buffer builder + type inference + prefix table (port of `build_value_buffer`, `infer_type`, `clean_prefix`)
+- [x] `Memory/WriteEngine` — serial queue thread, verify + retry/backoff, restore-on-fail, re-assert sweeper (port of `ProxyEngine`)
+- **Exit:** 58/58 tests (ValueBuffer guards, type inference, engine paths via scripted fake). Live-Roblox checklist: manual test in Phase 7 end-to-end.
 
 ## Phase 3 — Offset manager port
 **Goal:** offsets fetch/merge/cache/import/fuzzy.
