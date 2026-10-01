@@ -1,0 +1,16 @@
+<ui:FluentWindow x:Class="Zox.App.Windows.LauncherWindow"
+                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                 xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+                 Title="Zox"
+                 Width="720" Height="480"
+                 WindowStartupLocation="CenterScreen"
+                 ExtendsContentIntoTitleBar="True"
+                 WindowBackdropType="Mica">
+  <Grid>
+    <ui:TitleBar Title="Zox" />
+    <TextBlock Text="Zox — Phase 0 scaffold"
+               HorizontalAlignment="Center" VerticalAlignment="Center"
+               FontSize="18" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+  </Grid>
+</ui:FluentWindow>

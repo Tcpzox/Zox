@@ -1,0 +1,20 @@
+# Build artifacts
+bin/
+obj/
+publish/
+dist/
+
+# IDE
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+
+# OS
+Thumbs.db
+.DS_Store
+
+# Test results
+TestResults/
+*.trx

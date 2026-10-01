@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Zox.App/Zox.App.csproj" />
+    <Project Path="src/Zox.Core/Zox.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Zox.Core.Tests/Zox.Core.Tests.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,100 @@
+# Zox — Phase Plan
+
+Build order. One phase at a time; each phase ends with a green build and a
+short manual test before moving on. `PLAN.md` holds the architecture this
+refers to.
+
+## Device check (2026-10-01)
+
+| Requirement | Status |
+|---|---|
+| .NET SDK | ✅ 10.0.112 (can build net8.0-windows; ref packs via NuGet) |
+| WindowsDesktop runtime | ✅ 8.0.31 (app runs without self-contained deploy) |
+| Git | ✅ 2.55.0 |
+| winget | ✅ 1.29.380 (fallback installer source) |
+| OS | Windows (win32) — WPF OK |
+
+Decision: target **net8.0-windows** (matches Bloxstrap; runtime already present).
+
+## Ground rules
+- Every phase: `dotnet build` clean, no warnings-as-errors violations, run/test what's testable.
+- Zox.Core stays UI-free and Win32-P/Invoke-only via a thin `Native` layer — no WPF references.
+- Admin: `app.manifest` with `requireAdministrator`. Dev runs will UAC-prompt each time — expected.
+- No Roblox on this machine assumption: all pure logic (parsers, buffers, resolvers) gets unit tests; memory-write paths get a manual checklist for when Roblox is available.
+
+---
+
+## Phase 0 — Scaffold
+**Goal:** empty solution that builds and runs.
+- [ ] `zox/src/Zox.App` (WPF, net8.0-windows) + `zox/src/Zox.Core` (classlib) + `zox/tests/Zox.Core.Tests` (xunit)
+- [ ] NuGet: `WPF-UI`, `CommunityToolkit.Mvvm` (App); app.manifest (requireAdministrator) + icon placeholder
+- [ ] `.gitignore` (VS/dotnet), solution file, initial git commit
+- **Exit:** `dotnet build` green; empty WPF window launches elevated.
+
+## Phase 1 — Core foundation
+**Goal:** settings + storage + logging.
+- [ ] `Storage/AppPaths` → `%LOCALAPPDATA%\Zox` layout (settings.json, flags.json, presets/, cache/)
+- [ ] `Storage/SettingsStore` — JSON settings (defaults: port of v3.1 DEFAULT_SETTINGS)
+- [ ] `Logging/EventSink` — thread-safe log event bus the UI can subscribe to
+- **Exit:** unit tests for settings round-trip + defaults.
+
+## Phase 2 — Memory engine port (from vanta_injector.py)
+**Goal:** the proven write engine in C#.
+- [ ] `Memory/NativeMethods` — OpenProcess, Read/WriteProcessMemory, VirtualProtectEx, toolhelp snapshots
+- [ ] `Memory/ProcessMemory` — attach, base/module resolve + re-verify, read/write/vpex, alive check (port of `Memory` class)
+- [ ] `Flags/ValueBuffer` — safe buffer builder + type inference + prefix table (port of `build_value_buffer`, `infer_type`, `clean_prefix`)
+- [ ] `Memory/WriteEngine` — serial queue thread, verify + retry/backoff, restore-on-fail, re-assert sweeper (port of `ProxyEngine`)
+- **Exit:** unit tests for ValueBuffer guards + type inference; manual test checklist doc for live-Roblox writes.
+
+## Phase 3 — Offset manager port
+**Goal:** offsets fetch/merge/cache/import/fuzzy.
+- [ ] `Offsets/OffsetSource` — 3 remote sources, retry, merge union
+- [ ] `Offsets/OffsetCache` — last-good JSON cache
+- [ ] `Offsets/OffsetParser` — HPP regex + JSON import (file/clipboard)
+- [ ] `Offsets/OffsetResolver` — exact → case-insensitive → prefix variants → unique substring (fuzzy)
+- **Exit:** unit tests for HPP/JSON parsing + fuzzy resolution against sample fixtures.
+
+## Phase 4 — Deployment (Bloxstrap mechanics)
+**Goal:** install/update Roblox like a bootstrapper.
+- [ ] `Deployment/VersionCheck` — clientsettingscdn v2 WindowsPlayer → clientVersionUpload GUID
+- [ ] `Deployment/PackageManifest` — rbxPkgManifest parser (4-line records), MD5
+- [ ] `Deployment/CdnClient` — setup.rbxcdn.com with fallbacks (setup-ak, setup-cf, S3)
+- [ ] `Deployment/PackageMap` — package→directory table (ported from Bloxstrap source, MIT)
+- [ ] `Deployment/RobloxInstaller` — download w/ progress, extract, WebView2 conditional, launch `--app`
+- **Exit:** unit tests for manifest parsing; live download tested manually.
+
+## Phase 5 — Launcher hub
+**Goal:** the first window the user sees.
+- [ ] `Launch/BootstrapperScanner` — find Roblox + Voidstrap/Frostap/Bloxstrap under %LOCALAPPDATA%, cache results, custom path picker
+- [ ] `LauncherWindow` — two big option cards: **Launch Roblox** / **Open Manager**; source dropdown + rescan
+- **Exit:** launches selected Roblox exe; opens MainWindow stub.
+
+## Phase 6 — Main shell
+**Goal:** the screenshot layout.
+- [ ] `MainWindow` — FluentWindow: dark titlebar (logo, nav, version badge, window controls), NavigationView sidebar (Home / FastFlags / Flag Editor / Presets / Settings / About), bottom action bar (Roblox status chip, Save and Launch, Save, Close)
+- [ ] Theme resources, Inter font embedded, Lucide icon set (SVG→XAML)
+- [ ] `Pages/HomePage` — dashboard: Roblox status, offsets status, quick actions
+- **Exit:** navigation works, theme matches screenshot structure.
+
+## Phase 7 — FastFlags pages
+**Goal:** full injector UI.
+- [ ] `Pages/FastFlagsPage` — flag table (status/offset columns), import/merge + drag-drop, search, select all/none
+- [ ] Inject flow — progress bar, live statuses (OK/REVERTED/REJECTED/UNSAFE/NO OFFSET), Undo, Verify All, Re-inject, single-inject via inline edit
+- [ ] `Pages/FlagEditorPage` — official flag browser (fetch + cache + search + add)
+- [ ] Roblox watcher service — attach, PID chip, auto-inject on detection
+- **Exit:** end-to-end: import JSON → inject into live Roblox → statuses correct (manual test with Roblox).
+
+## Phase 8 — Presets, Settings, migration, polish
+**Goal:** parity with v3.1 + extras.
+- [ ] Presets page (save/load/delete), overrides management
+- [ ] Settings page — all engine toggles/delays, launch source picker, re-scan
+- [ ] Vanta data import (one-time: flags, presets, offset cache from %LOCALAPPDATA%\Vanta)
+- [ ] About page (version, licenses: WPF-UI, Lucide, Inter, Bloxstrap port attribution)
+- **Exit:** feature parity checklist vs vanta_injector.py ticked off.
+
+## Phase 9 — Packaging
+**Goal:** distributable exe.
+- [ ] `dotnet publish` single-file self-contained, win-x64, compression
+- [ ] Icon (.ico generated for Zox), version info (AssemblyName Zox, FileVersion, Product)
+- [ ] Release notes + build script (`build.ps1`)
+- **Exit:** `dist/Zox.exe` runs clean on this machine from a fresh path.
