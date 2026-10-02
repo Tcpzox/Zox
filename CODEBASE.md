@@ -35,9 +35,9 @@ plus Bloxstrap-style Roblox install/update mechanics.
 | 8 Presets/Settings/Vanta migration/About | todo |
 | 9 Packaging (publish script exists; installer polish) | todo |
 
-Build/test: `dotnet build Zox.slnx` / `dotnet test Zox.slnx` (206 tests green,4 live skipped).
-Live: `ZOX_LIVE_ROBLOX=1 dotnet test --filter "FullyQualifiedName~Live"` — attaches to a
-running RobloxPlayerBeta and WRITES to it. Start Roblox first.
+Build/test: `dotnet build Zox.slnx` / `dotnet test Zox.slnx` (207 tests green, 6 live skipped).
+Live: `ZOX_LIVE_ROBLOX=1 dotnet test --filter "FullyQualifiedName~Live"` — writes to a
+running RobloxPlayerBeta and downloads a full install into temp. Start Roblox first.
 Release exe: `pwsh scripts/release.ps1` → `zox/dist/Zox.exe` (~5.8 MB,
 framework-dependent; `-SelfContained` switch embeds the runtime).
 
@@ -176,6 +176,9 @@ zox/
     │                      LiveFactAttribute skips them otherwise. Verified 2026-10-02:
     │                      module attach + MZ header, 5 DFInt flag injections, re-assert
     │                      sweeper, VerifyWrites mode. THEY WRITE TO A REAL GAME PROCESS
+    │                      LiveInstallTests additionally downloads and installs the whole
+    │                      218 MB package set into a throwaway temp root and asserts the
+    │                      resulting tree against PackageMap (20 installed, 2 skipped)
     ├── Launch/              BootstrapperScannerTests (all four launcher layouts, RblxVersions,
     │                      newest-first ordering, custom path, stale-selection fallback)
     ├── Deployment/         PackageManifestTests (fixture captured from the LIVE CDN, version
@@ -265,14 +268,22 @@ zox/
     Roblox test. If you add a Win32 struct with a string array, check
     `Marshal.SizeOf` against the documented size.
 15. **Live tests are opt-in.** `ZOX_LIVE_ROBLOX=1` gates
-    `tests/Zox.Core.Tests/Live/*`; plain `dotnet test` skips them (206 passed /
-    4 skipped). They write to a REAL Roblox process — don't run them blind.
+    `tests/Zox.Core.Tests/Live/*`; plain `dotnet test` skips them (207 passed /
+    6 skipped). Two of them WRITE to a real Roblox process and one DOWNLOADS +
+    installs ~218 MB into a throwaway temp dir — your real install is never
+    touched, but don't run them blind.
+16. **Roblox packages contain POSIX ABSOLUTE directory entries** — the real
+    content-avatar.zip has "/", "/abilities/", "/animations/", … Leading "/"
+    becomes a leading "\" on Windows, where Path.Combine(target, "\") is
+    ROOTED and discards the target entirely. Strip leading separators BEFORE
+    combining, then still validate against the root. Found by the live install
+    test; the hand-built unit-test zips were all clean and never hit it.
 
 ## Commands cheat-sheet
 
 ```powershell
 dotnet build zox/Zox.slnx            # build
-dotnet test zox/Zox.slnx             # 206 tests (4 live skipped)
+dotnet test zox/Zox.slnx             # 207 tests (6 live skipped)
 pwsh -c '$env:ZOX_LIVE_ROBLOX=1; dotnet test zox/Zox.slnx --filter "FullyQualifiedName~Live"'  # needs Roblox running
 pwsh zox/scripts/release.ps1         # → zox/dist/Zox.exe (5.8 MB, needs .NET 8 Desktop Runtime)
 pwsh zox/scripts/release.ps1 -SelfContained   # ~70 MB zero-dependency variant

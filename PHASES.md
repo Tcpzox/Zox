@@ -70,12 +70,12 @@ Decision: target **net8.0-windows** (matches Bloxstrap; runtime already present)
 - [x] `Deployment/PackageMap` — full table derived empirically from a real install (Bloxstrap's
       own one-entry map is wrong; see CODEBASE.md gotcha 11)
 - [x] `Deployment/RobloxInstaller` — install/cleanup/launch, WebView2 conditional, zip-slip guard
-- **Exit:** 190/190 tests. Manifest parsing, URL construction, mirror fallback, MD5 rejection
-  and extraction are unit-tested. Verified against the live network AND against a real
-  install on 2026-10-02: endpoint shape, manifest text format, one real package download
-  (bytes + MD5 matched), the signature-keyed Downloads cache, and the full package→directory
-  map derived from the extracted tree. **No install has yet been run by this code** — the
-  first end-to-end install is still a manual test.
+- **Exit:** ✅ **LIVE INSTALL DONE 2026-10-02.** 207 unit tests + 8 live tests. The end-to-end
+  install ran for real: fetched the manifest (22 packages), downloaded 218 MB with MD5
+  verification, extracted 20 packages, skipped 2, and asserted all 22 expected paths against
+  PackageMap — the tree matches. Installed into a throwaway temp root; the user's real
+  Voidstrap install was not touched. This surfaced a genuine bug: Roblox packages contain
+  POSIX absolute directory entries ("/", "/abilities/") which are ROOTED on Windows.
 
 ## Phase 5 — Launcher hub ✅
 **Goal:** the first window the user sees.

@@ -210,15 +210,25 @@ public sealed class RobloxInstaller
         using var zip = ZipFile.OpenRead(zipPath);
         foreach (var entry in zip.Entries)
         {
-            // Entries ending in '/' are directory markers.
-            string entryPath = entry.FullName.Replace('/', Path.DirectorySeparatorChar);
+            // Roblox packages use POSIX-style ABSOLUTE directory entries — the
+            // real content-avatar.zip contains "/", "/abilities/", "/animations/"
+            // and so on. On Windows a leading "\" is ROOTED, so Path.Combine()
+            // silently discards the target and yields "\", which escapes the
+            // install directory. Strip leading separators first, then validate.
+            string entryPath = entry.FullName
+                .Replace('/', Path.DirectorySeparatorChar)
+                .TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+
+            if (entryPath.Length == 0)
+                continue;                       // the bare "/" root marker
+
             string destination = Path.GetFullPath(Path.Combine(target, entryPath));
 
             if (!destination.StartsWith(rootFull, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException(
                     $"{packageName}: entry '{entry.FullName}' escapes the target directory");
 
-            if (entry.FullName.EndsWith('/'))
+            if (entryPath.EndsWith(Path.DirectorySeparatorChar))
             {
                 Directory.CreateDirectory(destination);
                 continue;

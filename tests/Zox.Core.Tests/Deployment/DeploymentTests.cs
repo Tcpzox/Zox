@@ -431,6 +431,24 @@ public class RobloxInstallerTests : IDisposable
     }
 
     [Fact]
+    public void ExtractVerified_handles_posix_absolute_directory_entries()
+    {
+        // The real content-avatar.zip contains "/", "/abilities/", "/animations/".
+        // On Windows Path.Combine(target, "\") is ROOTED and would discard the
+        // target — found by the live install test on 2026-10-02.
+        string zip = MakeZip(Path.Combine(_dir, "posix.zip"),
+            ("/", ""),
+            ("/abilities/", ""),
+            ("/abilities/Thing.rbxm", "data"));
+        string target = Path.Combine(_dir, "posix-out");
+
+        RobloxInstaller.ExtractVerified(zip, target, "content-avatar.zip");
+
+        Assert.Equal("data",
+            File.ReadAllText(Path.Combine(target, "abilities", "Thing.rbxm")));
+    }
+
+    [Fact]
     public void ExtractVerified_blocks_a_zip_slip_entry()
     {
         // hardening Bloxstrap doesn't have: these zips come off the network,

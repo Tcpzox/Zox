@@ -24,3 +24,9 @@ TestResults/
 *.p12
 *.snk
 SHA256SUMS.txt.tmp
+
+# Reference material, not part of this project.
+# vanta_injector.py is the Python injector being ported to C#; it is the
+# behavioural reference for Zox.Core and is deliberately NOT committed.
+# Do not "fix" this by adding the file — it is reference only.
+vanta_injector.py
