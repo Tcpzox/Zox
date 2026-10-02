@@ -14,7 +14,13 @@ internal static class NativeMethods
     public const uint PAGE_EXECUTE_READWRITE = 0x40;
     public const uint STILL_ACTIVE = 259;
 
-    [StructLayout(LayoutKind.Sequential)]
+    // CharSet.Unicode is REQUIRED, not cosmetic. Without it the ByValTStr
+    // fields marshal as ANSI (1 byte/char) and the struct comes out 304 bytes
+    // instead of 568 on x64 — CreateToolhelp32Snapshot's Process32FirstW then
+    // fails outright with ERROR_NO_MORE_FILES (24) and process discovery
+    // silently returns nothing. Caught by the live Roblox test on 2026-10-02;
+    // every fake-based test passed while this was broken.
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     public struct PROCESSENTRY32W
     {
         public uint dwSize;
@@ -30,7 +36,8 @@ internal static class NativeMethods
         public string szExeFile;
     }
 
-    [StructLayout(LayoutKind.Sequential)]
+    // same CharSet requirement as PROCESSENTRY32W above
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     public struct MODULEENTRY32W
     {
         public uint dwSize;
