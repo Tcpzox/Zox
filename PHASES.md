@@ -90,14 +90,20 @@ Decision: target **net8.0-windows** (matches Bloxstrap; runtime already present)
   the window, so it was firing `Loaded` before the file logger was subscribed and those lines
   were lost. Fixed by doing init before `base.OnStartup(e)`.
 
-## Phase 6 — Main shell ← next
-**Goal:** the screenshot layout.
-- [ ] `MainWindow` — FluentWindow: dark titlebar (logo, nav, version badge, window controls), NavigationView sidebar (Home / FastFlags / Flag Editor / Presets / Settings / About), bottom action bar (Roblox status chip, Save and Launch, Save, Close)
-- [ ] Theme resources, Inter font embedded, Lucide icon set (SVG→XAML)
-- [ ] `Pages/HomePage` — dashboard: Roblox status, offsets status, quick actions
-- **Exit:** navigation works, theme matches screenshot structure.
+## Phase 6 — Main shell ✅ (built, not yet seen)
+**Goal:** the screenshot layout. Design reference: `reference/DESIGN.md`.
+- [x] `MainWindow` — NavigationView sidebar (Core / Configuration groups), TitleBar, bottom
+      action bar (status chip, channel, Save and Launch / Save / Close)
+- [x] `Assets/Branding/ZoxTheme.xaml` — violet accent overriding WPF-UI, card/row/heading styles
+- [x] `Pages/HomePage` — live dashboard: Roblox install + running state, offset table freshness,
+      engine settings summary, quick actions. Work runs off the UI thread
+- [x] `Pages/PlaceholderPage` — one stub serving the four Phase 7–8 destinations
+- **Exit:** build clean, 207 tests green, every StaticResource key audited against WPF-UI.
+  **Not visually verified** — the window has not been displayed, so layout, the violet accent
+  and sidebar behaviour are all unconfirmed. Inter font + Lucide icons deferred (Segoe Fluent
+  glyphs used instead); revisit in Phase 9.
 
-## Phase 7 — FastFlags pages
+## Phase 7 — FastFlags pages ← next
 **Goal:** full injector UI.
 - [ ] `Pages/FastFlagsPage` — flag table (status/offset columns), import/merge + drag-drop, search, select all/none
 - [ ] Inject flow — progress bar, live statuses (OK/REVERTED/REJECTED/UNSAFE/NO OFFSET), Undo, Verify All, Re-inject, single-inject via inline edit

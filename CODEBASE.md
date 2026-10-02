@@ -3,7 +3,7 @@
 Read this file first. It tells you what every file contains so you don't
 have to re-explore the project. Keep it updated when adding/moving files.
 
-**Last updated:** after Phase 5. Status: Phases 0–5 done.
+**Last updated:** after Phase 6. Status: Phases 0–6 built.
 
 ---
 
@@ -29,7 +29,7 @@ plus Bloxstrap-style Roblox install/update mechanics.
 | 3 Offset manager port | ✅ |
 | 4 Deployment (Bloxstrap install/update mechanics) | ✅ |
 | 5 Launcher hub (bootstrapper scan + two option cards) | ✅ |
-| 6 Main shell (sidebar, titlebar, theme, fonts, icons) | next |
+| 6 Main shell (sidebar, titlebar, theme, fonts, icons) | ✅ built, unseen |
 | 6 Main shell (sidebar, titlebar, theme, fonts, icons) | todo |
 | 7 FastFlags UI (table, inject flow, flag browser, watcher) | todo |
 | 8 Presets/Settings/Vanta migration/About | todo |
@@ -156,12 +156,23 @@ zox/
 │   │   ├── AppIcon.ico    placeholder (old vanta icon; to be replaced/removed)
 │   │   └── Branding/ZoxBrand.xaml  GENERATED StreamGeometry resources (ZoxFaviconGeometry,
 │   │                      ZoxWordmarkGeometry) — runtime-recolorable Path fills, no raster copies
+│   │                      ZoxTheme.xaml sits alongside (see Pages entry below)
+│   ├── Pages/
+│   │   ├── HomePage.xaml(.cs)      live dashboard: Roblox install/running state, offset
+│   │   │                          table freshness, engine settings, quick actions. All
+│   │   │                          scanning runs off the UI thread
+│   │   └── PlaceholderPage.xaml(.cs)  one stub serving the four Phase 7-8 destinations
+│   ├── Assets/Branding/ZoxTheme.xaml  violet accent overriding WPF-UI (merged AFTER the
+│   │                          WPF-UI dictionaries in App.xaml so it wins) + ZoxCard,
+│   │                          ZoxDivider, heading and row styles
 │   └── Windows/
 │       ├── LauncherWindow.xaml(.cs)  the hub: TitleBar with branding glyphs, source ComboBox
 │       │                      + Rescan + Browse, two option cards (Launch Roblox / Open
 │       │                      Manager), launches with --app, persists LaunchSource to
 │       │                      settings.json. CardStyle is defined locally — gotcha 13
-│       └── MainWindow.xaml(.cs)     Phase 6 stub so "Open Manager" opens something real
+│       └── MainWindow.xaml(.cs)     Phase 6 shell: NavigationView sidebar + TitleBar +
+│                              bottom action bar. NavigationView 3.0.5 has NO Content
+│                              property — content goes in ContentOverlay (gotcha 17)
 │
 └── tests/Zox.Core.Tests/  xunit; Core internals visible via InternalsVisibleTo
     ├── SanityTests.cs
@@ -278,6 +289,14 @@ zox/
     ROOTED and discards the target entirely. Strip leading separators BEFORE
     combining, then still validate against the root. Found by the live install
     test; the hand-built unit-test zips were all clean and never hit it.
+17. **Verify WPF-UI's API by reflection, not from memory.** Two Phase 6
+    assumptions were both wrong: `NavigationViewItemHeader` has `Text`, not
+    `Content`; and `NavigationView` has no `Content` property at all — content
+    goes in `ContentOverlay`. Symbol names also carry size suffixes (`Home20`,
+    not `Home`). Reflect before writing XAML:
+    `pwsh -c "[Reflection.Assembly]::LoadFrom('<Wpf.Ui.dll>').GetType('Wpf.Ui.Controls.X').GetProperties()"`.
+    Compile errors catch the wrong names; only a missing StaticResource escapes
+    them, and that one kills the window at load.
 
 ## Commands cheat-sheet
 
