@@ -70,9 +70,12 @@ public partial class MainWindow : FluentWindow
     {
         _currentTag = tag;
 
-        Uri page = tag == "Home"
-            ? new Uri("pack://application:,,,/Pages/HomePage.xaml", UriKind.Absolute)
-            : new Uri("pack://application:,,,/Pages/PlaceholderPage.xaml", UriKind.Absolute);
+        Uri page = tag switch
+        {
+            "Home" => new Uri("pack://application:,,,/Pages/HomePage.xaml", UriKind.Absolute),
+            "FastFlags" => new Uri("pack://application:,,,/Pages/FastFlagsPage.xaml", UriKind.Absolute),
+            _ => new Uri("pack://application:,,,/Pages/PlaceholderPage.xaml", UriKind.Absolute),
+        };
 
         // Frame caches by source; only navigate when the page actually changes
         if (ContentFrame.CurrentSource?.AbsoluteUri == page.AbsoluteUri)

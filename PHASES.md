@@ -103,13 +103,24 @@ Decision: target **net8.0-windows** (matches Bloxstrap; runtime already present)
   and sidebar behaviour are all unconfirmed. Inter font + Lucide icons deferred (Segoe Fluent
   glyphs used instead); revisit in Phase 9.
 
-## Phase 7 — FastFlags pages ← next
+## Phase 7 — FastFlags pages ✅ (built, not yet run)
 **Goal:** full injector UI.
-- [ ] `Pages/FastFlagsPage` — flag table (status/offset columns), import/merge + drag-drop, search, select all/none
-- [ ] Inject flow — progress bar, live statuses (OK/REVERTED/REJECTED/UNSAFE/NO OFFSET), Undo, Verify All, Re-inject, single-inject via inline edit
+- [x] `Flags/FlagEntry` + `FlagStatus` — model + the v3.1 status vocabulary
+- [x] `Flags/FlagsImporter` + `FlagStore` — parse object AND array JSON; flags.json,
+      import (replace) vs merge (add/update, marks changed flags Pending)
+- [x] `Injection/InjectionService` — attach → resolve → ValueBuffer guard → write, with
+      per-flag status, undo snapshot, Verify All. The guard runs BEFORE any write
+- [x] `Injection/RobloxWatcher` — transition-only polling, auto-inject on the starting edge
+- [x] `Pages/FastFlagsPage` — table (select/value/type/status/offset), search, All/None/Invert,
+      Import/Merge/Paste/Clear, Inject/Undo/Verify All/Update Offsets, progress + live statuses
+- [x] `Windows/PasteFlagsDialog` — plain WPF, no theme dependency, so it can't fail to open
 - [ ] `Pages/FlagEditorPage` — official flag browser (fetch + cache + search + add)
-- [ ] Roblox watcher service — attach, PID chip, auto-inject on detection
-- **Exit:** end-to-end: import JSON → inject into live Roblox → statuses correct (manual test with Roblox).
+- [ ] drag-drop onto the table; inline single-flag edit
+- **Exit:** 236 tests green (8 live skipped). **NOT yet run against Roblox** — needs a human
+  pass: start Roblox, Import, Inject, check statuses. Live test available:
+  `ZOX_LIVE_ROBLOX=1 dotnet test --filter "FullyQualifiedName~LiveInjection"`.
+  Behaviour note: with Roblox closed the run is REJECTED and flags stay Pending rather than
+  being marked NO OFFSET — a closed game says nothing about the offset table.
 
 ## Phase 8 — Presets, Settings, migration, polish
 **Goal:** parity with v3.1 + extras.

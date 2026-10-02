@@ -3,7 +3,7 @@
 Read this file first. It tells you what every file contains so you don't
 have to re-explore the project. Keep it updated when adding/moving files.
 
-**Last updated:** after Phase 6. Status: Phases 0–6 built.
+**Last updated:** after Phase 7. Status: Phases 0–7 built.
 
 ---
 
@@ -31,7 +31,7 @@ plus Bloxstrap-style Roblox install/update mechanics.
 | 5 Launcher hub (bootstrapper scan + two option cards) | ✅ |
 | 6 Main shell (sidebar, titlebar, theme, fonts, icons) | ✅ built, unseen |
 | 6 Main shell (sidebar, titlebar, theme, fonts, icons) | todo |
-| 7 FastFlags UI (table, inject flow, flag browser, watcher) | todo |
+| 7 FastFlags UI (table, inject flow, flag browser, watcher) | ✅ built, unrun |
 | 8 Presets/Settings/Vanta migration/About | todo |
 | 9 Packaging (publish script exists; installer polish) | todo |
 
@@ -99,6 +99,13 @@ zox/
 │   │                          total-fail) + re-assert sweeper thread (5 tries/30 s or forever).
 │   │                          Post-dispose submits are Rejected, never pending. SubmitAndWaitAsync
 │   │                          for await; Clear(keepReassert:true) default matters.
+│   ├── Injection/
+│   │   ├── InjectionService.cs  the orchestrator: attach → resolve → ValueBuffer guard →
+│   │   │                      write, per-flag status, undo snapshot, Verify All.
+│   │   │                      The guard runs BEFORE any write, always.
+│   │   └── RobloxWatcher.cs    transition-only polling (not every tick), auto-inject fires
+│   │                          only on the not-running→running edge, never while Roblox
+│   │                          stays up — that is the re-assert sweeper's job
 │   ├── Launch/
 │   │   └── BootstrapperScanner.cs  finds Roblox installs: official "Versions", Voidstrap
 │   │                              "RblxVersions" (VERIFIED), Bloxstrap/Frostap "Library\
@@ -139,6 +146,13 @@ zox/
 │   │                          wins. HttpClient injected so it is testable offline
 │   └── Flags/
 │       ├── FlagTypes.cs       prefix table (FFlag/DFFlag/FInt/…), CleanPrefix, InferType
+│       ├── FlagEntry.cs        one flag + FlagStatus enum + FlagStatusText (the v3.1
+│       │                       vocabulary: OK/REJECTED/REVERTED/UNSAFE/NO OFFSET). Status
+│       │                       and Offset are [JsonIgnore] — transient, never persisted
+│       ├── FlagsImporter.cs    parses BOTH shapes: {"FFlag":"true"} and our own
+│       │                       [{"name":..,"value":..,"type":..}]; FlagStore (flags.json,
+│       │                       atomic) with Import (replace) vs Merge (add/update, and a
+│       │                       changed value resets status to Pending so it re-injects)
 │       └── ValueBuffer.cs     SAFETY-CRITICAL: Build() refuses unsafe writes (upper-32 probe
 │                              zero = pointer guard; per-type plausibility: bool 0/1/-1,
 │                              int ±1M current & ±2^31 target, float NaN/huge guard, string ≤255B
@@ -190,6 +204,12 @@ zox/
     │                      LiveInstallTests additionally downloads and installs the whole
     │                      218 MB package set into a throwaway temp root and asserts the
     │                      resulting tree against PackageMap (20 installed, 2 skipped)
+    ├── Injection/            FlagsImporterTests (both JSON shapes), FlagStoreTests (round-trip,
+    │                      merge semantics, transient status not persisted), RobloxWatcherTests
+    │                      (transitions only, auto-inject once per start),
+    │                      InjectionStatusLadderTests (closed Roblox => REJECTED, flags stay
+    │                      Pending — a closed game says nothing about the offset table)
+    ├── Live/              LiveInjectionServiceTests — inject→verify→undo against real Roblox
     ├── Launch/              BootstrapperScannerTests (all four launcher layouts, RblxVersions,
     │                      newest-first ordering, custom path, stale-selection fallback)
     ├── Deployment/         PackageManifestTests (fixture captured from the LIVE CDN, version
@@ -289,6 +309,11 @@ zox/
     ROOTED and discards the target entirely. Strip leading separators BEFORE
     combining, then still validate against the root. Found by the live install
     test; the hand-built unit-test zips were all clean and never hit it.
+18. **A closed Roblox must NOT mark flags NO OFFSET.** InjectionService rejects the
+    whole run and leaves every flag Pending. A test asserts this, because the
+    obvious-looking alternative sends users hunting a nonexistent problem.
+19. **WPF projects lack implicit `System.IO`** (gotcha 5 again — it keeps biting).
+    `File`/`Path` need `using System.IO;` explicitly in the App project.
 17. **Verify WPF-UI's API by reflection, not from memory.** Two Phase 6
     assumptions were both wrong: `NavigationViewItemHeader` has `Text`, not
     `Content`; and `NavigationView` has no `Content` property at all — content
@@ -302,7 +327,7 @@ zox/
 
 ```powershell
 dotnet build zox/Zox.slnx            # build
-dotnet test zox/Zox.slnx             # 207 tests (6 live skipped)
+dotnet test zox/Zox.slnx             # 236 tests (8 live skipped)
 pwsh -c '$env:ZOX_LIVE_ROBLOX=1; dotnet test zox/Zox.slnx --filter "FullyQualifiedName~Live"'  # needs Roblox running
 pwsh zox/scripts/release.ps1         # → zox/dist/Zox.exe (5.8 MB, needs .NET 8 Desktop Runtime)
 pwsh zox/scripts/release.ps1 -SelfContained   # ~70 MB zero-dependency variant
