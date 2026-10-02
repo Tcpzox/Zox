@@ -44,7 +44,12 @@ Decision: target **net8.0-windows** (matches Bloxstrap; runtime already present)
 - [x] `Memory/ProcessMemory` — attach, base/module resolve + re-verify, read/write/vpex, alive check (port of `Memory` class)
 - [x] `Flags/ValueBuffer` — safe buffer builder + type inference + prefix table (port of `build_value_buffer`, `infer_type`, `clean_prefix`)
 - [x] `Memory/WriteEngine` — serial queue thread, verify + retry/backoff, restore-on-fail, re-assert sweeper (port of `ProxyEngine`)
-- **Exit:** 58/58 tests (ValueBuffer guards, type inference, engine paths via scripted fake). Live-Roblox checklist: manual test in Phase 7 end-to-end.
+- **Exit:** 58/58 tests (ValueBuffer guards, type inference, engine paths via scripted fake).
+  ✅ **Live checklist DONE 2026-10-02** — attached to a real RobloxPlayerBeta, injected 5 DFInt
+  MTU flags (5/5 OK, user-confirmed in-game), exercised the re-assert sweeper and VerifyWrites
+  mode against a live process. This uncovered a fatal P/Invoke bug (CharSet.Unicode missing on
+  PROCESSENTRY32W/MODULEENTRY32W) that had made process discovery return nothing; every fake
+  test had passed regardless. Live tests are kept behind `ZOX_LIVE_ROBLOX=1`.
 
 ## Phase 3 — Offset manager port ✅
 **Goal:** offsets fetch/merge/cache/import/fuzzy.
@@ -72,17 +77,19 @@ Decision: target **net8.0-windows** (matches Bloxstrap; runtime already present)
   map derived from the extracted tree. **No install has yet been run by this code** — the
   first end-to-end install is still a manual test.
 
-## Phase 5 — Launcher hub ← next
+## Phase 5 — Launcher hub ✅
 **Goal:** the first window the user sees.
-- [ ] `Launch/BootstrapperScanner` — find Roblox + Voidstrap/Frostap/Bloxstrap under %LOCALAPPDATA%, cache results, custom path picker
-      KNOWN LOCATIONS (verified 2026-10-02 on this machine):
-      `%LOCALAPPDATA%\Voidstrap\RblxVersions\<guid>\RobloxPlayerBeta.exe` — note
-      "RblxVersions", NOT "Versions"; Downloads cache alongside it is MD5-keyed
-      (RobloxInstaller.VersionsDirName exists to target this)
-- [ ] `LauncherWindow` — two big option cards: **Launch Roblox** / **Open Manager**; source dropdown + rescan
-- **Exit:** launches selected Roblox exe; opens MainWindow stub.
+- [x] `Launch/BootstrapperScanner` — Roblox + Voidstrap/Bloxstrap/Frostap discovery, newest-first,
+      custom path, running-process detection. 16 tests, incl. the verified Voidstrap layout
+- [x] `LauncherWindow` — two option cards (Launch Roblox / Open Manager), source dropdown,
+      Rescan + Browse, selection persisted to settings.json
+- [x] `MainWindow` stub — gives "Open Manager" somewhere honest to go until Phase 6
+- **Exit:** scanner logic unit-tested; build clean. **Window NOT runtime-verified** — it needs
+  elevation (app.manifest requireAdministrator) so it must be launched by hand. A missing
+  `StaticResource` would crash it at load while the build stays green, so every StaticResource
+  key in the App XAML was audited against the WPF-UI 3.0.5 assembly.
 
-## Phase 6 — Main shell
+## Phase 6 — Main shell ← next
 **Goal:** the screenshot layout.
 - [ ] `MainWindow` — FluentWindow: dark titlebar (logo, nav, version badge, window controls), NavigationView sidebar (Home / FastFlags / Flag Editor / Presets / Settings / About), bottom action bar (Roblox status chip, Save and Launch, Save, Close)
 - [ ] Theme resources, Inter font embedded, Lucide icon set (SVG→XAML)

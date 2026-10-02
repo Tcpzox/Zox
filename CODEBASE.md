@@ -3,7 +3,7 @@
 Read this file first. It tells you what every file contains so you don't
 have to re-explore the project. Keep it updated when adding/moving files.
 
-**Last updated:** after Phase 4. Status: Phases 0–4 done.
+**Last updated:** after Phase 5. Status: Phases 0–5 done.
 
 ---
 
@@ -28,13 +28,16 @@ plus Bloxstrap-style Roblox install/update mechanics.
 | 2 Memory engine port (Native/ProcessMemory/ValueBuffer/WriteEngine) | ✅ |
 | 3 Offset manager port | ✅ |
 | 4 Deployment (Bloxstrap install/update mechanics) | ✅ |
-| 5 Launcher hub (bootstrapper scan + two option cards) | next |
+| 5 Launcher hub (bootstrapper scan + two option cards) | ✅ |
+| 6 Main shell (sidebar, titlebar, theme, fonts, icons) | next |
 | 6 Main shell (sidebar, titlebar, theme, fonts, icons) | todo |
 | 7 FastFlags UI (table, inject flow, flag browser, watcher) | todo |
 | 8 Presets/Settings/Vanta migration/About | todo |
 | 9 Packaging (publish script exists; installer polish) | todo |
 
-Build/test: `dotnet build Zox.slnx` / `dotnet test Zox.slnx` (190 tests green).
+Build/test: `dotnet build Zox.slnx` / `dotnet test Zox.slnx` (206 tests green,4 live skipped).
+Live: `ZOX_LIVE_ROBLOX=1 dotnet test --filter "FullyQualifiedName~Live"` — attaches to a
+running RobloxPlayerBeta and WRITES to it. Start Roblox first.
 Release exe: `pwsh scripts/release.ps1` → `zox/dist/Zox.exe` (~5.8 MB,
 framework-dependent; `-SelfContained` switch embeds the runtime).
 
@@ -96,6 +99,13 @@ zox/
 │   │                          total-fail) + re-assert sweeper thread (5 tries/30 s or forever).
 │   │                          Post-dispose submits are Rejected, never pending. SubmitAndWaitAsync
 │   │                          for await; Clear(keepReassert:true) default matters.
+│   ├── Launch/
+│   │   └── BootstrapperScanner.cs  finds Roblox installs: official "Versions", Voidstrap
+│   │                              "RblxVersions" (VERIFIED), Bloxstrap/Frostap "Library\
+│   │                              Versions" (assumed — re-derive if you have one). Newest
+│   │                              folder first; running-process check compares image paths;
+│   │                              Resolve() falls back to the first install so Launch is
+│   │                              never dead because settings point somewhere stale
 │   ├── Deployment/
 │   │   ├── VersionCheck.cs    clientsettingscdn /v2/client-version/WindowsPlayer → version GUID.
 │   │   │                      Non-JSON 200s become InvalidDataException, not a raw JsonException
@@ -147,9 +157,11 @@ zox/
 │   │   └── Branding/ZoxBrand.xaml  GENERATED StreamGeometry resources (ZoxFaviconGeometry,
 │   │                      ZoxWordmarkGeometry) — runtime-recolorable Path fills, no raster copies
 │   └── Windows/
-│       └── LauncherWindow.xaml(.cs)  stub FluentWindow (Mica, dark): titlebar shows favicon
-│                          glyph + wordmark from geometry; window icon drawn violet from
-│                          geometry. Phase 5 turns this into the two-option launcher hub.
+│       ├── LauncherWindow.xaml(.cs)  the hub: TitleBar with branding glyphs, source ComboBox
+│       │                      + Rescan + Browse, two option cards (Launch Roblox / Open
+│       │                      Manager), launches with --app, persists LaunchSource to
+│       │                      settings.json. CardStyle is defined locally — gotcha 13
+│       └── MainWindow.xaml(.cs)     Phase 6 stub so "Open Manager" opens something real
 │
 └── tests/Zox.Core.Tests/  xunit; Core internals visible via InternalsVisibleTo
     ├── SanityTests.cs
@@ -160,6 +172,12 @@ zox/
     ├── Flags/             ValueBufferTests (FakeMemory/NullMemory fakes: pointer guard, bool
     │                      char-vs-int sizing, garbage-current rejection, hex ints, string cap,
     │                      ExpectedBytes guard-free), FlagTypesTests
+    ├── Live/                opt-in tests (ZOX_LIVE_ROBLOX=1) against a real RobloxPlayerBeta.
+    │                      LiveFactAttribute skips them otherwise. Verified 2026-10-02:
+    │                      module attach + MZ header, 5 DFInt flag injections, re-assert
+    │                      sweeper, VerifyWrites mode. THEY WRITE TO A REAL GAME PROCESS
+    ├── Launch/              BootstrapperScannerTests (all four launcher layouts, RblxVersions,
+    │                      newest-first ordering, custom path, stale-selection fallback)
     ├── Deployment/         PackageManifestTests (fixture captured from the LIVE CDN, version
     │                      rejection, launcher sentinel, truncated records, >Int32 sizes),
     │                      PackageMapTests, VersionCheckTests, CdnClientTests + RobloxInstallerTests
@@ -230,12 +248,32 @@ zox/
     Roblox IS installed at %LOCALAPPDATA%\Voidstrap\RblxVersions\<guid>\.
     Also note: no install has been run BY THIS CODE yet, and the Phase 2 memory
     engine has still never touched a real process.
+13. **A missing StaticResource crashes the window at LOAD, and the build stays
+    green.** Phase 5 referenced `CardBorderFillStyle`, which does not exist in
+    WPF-UI 3.0.5 — the app would have died on startup with no compiler warning.
+    WPF-UI exposes brushes (CardBackgroundFillColorDefaultBrush,
+    CardStrokeColorDefaultBrush, AccentFill…, TextFill…) but few named *Styles*.
+    When adding XAML, verify each StaticResource key exists in the assembly
+    rather than trusting the build. (`strings` is NOT available in this shell —
+    use python to scan the DLL for UTF-16/ASCII keys.)
+14. **`[StructLayout]` needs `CharSet = CharSet.Unicode` or toolhelp silently
+    returns NOTHING.** Without it the `ByValTStr` fields marshal as ANSI (1
+    byte/char), making PROCESSENTRY32W 304 bytes instead of 568 on x64, and
+    Process32FirstW fails with ERROR_NO_MORE_FILES (24). Every Phase 2 test
+    passed for weeks while process discovery was completely broken, because
+    the fakes bypass NativeMethods entirely. Found 2026-10-02 by the live
+    Roblox test. If you add a Win32 struct with a string array, check
+    `Marshal.SizeOf` against the documented size.
+15. **Live tests are opt-in.** `ZOX_LIVE_ROBLOX=1` gates
+    `tests/Zox.Core.Tests/Live/*`; plain `dotnet test` skips them (206 passed /
+    4 skipped). They write to a REAL Roblox process — don't run them blind.
 
 ## Commands cheat-sheet
 
 ```powershell
 dotnet build zox/Zox.slnx            # build
-dotnet test zox/Zox.slnx             # 190 tests
+dotnet test zox/Zox.slnx             # 206 tests (4 live skipped)
+pwsh -c '$env:ZOX_LIVE_ROBLOX=1; dotnet test zox/Zox.slnx --filter "FullyQualifiedName~Live"'  # needs Roblox running
 pwsh zox/scripts/release.ps1         # → zox/dist/Zox.exe (5.8 MB, needs .NET 8 Desktop Runtime)
 pwsh zox/scripts/release.ps1 -SelfContained   # ~70 MB zero-dependency variant
 python zox/branding/convert.py       # regenerate icon + geometry from master SVGs

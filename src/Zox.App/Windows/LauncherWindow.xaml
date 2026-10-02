@@ -3,14 +3,30 @@
                  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
                  Title="Zox"
-                 Width="760" Height="500"
+                 Width="780" Height="540"
+                 MinWidth="640" MinHeight="460"
                  WindowStartupLocation="CenterScreen"
                  ExtendsContentIntoTitleBar="True"
-                 WindowBackdropType="Mica">
+                 WindowBackdropType="Mica"
+                 Loaded="OnLoaded">
+  <ui:FluentWindow.Resources>
+    <!-- Defined locally on purpose: WPF-UI 3.0.5 has no "CardBorderFillStyle"
+         key, and a missing StaticResource is a hard XamlParseException at window
+         load that the compiler will happily accept. CardBackgroundFillColorDefaultBrush
+         and CardStrokeColorDefaultBrush DO exist in 3.0.5. -->
+    <Style x:Key="CardStyle" TargetType="Border">
+      <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="SnapsToDevicePixels" Value="True" />
+    </Style>
+  </ui:FluentWindow.Resources>
   <Grid>
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto" />
       <RowDefinition Height="*" />
+      <RowDefinition Height="Auto" />
     </Grid.RowDefinitions>
 
     <!-- Titlebar: favicon glyph + wordmark (Header accepts any content) -->
@@ -29,15 +45,89 @@
       </ui:TitleBar.Header>
     </ui:TitleBar>
 
-    <StackPanel Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center">
-      <TextBlock Text="Engine ready — UI arrives in Phase 5"
-                 FontSize="18" FontWeight="SemiBold"
-                 Foreground="{DynamicResource TextFillColorPrimaryBrush}"
-                 HorizontalAlignment="Center" />
-      <TextBlock Text="Phase 0 scaffold · Phase 1 storage/settings/log · Phase 2 memory engine"
-                 FontSize="12" Margin="0,8,0,0"
-                 Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                 HorizontalAlignment="Center" />
-    </StackPanel>
+    <Grid Grid.Row="1" Margin="28,10,28,0">
+      <Grid.RowDefinitions>
+        <RowDefinition Height="Auto" />
+        <RowDefinition Height="*" />
+        <RowDefinition Height="Auto" />
+      </Grid.RowDefinitions>
+
+      <!-- Launch source picker -->
+      <Grid Grid.Row="0" Margin="0,0,0,18">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+        <TextBlock Grid.Column="0" Text="Source" VerticalAlignment="Center" Margin="0,0,12,0"
+                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+        <ComboBox x:Name="SourceCombo" Grid.Column="1" MinWidth="220"
+                  VerticalAlignment="Center"
+                  SelectionChanged="OnSourceChanged"
+                  ToolTip="Which Roblox installation to launch" />
+        <ui:Button Grid.Column="2" Content="Rescan" Margin="8,0,0,0" VerticalAlignment="Center"
+                   Click="OnRescan" ToolTip="Look for installs again" />
+        <ui:Button Grid.Column="3" Content="Browse..." Margin="8,0,0,0" VerticalAlignment="Center"
+                   Click="OnBrowse" ToolTip="Use a RobloxPlayerBeta.exe elsewhere" />
+      </Grid>
+
+      <!-- The two option cards -->
+      <Grid Grid.Row="1">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="16" />
+          <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <Border Grid.Column="0" Style="{StaticResource CardStyle}">
+          <Grid>
+            <Grid.RowDefinitions>
+              <RowDefinition Height="Auto" />
+              <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <StackPanel Grid.Row="0" Margin="22,22,22,0">
+              <TextBlock Text="LAUNCH" FontSize="11" FontWeight="Bold"
+                         Foreground="{DynamicResource AccentFillColorDefaultBrush}" />
+              <TextBlock Text="Roblox" FontSize="26" FontWeight="SemiBold" Margin="0,6,0,0"
+                         Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+              <TextBlock x:Name="LaunchDetail" Margin="0,10,0,0" TextWrapping="Wrap"
+                         Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                         Text="No installation detected." />
+            </StackPanel>
+            <ui:Button Grid.Row="1" Content="Launch Roblox" Margin="22" VerticalAlignment="Bottom"
+                       Height="44" FontSize="14" FontWeight="SemiBold"
+                       Appearance="Primary" Click="OnLaunch"
+                       HorizontalAlignment="Stretch" />
+          </Grid>
+        </Border>
+
+        <Border Grid.Column="2" Style="{StaticResource CardStyle}">
+          <Grid>
+            <Grid.RowDefinitions>
+              <RowDefinition Height="Auto" />
+              <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <StackPanel Grid.Row="0" Margin="22,22,22,0">
+              <TextBlock Text="MANAGE" FontSize="11" FontWeight="Bold"
+                         Foreground="{DynamicResource AccentFillColorDefaultBrush}" />
+              <TextBlock Text="FastFlags" FontSize="26" FontWeight="SemiBold" Margin="0,6,0,0"
+                         Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+              <TextBlock Margin="0,10,0,0" TextWrapping="Wrap"
+                         Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                         Text="Inject, edit and re-assert FFlags while Roblox runs." />
+            </StackPanel>
+            <ui:Button Grid.Row="1" Content="Open Manager" Margin="22" VerticalAlignment="Bottom"
+                       Height="44" FontSize="14" FontWeight="SemiBold"
+                       Click="OnOpenManager"
+                       HorizontalAlignment="Stretch" />
+          </Grid>
+        </Border>
+      </Grid>
+
+      <TextBlock x:Name="StatusText" Grid.Row="2" Margin="0,16,0,14"
+                 TextWrapping="Wrap"
+                 Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+    </Grid>
   </Grid>
 </ui:FluentWindow>
