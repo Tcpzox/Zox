@@ -12,25 +12,27 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
-        base.OnStartup(e);
-
+        // ORDER MATTERS. base.OnStartup() is what processes StartupUri and
+        // SHOWS the launcher window, which fires its Loaded handler. Calling it
+        // first meant the window's log lines were published before the file
+        // logger was subscribed, so they went nowhere. Do our init first, then
+        // let the window appear last.
         var paths = AppPaths.Instance;
         paths.EnsureDirectories();
 
-        // attach the file logger FIRST so the startup line is captured
         Log.Event += (_, evt) => AppendLogFile(evt);
 
         var store = new SettingsStore();
         bool loadedOk = true;
         Settings = store.Load();
         if (!File.Exists(paths.SettingsFile))
-        {
             loadedOk = store.Save(Settings);
-        }
 
         Log.Info($"Zox started — data: {paths.Root}");
         if (!loadedOk)
             Log.Warn("Could not write settings.json (permissions?)");
+
+        base.OnStartup(e);
     }
 
     /// <summary>Fire-and-forget file log; failures must never crash the app.</summary>

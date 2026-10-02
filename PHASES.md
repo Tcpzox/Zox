@@ -84,10 +84,11 @@ Decision: target **net8.0-windows** (matches Bloxstrap; runtime already present)
 - [x] `LauncherWindow` — two option cards (Launch Roblox / Open Manager), source dropdown,
       Rescan + Browse, selection persisted to settings.json
 - [x] `MainWindow` stub — gives "Open Manager" somewhere honest to go until Phase 6
-- **Exit:** scanner logic unit-tested; build clean. **Window NOT runtime-verified** — it needs
-  elevation (app.manifest requireAdministrator) so it must be launched by hand. A missing
-  `StaticResource` would crash it at load while the build stays green, so every StaticResource
-  key in the App XAML was audited against the WPF-UI 3.0.5 assembly.
+- **Exit:** ✅ **Verified by hand 2026-10-02.** Both cards render, the scanner finds
+  `Voidstrap · version-02c37bc51a384b8f`, and both buttons work (launched Roblox, opened the
+  manager stub). The manual run also caught a startup-ordering bug: `base.OnStartup(e)` displays
+  the window, so it was firing `Loaded` before the file logger was subscribed and those lines
+  were lost. Fixed by doing init before `base.OnStartup(e)`.
 
 ## Phase 6 — Main shell ← next
 **Goal:** the screenshot layout.

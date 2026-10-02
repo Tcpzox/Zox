@@ -44,9 +44,17 @@ public partial class LauncherWindow : FluentWindow
 
     private void Rescan()
     {
+        var all = _scanner.Scan();
         var items = new List<SourceItem>();
-        foreach (var install in _scanner.Scan())
+        foreach (var install in all)
             items.Add(MakeItem(install));
+
+        // log what the scan actually found — this is the first thing to check
+        // when the dropdown looks empty
+        App.Log.Info(all.Count == 0
+            ? "launcher: scan found no Roblox installations"
+            : $"launcher: scan found {all.Count}: " +
+              string.Join(", ", all.Select(i => $"{i.Id}={i.VersionGuid ?? "?"}")));
 
         _suppressSelectionEvent = true;
         try
@@ -81,6 +89,20 @@ public partial class LauncherWindow : FluentWindow
         finally
         {
             _suppressSelectionEvent = false;
+        }
+
+        // Persist what we ACTUALLY selected, not whatever the default happened
+        // to be. On a machine with only Voidstrap, the default "roblox" names
+        // an install that does not exist, which misleads later phases (and the
+        // user) about what will be launched. Only writes when it differs, so
+        // Rescan doesn't rewrite the file every time.
+        if (Selected is { } chosen
+            && !string.Equals(App.Settings.LaunchSource, chosen.Install.Id,
+                              StringComparison.OrdinalIgnoreCase))
+        {
+            App.Settings.LaunchSource = chosen.Install.Id;
+            _settingsStore.Save(App.Settings);
+            App.Log.Info($"launcher: source auto-corrected to {chosen.Install.Id}");
         }
 
         UpdateCard();
