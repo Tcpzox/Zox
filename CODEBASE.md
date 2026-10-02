@@ -3,7 +3,7 @@
 Read this file first. It tells you what every file contains so you don't
 have to re-explore the project. Keep it updated when adding/moving files.
 
-**Last updated:** after Phase 2 (commit f06e8a2). Status: Phases 0–2 done.
+**Last updated:** after Phase 4. Status: Phases 0–4 done.
 
 ---
 
@@ -26,15 +26,15 @@ plus Bloxstrap-style Roblox install/update mechanics.
 | 0 Scaffold (WPF-UI, admin manifest, FluentWindow stub) | ✅ |
 | 1 Core foundation (AppPaths, SettingsStore, EventSink) | ✅ |
 | 2 Memory engine port (Native/ProcessMemory/ValueBuffer/WriteEngine) | ✅ |
-| 3 Offset manager port | next |
-| 4 Deployment (Bloxstrap install/update mechanics) | todo |
-| 5 Launcher hub (bootstrapper scan + two option cards) | todo |
+| 3 Offset manager port | ✅ |
+| 4 Deployment (Bloxstrap install/update mechanics) | ✅ |
+| 5 Launcher hub (bootstrapper scan + two option cards) | next |
 | 6 Main shell (sidebar, titlebar, theme, fonts, icons) | todo |
 | 7 FastFlags UI (table, inject flow, flag browser, watcher) | todo |
 | 8 Presets/Settings/Vanta migration/About | todo |
 | 9 Packaging (publish script exists; installer polish) | todo |
 
-Build/test: `dotnet build Zox.slnx` / `dotnet test Zox.slnx` (58 tests green).
+Build/test: `dotnet build Zox.slnx` / `dotnet test Zox.slnx` (190 tests green).
 Release exe: `pwsh scripts/release.ps1` → `zox/dist/Zox.exe` (~5.8 MB,
 framework-dependent; `-SelfContained` switch embeds the runtime).
 
@@ -96,6 +96,37 @@ zox/
 │   │                          total-fail) + re-assert sweeper thread (5 tries/30 s or forever).
 │   │                          Post-dispose submits are Rejected, never pending. SubmitAndWaitAsync
 │   │                          for await; Clear(keepReassert:true) default matters.
+│   ├── Deployment/
+│   │   ├── VersionCheck.cs    clientsettingscdn /v2/client-version/WindowsPlayer → version GUID.
+│   │   │                      Non-JSON 200s become InvalidDataException, not a raw JsonException
+│   │   ├── PackageManifest.cs rbxPkgManifest parser. VERIFIED LIVE: it is PLAIN TEXT v0
+│   │   │                      (name / MD5 / packed / uncompressed), NOT binary. The test file
+│   │   │                      carries a manifest captured from the CDN verbatim
+│   │   ├── PackageMap.cs      package→directory table, DERIVED EMPIRICALLY from a real
+│   │   │                      Voidstrap install (see gotcha 11). Unmapped packages are
+│   │   │                      SKIPPED; IntentionallySkipped documents why for the two
+│   │   │                      packages that deliberately aren't extracted
+│   │   ├── CdnClient.cs       5 mirrors in order, {guid}-{name} package URLs, MD5 verify before
+│   │   │                      promoting to cache, .part temp, reuses the stock bootstrapper's
+│   │   │                      signature-keyed cache instead of re-downloading
+│   │   └── RobloxInstaller.cs %LOCALAPPDATA%\Roblox\Versions\<guid> + Downloads (both layout
+│                              names CONFIRMED on disk), VersionsDirName is overridable so
+│                              the Phase 5 scanner can target Voidstrap's "RblxVersions";
+│                              install/cleanup/launch("--app"), WebView2 conditional via
+│                              EdgeUpdate registry keys, ExtractVerified() blocks zip-slip
+│   ├── Offsets/
+│   │   ├── OffsetManager.cs   facade the UI talks to: FetchAsync(force) / ImportFile / ImportText /
+│   │   │                      MergeFile / MergeText / ResolveFuzzy / HasOffset. Port of the whole
+│   │   │                      v3.1 OffsetManager class. Offline rule: a failed fetch NEVER clears a
+│   │   │                      good table, it returns "last-good cache"
+│   │   ├── OffsetParser.cs   HPP regex + JSON (string=hex, number=decimal) + file/text import.
+│   │   │                      Every parse registers BOTH the full name and its CleanPrefix alias
+│   │   ├── OffsetCache.cs     last-good cache/offset_cache.json. Atomic (tmp+move), per-entry
+│   │   │                      resilience, lowercase on-disk schema (gotcha 8)
+│   │   ├── OffsetResolver.cs  exact → case-insensitive → re-prefixed → unique-substring ladder.
+│   │   │                      Immutable snapshot swapped atomically (no torn reads from the UI)
+│   │   └── OffsetSource.cs    the 3 remote HPP tables: 2 attempts each, UNION merge, later source
+│   │                          wins. HttpClient injected so it is testable offline
 │   └── Flags/
 │       ├── FlagTypes.cs       prefix table (FFlag/DFFlag/FInt/…), CleanPrefix, InferType
 │       └── ValueBuffer.cs     SAFETY-CRITICAL: Build() refuses unsafe writes (upper-32 probe
@@ -129,6 +160,16 @@ zox/
     ├── Flags/             ValueBufferTests (FakeMemory/NullMemory fakes: pointer guard, bool
     │                      char-vs-int sizing, garbage-current rejection, hex ints, string cap,
     │                      ExpectedBytes guard-free), FlagTypesTests
+    ├── Deployment/         PackageManifestTests (fixture captured from the LIVE CDN, version
+    │                      rejection, launcher sentinel, truncated records, >Int32 sizes),
+    │                      PackageMapTests, VersionCheckTests, CdnClientTests + RobloxInstallerTests
+    │                      (FakeHttpHandler: mirror fallback, MD5 reject, cache reuse, zip-slip)
+    ├── Offsets/           OffsetParserTests (HPP decl forms, JSON hex-vs-decimal quirk, ignored
+    │                      lines, file-by-extension), OffsetResolverTests (every ladder rung,
+    │                      value-dedup substring, ambiguity refusal, zero-offset rule),
+    │                      OffsetCacheTests (round-trip, lowercase schema, corrupt/partial files,
+    │                      atomic tmp), OffsetSourceTests + OffsetManagerTests (FakeHttpHandler:
+    │                      union merge, retry, last-good-cache fallback, import/merge)
     └── Memory/            WriteEngineTests (ScriptedMemory fake: auto-revert simulates Roblox
                            fighting back, FailNextPlainWrites simulates protection; covers ok/
                            already-set skip/VPEX fallback/reverted/restore/queue-clear/re-assert/
@@ -160,12 +201,41 @@ zox/
    (test fakes). Keep them virtual.
 7. Tests rely on EventSink history bounds and SettingsStore atomicity — change
    behavior, change tests in the same commit.
+8. **Cache JSON key casing.** System.Text.Json defaults to the C# property
+   name (PascalCase). `offset_cache.json` MUST stay lowercase
+   (`metadata`/`offsets`) so Phase 8 can import Vanta's cache verbatim —
+   hence the explicit `[JsonPropertyName]`. A test asserts the raw file text.
+9. Ported quirks in the offset layer that look like bugs but are deliberate:
+   string values parse as HEX (so `"255"` means 0x255), offset 0 counts as
+   unresolved (it's the module base), and the substring rescue dedupes by
+   VALUE not key. Don't "fix" them without changing the tests too.
+10. **Verify Roblox/Bloxstrap behaviour against the live endpoints, not memory.**
+    Three things were wrong in the original plan and were caught only by
+    actually hitting the network: the manifest is text not binary, its field
+    order is name/MD5/packed/size, and packages download from `{guid}-{name}`
+    — `/<signature>` returns 403. PLAN.md's descriptions were corrected.
+11. **PackageMap was derived from a real install, not from Bloxstrap.** Bloxstrap's
+    own map declares a single entry `{"RobloxApp.zip": ""}`; copying that is
+    WRONG. Verified on disk: RobloxApp.zip contains only 4 files (exe, dll,
+    crash handler, copyright) and no content/, shaders/ or ssl/, so that map
+    yields an unplayable client. Every row was derived by opening the cached
+    zips in %LOCALAPPDATA%\Voidstrap\Downloads and matching entries against the
+    extracted tree. There is a row-per-package test guarding this — if someone
+    "simplifies" it back, tests fail. Re-derive from a fresh install if Roblox
+    reshuffles.
+12. **Don't assume "no Roblox on this machine" from a shallow scan.** An early
+    scan checked only %LOCALAPPDATA%\Roblox\Versions and program dirs, missed
+    Voidstrap entirely, and produced a false "cannot test live" conclusion —
+    which then led to trusting a reference implementation over disk evidence.
+    Roblox IS installed at %LOCALAPPDATA%\Voidstrap\RblxVersions\<guid>\.
+    Also note: no install has been run BY THIS CODE yet, and the Phase 2 memory
+    engine has still never touched a real process.
 
 ## Commands cheat-sheet
 
 ```powershell
 dotnet build zox/Zox.slnx            # build
-dotnet test zox/Zox.slnx             # 58 tests
+dotnet test zox/Zox.slnx             # 190 tests
 pwsh zox/scripts/release.ps1         # → zox/dist/Zox.exe (5.8 MB, needs .NET 8 Desktop Runtime)
 pwsh zox/scripts/release.ps1 -SelfContained   # ~70 MB zero-dependency variant
 python zox/branding/convert.py       # regenerate icon + geometry from master SVGs

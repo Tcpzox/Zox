@@ -54,7 +54,8 @@ Two options, as specified:
 
 Bootstrapper sources are scanned and cached from `%LOCALAPPDATA%`:
 - Default Roblox (`%LOCALAPPDATA%\Roblox\Versions\*\RobloxPlayerBeta.exe`)
-- Voidstrap, Frostap, Bloxstrap folders (their custom version/layout dirs)
+- Voidstrap, Frostap, Bloxstrap folders (their custom version/layout dirs — on this
+  machine Voidstrap uses `RblxVersions`, confirmed 2026-10-02, not `Versions`)
 - Custom path picker
 
 Selected source persisted; re-scan button in Settings.
@@ -66,10 +67,14 @@ bootstrapper works"):
    → `clientVersionUpload` GUID; compare with installed `Versions\` dirs.
 2. If changed: download `{guid}-rbxPkgManifest.txt` from
    `https://setup.rbxcdn.com/` (redundancy: `setup-ak.rbxcdn.com`,
-   `setup-cf.rbxcdn.com`, `setup.roblox.com` / S3).
-3. Manifest records 4-line groups: package name, compressed size,
-   uncompressed size, MD5. Download packages with progress, extract per the
-   hardcoded package→directory table (port from Bloxstrap, MIT).
+   `setup-cfly.rbxcdn.com`, `roblox-setup.cachefly.net`, S3 origin).
+3. Manifest is **plain text**, not binary. A `v0` header, then 4-line records:
+   `package name` / `MD5 signature` / `packed bytes` / `uncompressed bytes`.
+   *(An earlier draft of this file had the field order wrong — MD5 is second.)*
+   Packages download from `{guid}-{filename}` and are verified against the MD5
+   before being moved into the cache, which is keyed by the signature.
+4. Only packages present in the package→directory map are extracted; the rest
+   are skipped with a warning, matching Bloxstrap.
 4. WebView2RuntimeInstaller.zip only extracted if WebView2 runtime missing.
 5. Launch `RobloxPlayerBeta.exe --app` (or `roblox-player:` URI for direct
    game joins later).
@@ -112,5 +117,12 @@ bootstrapper works"):
 | M6 | `dotnet publish` single-file exe (icon + version info) |
 
 ## Open items
-- Exact package→directory table for Roblox packages (port from Bloxstrap source at M4)
+- ~~Exact package→directory table~~ — RESOLVED 2026-10-02, but NOT the way the plan
+  assumed. Bloxstrap's own map is a single entry (`{"RobloxApp.zip": ""}`) and is
+  wrong: RobloxApp.zip holds only 4 files and no content/shaders/ssl. The real map
+  was derived from an actual install by opening the cached package zips and matching
+  them against the extracted tree. See `Deployment/PackageMap.cs` and CODEBASE.md
+  gotcha 11.
+- No install has ever been run by this code — still a manual test.
+- The Phase 2 memory engine has still never written to a live Roblox process.
 - Channel support (ZFeatureHarmony etc.) — later, if wanted

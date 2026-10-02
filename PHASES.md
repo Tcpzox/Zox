@@ -46,26 +46,39 @@ Decision: target **net8.0-windows** (matches Bloxstrap; runtime already present)
 - [x] `Memory/WriteEngine` — serial queue thread, verify + retry/backoff, restore-on-fail, re-assert sweeper (port of `ProxyEngine`)
 - **Exit:** 58/58 tests (ValueBuffer guards, type inference, engine paths via scripted fake). Live-Roblox checklist: manual test in Phase 7 end-to-end.
 
-## Phase 3 — Offset manager port
+## Phase 3 — Offset manager port ✅
 **Goal:** offsets fetch/merge/cache/import/fuzzy.
-- [ ] `Offsets/OffsetSource` — 3 remote sources, retry, merge union
-- [ ] `Offsets/OffsetCache` — last-good JSON cache
-- [ ] `Offsets/OffsetParser` — HPP regex + JSON import (file/clipboard)
-- [ ] `Offsets/OffsetResolver` — exact → case-insensitive → prefix variants → unique substring (fuzzy)
-- **Exit:** unit tests for HPP/JSON parsing + fuzzy resolution against sample fixtures.
+- [x] `Offsets/OffsetSource` — 3 remote sources, retry, merge union
+- [x] `Offsets/OffsetCache` — last-good JSON cache (atomic, lowercase schema for Vanta interop)
+- [x] `Offsets/OffsetParser` — HPP regex + JSON import (file/clipboard)
+- [x] `Offsets/OffsetResolver` — exact → case-insensitive → prefix variants → unique substring (fuzzy)
+- [x] `Offsets/OffsetManager` — facade: fetch/force/import/merge/resolve, keeps last-good cache when offline
+- **Exit:** 126/126 tests. Parsing, cache, every fuzzy rung, and the fetch/merge/retry paths are
+  covered via a scriptable `FakeHttpHandler` (no network in tests). Not yet exercised against the
+  live sources or a real Roblox client.
 
-## Phase 4 — Deployment (Bloxstrap mechanics)
+## Phase 4 — Deployment (Bloxstrap mechanics) ✅
 **Goal:** install/update Roblox like a bootstrapper.
-- [ ] `Deployment/VersionCheck` — clientsettingscdn v2 WindowsPlayer → clientVersionUpload GUID
-- [ ] `Deployment/PackageManifest` — rbxPkgManifest parser (4-line records), MD5
-- [ ] `Deployment/CdnClient` — setup.rbxcdn.com with fallbacks (setup-ak, setup-cf, S3)
-- [ ] `Deployment/PackageMap` — package→directory table (ported from Bloxstrap source, MIT)
-- [ ] `Deployment/RobloxInstaller` — download w/ progress, extract, WebView2 conditional, launch `--app`
-- **Exit:** unit tests for manifest parsing; live download tested manually.
+- [x] `Deployment/VersionCheck` — clientsettingscdn v2 WindowsPlayer → clientVersionUpload GUID
+- [x] `Deployment/PackageManifest` — rbxPkgManifest **text** v0 parser (name/MD5/packed/size)
+- [x] `Deployment/CdnClient` — 5 mirrors, `{guid}-{name}` package URLs, MD5 verify, cache reuse
+- [x] `Deployment/PackageMap` — full table derived empirically from a real install (Bloxstrap's
+      own one-entry map is wrong; see CODEBASE.md gotcha 11)
+- [x] `Deployment/RobloxInstaller` — install/cleanup/launch, WebView2 conditional, zip-slip guard
+- **Exit:** 190/190 tests. Manifest parsing, URL construction, mirror fallback, MD5 rejection
+  and extraction are unit-tested. Verified against the live network AND against a real
+  install on 2026-10-02: endpoint shape, manifest text format, one real package download
+  (bytes + MD5 matched), the signature-keyed Downloads cache, and the full package→directory
+  map derived from the extracted tree. **No install has yet been run by this code** — the
+  first end-to-end install is still a manual test.
 
-## Phase 5 — Launcher hub
+## Phase 5 — Launcher hub ← next
 **Goal:** the first window the user sees.
 - [ ] `Launch/BootstrapperScanner` — find Roblox + Voidstrap/Frostap/Bloxstrap under %LOCALAPPDATA%, cache results, custom path picker
+      KNOWN LOCATIONS (verified 2026-10-02 on this machine):
+      `%LOCALAPPDATA%\Voidstrap\RblxVersions\<guid>\RobloxPlayerBeta.exe` — note
+      "RblxVersions", NOT "Versions"; Downloads cache alongside it is MD5-keyed
+      (RobloxInstaller.VersionsDirName exists to target this)
 - [ ] `LauncherWindow` — two big option cards: **Launch Roblox** / **Open Manager**; source dropdown + rescan
 - **Exit:** launches selected Roblox exe; opens MainWindow stub.
 
