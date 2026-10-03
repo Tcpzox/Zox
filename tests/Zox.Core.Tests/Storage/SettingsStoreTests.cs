@@ -59,6 +59,8 @@ public class SettingsStoreTests : IDisposable
             AutoInject = true,
             LaunchSource = "custom",
             CustomRobloxPath = @"C:\Roblox\RobloxPlayerBeta.exe",
+            AnimationsEnabled = false,
+            AnimationDurationMs = 1200,
         };
         Assert.True(store.Save(s));
 
@@ -76,6 +78,50 @@ public class SettingsStoreTests : IDisposable
         Assert.True(loaded.AutoInject);
         Assert.Equal("custom", loaded.LaunchSource);
         Assert.Equal(@"C:\Roblox\RobloxPlayerBeta.exe", loaded.CustomRobloxPath);
+        Assert.False(loaded.AnimationsEnabled);
+        Assert.Equal(1200, loaded.AnimationDurationMs);
+    }
+
+    [Fact]
+    public void Animation_settings_have_sane_defaults()
+    {
+        // The Settings page binds straight to these and Motion reads them on
+        // every call, so a zero or missing duration would either freeze the
+        // app into a single frame or make every transition instant.
+        var s = new ZoxSettings();
+
+        Assert.True(s.AnimationsEnabled);
+        Assert.InRange(s.AnimationDurationMs, 80, 3000);
+    }
+
+    [Fact]
+    public void Save_normalizes_animation_duration()
+    {
+        var store = new SettingsStore(_path);
+
+        // Typing 0 or 99999 into the transition box must not reach Motion: a
+        // zero duration is a hard cut and ten seconds is a hang.
+        Assert.True(store.Save(new ZoxSettings { AnimationDurationMs = 0 }));
+        Assert.Equal(80, store.Load().AnimationDurationMs);
+
+        Assert.True(store.Save(new ZoxSettings { AnimationDurationMs = 999_999 }));
+        Assert.Equal(3000, store.Load().AnimationDurationMs);
+
+        Assert.True(store.Save(new ZoxSettings { AnimationDurationMs = -250 }));
+        Assert.Equal(80, store.Load().AnimationDurationMs);
+    }
+
+    [Fact]
+    public void Load_without_motion_keys_keeps_animations_on()
+    {
+        // A settings.json written before motion existed must not silently
+        // switch animation off for everyone who upgrades.
+        File.WriteAllText(_path, "{ \"BoolSize\": 1 }");
+
+        var s = new SettingsStore(_path).Load();
+
+        Assert.True(s.AnimationsEnabled);
+        Assert.InRange(s.AnimationDurationMs, 80, 3000);
     }
 
     [Fact]

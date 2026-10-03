@@ -10,37 +10,120 @@
                  ExtendsContentIntoTitleBar="True"
                  WindowBackdropType="Mica">
 
-  <ui:NavigationView x:Name="Nav"
+  <!-- Skin: same background as the hub, but this window is dense with small
+       text, so it sits much further back and under a heavier scrim. The
+       content is one floating rounded panel (see ContentPanel below), so the
+       artwork reads through the sidebar and around the panel on every side.
+
+       Row 0 is the window's real titlebar; row 1 is the navigation shell. -->
+  <Window.Resources>
+    <!-- WPF-UI 3.0.5's LeftNavigationViewTemplate paints the content area
+         itself: a Border with CornerRadius "8,0,0,0" (top-left ONLY — the
+         "two nice corners" look) and a 1px top+left stroke, filled from the
+         DynamicResource keys overridden here. Both lookups resolve inside this
+         window, so window-scope overrides win, the template border goes quiet,
+         and ContentPanel below draws the one real content surface instead.
+         Verified in the DLL: only the NavigationView templates reference these
+         keys, so no popup or dialog depends on them. -->
+    <SolidColorBrush x:Key="NavigationViewContentBackground" Color="Transparent" />
+    <SolidColorBrush x:Key="NavigationViewContentGridBorderBrush" Color="Transparent" />
+
+  </Window.Resources>
+
+  <Grid>
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="*" />
+    </Grid.RowDefinitions>
+
+    <Image x:Name="SkinImage" Grid.Row="0" Grid.RowSpan="2"
+           Stretch="UniformToFill" SnapsToDevicePixels="True" />
+    <Rectangle Grid.Row="0" Grid.RowSpan="2" Fill="#8C000000" />
+
+    <!-- ==================================================================
+         THE TITLEBAR LIVES HERE, NOT ON THE NAVIGATIONVIEW.
+
+         NavigationView.TitleBar looked right and did nothing. WPF-UI
+         3.0.5's NavigationView template has no slot for it: assigning a
+         TitleBar produced a visual tree containing no PART_MinimizeButton,
+         PART_MaximizeButton, PART_CloseButton and no drag region at all, so
+         the manager window had no caption buttons and could not be moved.
+
+         Placed as the window's own first row instead, the same TitleBar
+         renders all three buttons at 44x30 on the right and gives the header
+         a real drag area. Verified with tools/NavProbe — if that harness is
+         ever deleted, the evidence goes with it.
+
+         The header now carries one centred wordmark. It used to be the
+         favicon glyph plus the literal text "ZOX" jammed against the left
+         edge, which read as an unstyled window title: centre is where a title
+         belongs, and the wordmark is the actual logo rather than an icon
+         squashed up against its own name.
+         ================================================================== -->
+    <ui:TitleBar x:Name="ShellTitleBar" Grid.Row="0"
+                 Title="" ShowMinimize="True" ShowMaximize="True" ShowClose="True"
+                 PreviewMouseLeftButtonDown="OnTitleBarDrag" />
+
+    <!-- The brand: one wordmark, centred on the window. It replaced the
+         favicon glyph plus the literal text "ZOX" jammed against the left
+         edge, which read as an unstyled window title.
+
+         A SIBLING of the TitleBar rather than content in its Header, for a
+         measured reason: TitleBar.Header is content-sized and inset 32px, so
+         anything centred inside it lands at x=622 on a 1180 window — 32px
+         right of true centre. Laid out on the window's own grid and centred
+         there, it measures dead centre at x=590.
+
+         IsHitTestVisible is off so clicks still reach the TitleBar and drag
+         the window.
+
+         Note for anyone checking this with tools/NavProbe: the caption buttons
+         (PART_Minimize/Maximize/Close, 44x30, at x=1048/1092/1136) exist and
+         are Visible in EVERY build, but they never paint in an off-screen
+         RenderTargetBitmap — their Content is null because the glyph comes
+         from a template trigger that needs an activated window. They render
+         fine in the real window. Do not go hunting for a regression here. -->
+    <Path Grid.Row="0" HorizontalAlignment="Center" VerticalAlignment="Center"
+          Data="{StaticResource ZoxWordmarkGeometry}"
+          Fill="{DynamicResource TextFillColorPrimaryBrush}"
+          Height="14" Stretch="Uniform" IsHitTestVisible="False" />
+
+    <ui:NavigationView x:Name="Nav" Grid.Row="1"
                      PaneDisplayMode="Left"
                      IsBackButtonVisible="Collapsed"
-                     IsPaneToggleVisible="True"
-                     PaneTitle="ZOX"
-                     OpenPaneLength="240"
-                     SelectionChanged="OnNavSelectionChanged"
+                     IsPaneOpen="True"
+                     IsPaneToggleVisible="False"
+                     OpenPaneLength="212"
                      FrameMargin="0">
 
-    <!-- Titlebar: logo + nav tabs, search, bell -->
-    <ui:NavigationView.TitleBar>
-      <ui:TitleBar Title=""
-                    ShowMinimize="True" ShowMaximize="True" ShowClose="True">
-        <ui:TitleBar.Header>
-          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-            <Path Data="{StaticResource ZoxFaviconGeometry}"
-                  Fill="{StaticResource ZoxAccentBrush}"
-                  Width="15" Height="17"
-                  Stretch="Uniform" VerticalAlignment="Center" />
-            <TextBlock Text="HOME" Margin="18,0,0,0" VerticalAlignment="Center"
-                       Style="{StaticResource ZoxSectionLabel}" />
-            <TextBlock Text="FASTFLAGS" Margin="16,0,0,0" VerticalAlignment="Center"
-                       Opacity="0.55" Style="{StaticResource ZoxSectionLabel}" />
-            <TextBlock Text="ABOUT" Margin="16,0,0,0" VerticalAlignment="Center"
-                       Opacity="0.55" Style="{StaticResource ZoxSectionLabel}" />
-          </StackPanel>
-        </ui:TitleBar.Header>
-      </ui:TitleBar>
-    </ui:NavigationView.TitleBar>
+    <!-- Inset the entries so the selected item reads as a card floating in
+         the rail rather than a band running into both window edges. The fill's
+         corner radius is applied in code (RoundNavItemFills) because the
+         template binds it with a StaticResource that resolves inside WPF-UI's
+         own theme dictionary, ahead of anything this window can override —
+         verified by measurement, not by reading. -->
+    <ui:NavigationView.Resources>
+      <Style TargetType="ui:NavigationViewItem">
+        <Setter Property="Margin" Value="7,1" />
+      </Style>
+    </ui:NavigationView.Resources>
 
-    <!-- Sidebar -->
+    <!-- Sidebar. Items set TargetPageTag only, never TargetPageType:
+         WPF-UI 3.0.5's NavigationViewItem.OnClick does nothing unless
+         TargetPageType is set, so each item's Click is wired in
+         MainWindow.OnLoaded instead. NavigationView.SelectionChanged is
+         raised only from inside WPF-UI's own NavigateInternal and is
+         therefore dead here — do not reintroduce it.
+
+         There is deliberately no hamburger (IsPaneToggleVisible above). It
+         looked like a stray line at the top of the rail, clicking it
+         collapsed the pane to an icon strip and then animated every icon
+         sideways as the width changed, and it cost a whole row of the rail.
+         The pane is a fixed-width rail instead: 240 -> 212, which still
+         fits "Flag Editor" comfortably, and nothing in the window reflows
+         when a page changes. The "Configuration" header went with it — it
+         only ever labelled the two items below it, and with no collapse it
+         had no reason to exist. -->
     <ui:NavigationView.MenuItems>
       <ui:NavigationViewItem Content="Home" TargetPageTag="Home"
                               Icon="{ui:SymbolIcon Symbol=Home20}" />
@@ -50,9 +133,6 @@
                               Icon="{ui:SymbolIcon Symbol=Beaker20}" />
       <ui:NavigationViewItem Content="Presets" TargetPageTag="Presets"
                               Icon="{ui:SymbolIcon Symbol=Bookmark20}" />
-
-      <ui:NavigationViewItemHeader Text="Configuration" />
-
       <ui:NavigationViewItem Content="Settings" TargetPageTag="Settings"
                               Icon="{ui:SymbolIcon Symbol=Settings20}" />
       <ui:NavigationViewItem Content="About" TargetPageTag="About"
@@ -69,15 +149,42 @@
         <RowDefinition Height="Auto" />
       </Grid.RowDefinitions>
 
-      <Frame x:Name="ContentFrame" Grid.Row="0"
-             Navigated="OnFrameNavigated" />
+      <!-- The one content surface. It floats on the skin with breathing room
+           on all four sides and all four corners rounded — no edge is flush,
+           so there is no "two nice corners" seam to fight. Pages keep their
+           own padding; the panel is only the stage.
+
+           The Frame is round-clipped in code-behind (OnContentPanelSizeChanged):
+           WPF's ClipToBounds is rectangular and knows nothing about corner
+           radii, so scrollbars and row-hover fills would poke past the corners
+           without it. -->
+      <Border Grid.Row="0" x:Name="ContentPanel"
+              Margin="10,8,14,14"
+              Background="{StaticResource ZoxContentFill}"
+              BorderBrush="{StaticResource ZoxSurfaceEdge}"
+              BorderThickness="1"
+              CornerRadius="{StaticResource ZoxRadiusLarge}"
+              SnapsToDevicePixels="True"
+              SizeChanged="OnContentPanelSizeChanged">
+        <Frame x:Name="ContentFrame" Navigated="OnFrameNavigated" />
+      </Border>
 
       <!-- Bottom action bar, per the reference: optional toggle left,
-           channel + actions right -->
-      <Border Grid.Row="1" Padding="18,12"
-              Background="{DynamicResource ControlFillColorDefaultBrush}"
-              BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
-              BorderThickness="0,1,0,0">
+           channel + actions right.
+
+           It used to be a FLUSH strip — no margins, square corners, one
+           top-only hairline — sitting under the floating rounded content
+           panel, which made it read as chrome from a different app. It is
+           now the same object as ContentPanel: same film (ZoxContentFill),
+           same 15% hairline (ZoxSurfaceEdge), same 18px radius, floating
+           with the same 10/14 gutters. ContentPanel's 14px bottom margin
+           IS the gap between the two panels. -->
+      <Border Grid.Row="1" Margin="10,0,14,14" Padding="18,12"
+              Background="{StaticResource ZoxContentFill}"
+              BorderBrush="{StaticResource ZoxSurfaceEdge}"
+              BorderThickness="1"
+              CornerRadius="{StaticResource ZoxRadiusLarge}"
+              SnapsToDevicePixels="True">
         <Grid>
           <Grid.ColumnDefinitions>
             <ColumnDefinition Width="*" />
@@ -95,10 +202,13 @@
             <TextBlock Text="Channel" VerticalAlignment="Center" Margin="0,0,8,0"
                        FontSize="12"
                        Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+            <!-- Only the stable channel is implemented. Left enabled it would
+                 be a control that silently does nothing, which is worse than
+                 saying so. -->
             <ComboBox x:Name="ChannelCombo" Width="130" VerticalAlignment="Center"
-                      SelectedIndex="0" ToolTip="Roblox release channel">
+                      SelectedIndex="0" IsEnabled="False"
+                      ToolTip="Only the stable Roblox channel is supported right now.">
               <ComboBoxItem Content="Roblox" />
-              <ComboBoxItem Content="Production" />
             </ComboBox>
             <ui:Button Content="Save and Launch" Margin="12,0,0,0"
                        Appearance="Primary" Click="OnSaveAndLaunch" />
@@ -110,4 +220,5 @@
     </Grid>
     </ui:NavigationView.ContentOverlay>
   </ui:NavigationView>
+  </Grid>
 </ui:FluentWindow>

@@ -6,7 +6,7 @@ Visual references the Zox UI is modelled on.
 
 | File | What it is |
 |---|---|
-| `DESIGN.md` | Written spec transcribed from the two Voidstrap screenshots. **Read this** — it is the authoritative description of the target layout. |
+| `DESIGN.md` | Written spec **and the per-screen redesign tracker**. **Read this first.** Two kinds of content: the *spec* sections (*Window Z — Zox main screen*, the owner's own mockup, authoritative for the launcher hub; *Window A / Window B*, transcribed from the Voidstrap screenshots, still the model for the manager shell) and a *Per-screen redesign tracker* table recording progress through Phase 10. |
 | `voidstrap-home.png` | Voidstrap launch window: logo, version, grid of action cards. |
 | `voidstrap-main.png` | Voidstrap main window: sidebar, titlebar, card rows, bottom action bar. |
 
@@ -14,6 +14,32 @@ Visual references the Zox UI is modelled on.
 > session, not uploaded as files, so they could not be written to disk
 > automatically. Drop them in beside this README — `DESIGN.md` already
 > describes everything in them, so nothing is lost if you don't.
+
+## Precedence
+
+When the sections disagree, **Window Z wins for the launcher hub** and
+**Window B wins for the manager shell**. The Zox mockup was drawn later and
+deliberately simplifies: no maximise button, no card grid, three action cards
+instead of Voidstrap's mixed grid.
+
+## The document is alive
+
+`DESIGN.md` is not a frozen spec. The app is being redesigned **one screen at a time** in
+Phase 10, and each pass adds features as well as restyling — a screen being rebuilt anyway
+should pick up what it is missing rather than only changing colour. The tracker at the top
+of `DESIGN.md` records which screens have been passed.
+
+So when you redesign a screen:
+
+- **Update the spec sections** if the target itself changed, and say so in the spec. Do not
+  quietly edit the spec to match whatever got built.
+- **Tick the tracker's row** — pass, redesign, features landed, verified by eye. All four,
+  or it isn't done.
+- **Log non-visual discoveries** rather than fixing them silently. That is how the
+  deployment engine turned out to be fully built, live-verified, and completely unreachable
+  from the UI. It took reading the code to find, and it would have taken a comment to keep
+  from being forgotten again.
+- Feature scope per screen lives in `PHASES.md` → *Phase 10*.
 
 ## Why this exists
 

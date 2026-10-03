@@ -1,0 +1,90 @@
+<UserControl x:Class="Zox.App.Pages.AboutPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
+  <ScrollViewer VerticalScrollBarVisibility="Auto">
+    <StackPanel Margin="34,26" MaxWidth="620" HorizontalAlignment="Left">
+
+      <!-- Heading first, like every other page. The wordmark used to sit above
+           this, which made About the one page whose first line was a logo. -->
+      <TextBlock Style="{StaticResource ZoxPageHeading}" Text="+ About" />
+      <TextBlock x:Name="Subtitle" Style="{StaticResource ZoxPageSubtitle}"
+                 Text="A launcher and FastFlag manager for Roblox." />
+
+      <Border Style="{StaticResource ZoxCard}" Margin="0,22,0,0" Padding="20">
+        <StackPanel>
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Grid.Column="0" Style="{StaticResource ZoxRowTitle}" Text="Version" />
+            <TextBlock x:Name="VersionText" Grid.Column="1" Style="{StaticResource ZoxRowTitle}"
+                       Foreground="{StaticResource ZoxAccentBrush}" />
+          </Grid>
+          <Border Style="{StaticResource ZoxDivider}" Margin="0,16" />
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Grid.Column="0" Style="{StaticResource ZoxRowTitle}" Text="Runtime" />
+            <TextBlock x:Name="RuntimeText" Grid.Column="1" Style="{StaticResource ZoxRowTitle}"
+                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+          </Grid>
+          <Border Style="{StaticResource ZoxDivider}" Margin="0,16" />
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Grid.Column="0" Style="{StaticResource ZoxRowTitle}" Text="Data folder" />
+            <TextBlock x:Name="DataPathText" Grid.Column="1" Style="{StaticResource ZoxRowTitle}"
+                       FontWeight="Normal"
+                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+          </Grid>
+        </StackPanel>
+      </Border>
+
+      <TextBlock Style="{StaticResource ZoxSectionLabel}" Text="CREDITS"
+                 Margin="0,26,0,0" />
+      <Border Style="{StaticResource ZoxCard}" Margin="0,8,0,0" Padding="20">
+        <StackPanel>
+          <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Origins" />
+          <TextBlock Style="{StaticResource ZoxRowDescription}"
+                     Text="The injection engine is a C# port of a working Python FastFlag injector. The install and update mechanics follow the approach Bloxstrap uses, and the original screenshots this interface was modelled on are Voidstrap's." />
+          <TextBlock Style="{StaticResource ZoxRowTitle}" Text="WPF UI" Margin="0,18,0,0" />
+          <TextBlock Style="{StaticResource ZoxRowDescription}"
+                     Text="The control library behind every window here. MIT licensed." />
+          <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Segoe Fluent Icons" Margin="0,18,0,0" />
+          <TextBlock Style="{StaticResource ZoxRowDescription}"
+                     Text="Icon glyphs. Part of Windows." />
+          <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Roblox" Margin="0,18,0,0" />
+          <TextBlock Style="{StaticResource ZoxRowDescription}"
+                     Text="Not affiliated with Roblox Corporation. Zox is an independent tool." />
+        </StackPanel>
+      </Border>
+
+      <TextBlock x:Name="StatusText" Margin="2,20,0,0"
+                 TextWrapping="Wrap" FontSize="12"
+                 Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+
+      <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+        <ui:Button Content="Open data folder" Click="OnOpenDataFolder" />
+        <ui:Button Content="Open logs" Margin="8,0,0,0" Click="OnOpenLogs" />
+      </StackPanel>
+
+      <!-- Wordmark as a footer signature rather than a header ornament. -->
+      <StackPanel Orientation="Horizontal" Margin="2,30,0,0" Opacity="0.75">
+        <Path Data="{StaticResource ZoxFaviconGeometry}"
+              Fill="{StaticResource ZoxAccentBrush}"
+              Width="16" Height="18" Stretch="Uniform"
+              VerticalAlignment="Center" />
+        <Path Data="{StaticResource ZoxWordmarkGeometry}"
+              Fill="{DynamicResource TextFillColorPrimaryBrush}"
+              Width="66" Height="22" Margin="9,0,0,0" Stretch="Uniform"
+              VerticalAlignment="Center" />
+      </StackPanel>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

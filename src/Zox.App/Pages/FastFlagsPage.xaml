@@ -27,9 +27,17 @@
       <ui:Button Content="Paste…" Click="OnPaste" Margin="0,0,8,0"
                  ToolTip="Paste JSON" />
       <ui:Button Content="Clear" Click="OnClear" Margin="0,0,16,0" />
-      <TextBox x:Name="SearchBox" Width="200" Margin="0,0,8,0"
-               TextChanged="OnSearchChanged"
-               ToolTip="Filter by name or value" />
+      <!-- WPF-UI 3.0.5's TextBox has NO Watermark property, so the hint is a
+           TextBlock layered underneath and hidden as soon as there is text. -->
+      <Grid Width="200" Margin="0,0,8,0">
+        <TextBlock x:Name="SearchHint" Text="Filter flags…" Margin="11,0,0,0"
+                   VerticalAlignment="Center" IsHitTestVisible="False"
+                   FontSize="13"
+                   Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+        <TextBox x:Name="SearchBox" Padding="10,7" FontSize="13"
+                 TextChanged="OnSearchChanged"
+                 ToolTip="Filter by name or value" />
+      </Grid>
       <ui:Button Content="All" Click="OnSelectAll" Margin="0,0,6,0" />
       <ui:Button Content="None" Click="OnSelectNone" Margin="0,0,6,0" />
       <ui:Button Content="Invert" Click="OnSelectInvert" />
@@ -49,6 +57,7 @@
       <DataGrid x:Name="FlagGrid" AutoGenerateColumns="False" IsReadOnly="True"
                 CanUserAddRows="False" HeadersVisibility="Column"
                 GridLinesVisibility="Horizontal" RowHeight="30"
+                Padding="0,0,18,0"
                 Background="Transparent" BorderThickness="0"
                 EnableRowVirtualization="True">
         <DataGrid.Columns>

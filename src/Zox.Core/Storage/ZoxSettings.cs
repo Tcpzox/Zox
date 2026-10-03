@@ -47,6 +47,44 @@ public sealed class ZoxSettings
     /// <summary>Custom RobloxPlayerBeta.exe path when LaunchSource == "custom".</summary>
     public string CustomRobloxPath { get; set; } = "";
 
+    // ---- skin ----
+    /// <summary>
+    /// User-chosen window background image. Empty (the default) means "use the
+    /// background shipped with the app". A relative path is resolved against
+    /// <see cref="AppPaths.Root"/>, so a skin picked later survives the original
+    /// file being moved or deleted from wherever it was browsed from.
+    /// </summary>
+    public string BackgroundImagePath { get; set; } = "";
+
+    /// <summary>
+    /// How strongly the background shows through, 0..1. The shipped artwork is
+    /// bright enough to fight the foreground text, so the default is well under
+    /// half. Set to 0 for a flat window.
+    /// </summary>
+    public double BackgroundOpacity { get; set; } = 0.35;
+
+    // ---- motion ----
+    /// <summary>
+    /// Master switch for every animation in the app.
+    ///
+    /// Off means pages swap instantly and windows appear already resolved. It
+    /// is a real user need — animation-sickness, and plain preference — so it
+    /// has to be a setting rather than a build flag. Turning it off must leave
+    /// every element fully visible: see <c>Motion.Enter</c>, which is where
+    /// the trap lives.
+    /// </summary>
+    public bool AnimationsEnabled { get; set; } = true;
+
+    /// <summary>
+    /// How long one transition takes, in milliseconds.
+    ///
+    /// A single knob rather than per-effect timings: the whole point of
+    /// <c>Motion</c> is that every window and page speaks the same timing, and
+    /// splitting it per effect is how three copies of the same stagger table
+    /// drift apart. Clamped to something that still reads as motion.
+    /// </summary>
+    public int AnimationDurationMs { get; set; } = 560;
+
     /// <summary>Clamp out-of-range values back into safe bounds.</summary>
     public void Normalize()
     {
@@ -57,5 +95,12 @@ public sealed class ZoxSettings
         ReassertIntervalMs = Math.Clamp(ReassertIntervalMs, 200, 60_000);
         LaunchSource = string.IsNullOrWhiteSpace(LaunchSource) ? "roblox" : LaunchSource;
         CustomRobloxPath ??= "";
+        BackgroundImagePath ??= "";
+        // NaN would survive Math.Clamp's comparisons and reach Opacity, which
+        // throws on a non-finite value — guard it explicitly.
+        if (double.IsNaN(BackgroundOpacity))
+            BackgroundOpacity = 0.35;
+        BackgroundOpacity = Math.Clamp(BackgroundOpacity, 0.0, 1.0);
+        AnimationDurationMs = Math.Clamp(AnimationDurationMs, 80, 3000);
     }
 }

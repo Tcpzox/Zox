@@ -21,8 +21,10 @@ public partial class FastFlagsPage : UserControl
     private readonly FlagStore _store = new();
     private readonly ObservableCollection<FlagRow> _visible = [];
     private readonly List<FlagRow> _all = [];
+    // The engine is process-wide, not per-page: see InjectionHost. This page
+    // used to own one and dispose it on Unloaded, which killed injection for
+    // every visit after the first.
     private readonly InjectionService _injector;
-    private readonly OffsetManager _offsets;
 
     private bool _busy;
 
@@ -30,13 +32,11 @@ public partial class FastFlagsPage : UserControl
     {
         InitializeComponent();
 
-        _offsets = new OffsetManager(log: App.Log);
-        _injector = new InjectionService(_offsets, App.Log);
+        _injector = InjectionHost.Service;
         _injector.ApplySettings(App.Settings);
 
         FlagGrid.ItemsSource = _visible;
         Loaded += OnLoaded;
-        Unloaded += (_, _) => _injector.Dispose();
     }
 
     // ------------------------------------------------------------ load
@@ -45,9 +45,7 @@ public partial class FastFlagsPage : UserControl
     {
         RebuildRows();
         UpdateSummary();
-        StatusLine.Text = _injector.Attach()
-            ? $"Attached to Roblox (pid {_injector.Pid}, base 0x{_injector.ModuleBase:X})"
-            : "Roblox is not running.";
+        StatusLine.Text = InjectionHost.AttachAndDescribe();
     }
 
     private void RebuildRows()
@@ -84,7 +82,16 @@ public partial class FastFlagsPage : UserControl
             : $"{_all.Count} flags · {_visible.Count} shown · {ok} OK";
     }
 
-    private void OnSearchChanged(object sender, TextChangedEventArgs e) => ApplyFilter();
+    private void OnSearchChanged(object sender, TextChangedEventArgs e)
+    {
+        // No Watermark on WPF-UI 3.0.5's TextBox, so the placeholder is a
+        // sibling TextBlock and has to be hidden by hand.
+        SearchHint.Visibility = SearchBox.Text.Length == 0
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+
+        ApplyFilter();
+    }
 
     // ------------------------------------------------------------ selection
 
@@ -206,8 +213,7 @@ public partial class FastFlagsPage : UserControl
 
         await RunBusy("Injecting…", async progress =>
         {
-            var result = await _injector.InjectAsync(targets, progress,
-                App.Settings.BoolSize);
+            var result = await InjectionHost.InjectAsync(targets, progress);
             return $"{result.Completed} attempted · " +
                    $"{targets.Count(t => t.Status == FlagStatus.Ok)} OK";
         });
@@ -225,7 +231,7 @@ public partial class FastFlagsPage : UserControl
 
         await RunBusy("Restoring…", async progress =>
         {
-            int n = await _injector.UndoAsync(progress);
+            int n = await InjectionHost.UndoAsync(progress);
             foreach (var row in _all)
                 row.Entry.Status = FlagStatus.Pending;
             return $"restored {n} value(s)";
@@ -253,7 +259,7 @@ public partial class FastFlagsPage : UserControl
 
         await RunBusy("Updating offsets…", async progress =>
         {
-            var (ok, message) = await _offsets.FetchAsync(force: true,
+            var (ok, message) = await InjectionHost.Offsets.FetchAsync(force: true,
                 urls: null, ct: default);
             foreach (var row in _all)
                 row.Entry.Status = FlagStatus.Pending;

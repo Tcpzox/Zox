@@ -29,7 +29,8 @@ zox/
     LauncherWindow   first window: two big options (see Launcher hub)
     MainWindow       FluentWindow + NavigationView + bottom action bar
     Pages/           Home · FastFlags · FlagEditor · Presets · Settings · About
-    Assets/          icons, fonts, theme
+                     (Deployment is built in Core and has NO page yet — Phase 10.1)
+    Assets/          icons, fonts, theme, default skin
   src/Zox.Core       UI-free class library
     Memory/          P/Invoke engine port of vanta_injector.py:
                      OpenProcess, Read/WriteProcessMemory, VirtualProtectEx
@@ -38,11 +39,14 @@ zox/
                      safe value-buffer builder (pointer/garbage guards)
     Offsets/         3-source offset fetch + merge, last-good cache,
                      manual import (JSON/HPP/TXT), fuzzy resolution
-    Flags/           prefix table, type inference, official flag list fetch
+    Flags/           prefix table, type inference, official flag list fetch,
+                     preset store, Vanta importer
     Deployment/      Bloxstrap-style Roblox installer/updater (see below)
+    Injection/       orchestrator + Roblox auto-inject watcher
     Launch/          bootstrapper discovery + launch
     Storage/         %LOCALAPPDATA%\Zox settings/presets/cache
-  tests/Zox.Core.Tests
+  tests/Zox.Core.Tests   308 tests (8 live, opt-in)
+  tools/                 dev diagnostics, not shipped: NavProbe + fresh-launch verifier
 ```
 
 ## Features
@@ -114,7 +118,27 @@ bootstrapper works"):
 | M3 | FastFlags page: table, import/merge, inject + progress + live statuses |
 | M4 | Deployment: version check → download/extract → auto-update + auto-inject watcher |
 | M5 | Flag Editor / Presets / Settings pages, Vanta data import, polish |
-| M6 | `dotnet publish` single-file exe (icon + version info) |
+| M6 | `dotnet publish` single-file exe (icon + version info) — ✅ done |
+| M7 | Screen-by-screen redesign + feature growth — **next**, scoped in `PHASES.md` Phase 10 |
+
+## What the plan asked for vs what shipped
+
+Kept honest, because the gap between this list and the app is the interesting part.
+
+**Shipped as specified:** the injection engine, offset manager with fuzzy rescue, presets,
+settings, Vanta migration, both windows, packaging.
+
+**Shipped but never clicked through by anyone:** the whole UI. Presets save/load/delete,
+Flag Editor search/add, Settings save, Vanta import. Built to spec, unit-tested at the Core
+level, and unexercised end to end.
+
+**Built and verified but unreachable:** the Roblox install/update engine. `RobloxInstaller`,
+`VersionCheck`, `PackageManifest`, `CdnClient` and `PackageMap` were verified against a real
+218 MB install and are referenced nowhere in `src/Zox.App` — no page, no button, no sidebar
+entry. First item in Phase 10.
+
+**Not built:** drag-drop onto the flag table, inline single-flag edit, Edit & Inject dialog,
+overrides as a distinct concept, channel support. All scheduled per screen in Phase 10.
 
 ## Open items
 - ~~Exact package→directory table~~ — RESOLVED 2026-10-02, but NOT the way the plan
@@ -123,6 +147,12 @@ bootstrapper works"):
   was derived from an actual install by opening the cached package zips and matching
   them against the extracted tree. See `Deployment/PackageMap.cs` and CODEBASE.md
   gotcha 11.
-- No install has ever been run by this code — still a manual test.
-- The Phase 2 memory engine has still never written to a live Roblox process.
-- Channel support (ZFeatureHarmony etc.) — later, if wanted
+- ~~No install has ever been run by this code~~ — **RESOLVED 2026-10-02.** A full install ran
+  for real: 22 packages, 218 MB, MD5-verified, all expected paths asserted against
+  `PackageMap`. It also has no UI (see above).
+- ~~The Phase 2 memory engine has never written to a live Roblox process~~ — **RESOLVED
+  2026-10-02.** Attached to a real `RobloxPlayerBeta` and injected 5 DFInt MTU flags (5/5 OK,
+  confirmed in-game), then exercised the re-assert sweeper and verify mode.
+- The UI has still never been walked end to end by a person. This is the largest remaining
+  risk in the project.
+- Channel support (ZFeatureHarmony etc.) — scheduled for the launcher-hub pass, Phase 10.
