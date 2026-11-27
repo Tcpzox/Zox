@@ -11,7 +11,7 @@ FastFlags, and injects them into the running client. It ships as a launcher hub,
 a full manager window, and a small background window that stays out of the way
 while you play.
 
-![Zox — Your Flags. Your Rules](docs/screenshots/hero.png)
+![Zox — Your Flags. Your Rules](docs/screenshots/hero.jpg)
 
 ## What it does
 
@@ -35,7 +35,15 @@ while you play.
 
 | Launcher hub | Overview |
 |---|---|
-| <img src="docs/screenshots/hub.png" alt="Zox launcher hub"> | <img src="docs/screenshots/overview.png" alt="Overview page"> |
+| <img src="docs/screenshots/launcher.png" alt="Zox launcher hub"> | <img src="docs/screenshots/overview.png" alt="Overview page"> |
+
+| Flag Manager | Settings |
+|---|---|
+| <img src="docs/screenshots/flag-manager.png" alt="Flag Manager"> | <img src="docs/screenshots/settings.png" alt="Settings"> |
+
+| Tweaks | Mini mode |
+|---|---|
+| <img src="docs/screenshots/tweaks.png" alt="Tweaks"> | <img src="docs/screenshots/mini-mode.png" alt="Mini mode"> |
 
 ## Download
 
