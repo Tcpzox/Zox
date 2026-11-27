@@ -1,0 +1,8 @@
+# Binary assets only. Line endings are deliberately NOT normalised: this
+# repo is Windows-only and already stores CRLF, so `* text=auto` would
+# rewrite every source file on the next checkout for no benefit.
+*.png binary
+*.ico binary
+*.ttf binary
+*.exe binary
+*.zip binary
