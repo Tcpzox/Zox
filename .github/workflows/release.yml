@@ -2,7 +2,7 @@ name: release
 
 on:
   push:
-    branches: [master]
+    branches: [main]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
@@ -25,8 +25,9 @@ jobs:
 
       # ORDER MATTERS. Zox.slnx is the XML solution format, which only the
       # .NET 9.0.200+ / 10 SDK can read, so the SDK doing the work must be 10.
-      # The 8.0 runtime still has to be installed because the app and the test
-      # project target net8.0-windows; setup-dotnet puts the LAST installed
+      # The 8.0 SDK/runtime is installed because Zox.App targets net8.0-windows
+      # and its framework-dependent publish needs that runtime pack; the test
+      # project is net10.0-windows. setup-dotnet puts the LAST installed
       # version on PATH, so 8 goes first and 10 last.
       - uses: actions/setup-dotnet@v4
         with:
