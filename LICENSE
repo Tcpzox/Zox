@@ -1,21 +1,66 @@
-MIT License
+Zox Source-Available License 1.0
+Copyright (c) 2026 Tcpzox. All rights reserved.
 
-Copyright (c) 2026 Tcpzox
+Zox is SOURCE-AVAILABLE, NOT OPEN SOURCE. It is published so you can read it,
+learn from it and build your own thing with it — not so it can be copied,
+renamed and shipped as somebody else's work.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+1. WHAT YOU MAY DO
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+   a. Read, study and learn from this source code.
+   b. Build Zox from source and run it on your own machine, for your own
+      personal, non-commercial use.
+   c. Change it for that same personal, non-commercial use. Keep the changes
+      to yourself.
+   d. Quote a short excerpt (a function, a snippet) in a discussion, tutorial,
+      article or review, with a link back to this repository and credit as
+      described in section 3.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+2. WHAT YOU MAY NOT DO
+
+   a. Copy this code, in whole or in substantial part, into another project,
+      product, repository or release.
+   b. Redistribute Zox, or a modified version of it, in source or binary form,
+      including under a different name, logo or branding.
+   c. Sell, license, rent, host as a paid service, or otherwise commercially
+      exploit Zox or anything derived from it.
+   d. Remove, hide or alter this notice, the copyright notice, or the author
+      attribution anywhere it appears.
+   e. Reverse engineer, decompile, de-obfuscate or otherwise attempt to
+      reconstruct the source code of a Zox release binary, or help anyone else
+      do so.
+   f. Feed this source code, or any Zox release binary, to an AI or machine
+      learning system for the purpose of reproducing, reconstructing or
+      generating a substitute for Zox, or of recovering or decoding its
+      obfuscated or compiled code.
+   g. Present Zox, or a copy of it, as your own work.
+
+3. CREDIT
+
+   Any permitted use, and anything you build that is derived from or
+   substantially based on Zox, must carry clear credit to the original:
+
+       Built on Zox by Tcpzox
+       https://github.com/Tcpzox/Zox
+
+   with a link to this repository.
+
+4. NO WARRANTY
+
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+   AUTHOR BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN
+   ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+   WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+5. TERMINATION
+
+   Any breach of these terms ends your permission to use this code immediately.
+   On termination you must stop using it and destroy any copies you hold.
+
+6. PERMISSION
+
+   Want to do something section 2 forbids? Ask first, in writing, by opening an
+   issue at https://github.com/Tcpzox/Zox/issues. Permission is only
+   granted if it is given explicitly and in writing.

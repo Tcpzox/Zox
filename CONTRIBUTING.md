@@ -18,5 +18,9 @@ and kills the window at load:
 dotnet run --project tools/NavProbe
 ```
 
-`CODEBASE.md` documents the file map and the traps that have already cost
-someone a day. Read the relevant section before changing a window or a store.
+Every window is styled from `src/Zox.App/Assets/Branding/ZoxTheme.xaml`. A
+`StaticResource` key that does not exist builds green and kills the window at
+load, so check the key before you use it.
+
+By contributing you agree that your changes are licensed under the same
+[terms as the project](LICENSE).

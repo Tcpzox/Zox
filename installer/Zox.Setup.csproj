@@ -5,8 +5,8 @@
 
        Deliberately standalone: NO ProjectReference to Zox.App/Zox.Core.
        The installer ships beside the app payload in dist/ and must never
-       share a build graph with it (release.ps1 obfuscates the app's
-       assemblies; the installer is built after that, untouched).
+       share a build graph with it: the app is published first, and the
+       installer just embeds that output untouched.
 
        WHY .NET FRAMEWORK 4.8 AND NOT NET 8
        The one thing this exe has to do before anything else is run on a

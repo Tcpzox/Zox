@@ -3,7 +3,7 @@
 **A Windows launcher and FastFlag manager for Roblox.**
 
 [![Latest release](https://img.shields.io/github/v/release/Tcpzox/Zox?sort=semver)](https://github.com/Tcpzox/Zox/releases/latest)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![License: source-available](https://img.shields.io/badge/license-source--available-lightgrey.svg)](LICENSE)
 ![Platform: Windows x64](https://img.shields.io/badge/platform-Windows%20x64-555)
 
 Zox finds the Roblox installs already on your PC, gives you a real editor for
@@ -88,8 +88,9 @@ git tag v0.1.1
 git push origin v0.1.1
 ```
 
-Releases built by CI are **not obfuscated** (`-NoObfuscate`). The owner's local
-`scripts/release.ps1` still obfuscates by default.
+Artifacts are unsigned; `pwsh scripts/release.ps1 -Sign` adds an Authenticode
+signature and `SHA256SUMS.txt` when a certificate is configured through the
+`ZOX_SIGN_*` environment variables. No certificate is ever committed.
 
 ## Layout
 
@@ -103,8 +104,7 @@ branding        logo assets and the icon generator
 docs            screenshots used by this README
 ```
 
-`CODEBASE.md` is the file-by-file map with the gotchas that cost real time;
-`PHASES.md` and `PLAN.md` hold the architecture and the phase plan.
+`reference/DESIGN.md` is the design specification the UI is built against.
 
 ## Data and privacy
 
@@ -122,7 +122,18 @@ the Core level but not yet walked end to end by a person. See
 
 ## License
 
-[MIT](LICENSE). Do what you want with it, keep the copyright notice.
+**Source-available, not open source.** [Read the full terms](LICENSE).
+
+You may read the code, learn from it, and build and run Zox for your own
+personal use. You may **not** copy it into another project, redistribute or
+rebrand it, sell it or build a paid product on it, de-obfuscate or reverse
+engineer a release binary, or feed the code to an AI tool to reconstruct it.
+
+Anything you build that is derived from Zox must carry credit:
+
+> Built on Zox by Tcpzox — https://github.com/Tcpzox/Zox
+
+Want to do something these terms do not allow? Open an issue and ask.
 
 ## Disclaimer
 

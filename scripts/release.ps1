@@ -4,13 +4,7 @@
 #   pwsh scripts/release.ps1                    # unsigned local release (no cert needed)
 #   pwsh scripts/release.ps1 -Sign              # official release: publish + sign + verify + hashes
 #                                               # (dist/ gets the SIGNED exe + SHA256SUMS.txt)
-#   pwsh scripts/release.ps1 -NoObfuscate       # skip obfuscation (quick dev artifact)
 #   pwsh scripts/release.ps1 -SkipSetup         # skip building the installer
-#
-# Every release is OBFUSCATED by default (scripts/obfuscate.ps1, Obfuscar):
-# private members renamed and strings hidden in both Zox assemblies before
-# the single-file bundle is built, so a decompiled release does not read like
-# the source. Use -NoObfuscate only for throwaway local builds.
 #
 # Signing env vars (see sign-release.ps1): ZOX_SIGN_CERT, ZOX_SIGN_CERT_PASSWORD,
 # ZOX_SIGN_THUMBPRINT, ZOX_TIMESTAMP_URL. Never committed.
@@ -18,7 +12,6 @@
 [CmdletBinding()]
 param(
     [switch]$Sign,
-    [switch]$NoObfuscate,
     [switch]$SkipSetup,
     [string]$Version = "",
     # Self-contained bundles the whole .NET runtime (~70 MB exe, runs on a
@@ -107,41 +100,6 @@ Use -KillRunning to forcefully terminate running processes.
         Write-Error "Publish succeeded but Zox.exe not found at $exe"
     }
 
-    # ---- obfuscation: bin first, then REBUNDLE ---------------------------
-    # A single-file publish embeds the DLLs at bundle time, so obfuscating
-    # after publish would only rewrite loose files nobody loads. Obfuscating
-    # before publish would be lost entirely: `dotnet publish` RECOMPILES from
-    # source into obj/ and the obfuscated bin output never reaches the
-    # bundle. So: the publish above laid the assemblies in bin/, we swap the
-    # obfuscated ones over them, and the --no-build publish below rebuilds
-    # the bundle FROM the already-built output — same CLI behaviour the
-    # Obfuscar issue-tracker worked out for exactly this layout.
-    #
-    # Skippable with -NoObfuscate for a quick unsigned dev artifact; it is
-    # part of every real release.
-    if (-not $NoObfuscate) {
-        Write-Host ""
-        Write-Host "Obfuscating (Obfuscar)..."
-        & (Join-Path $PSScriptRoot "obfuscate.ps1") -BinDir $binDir
-
-        Write-Host "Rebundling single-file exe from obfuscated output..."
-        $rebundleArgs = @(
-            "publish", "src/Zox.App/Zox.App.csproj",
-            "-c", "Release", "-r", "win-x64",
-            "-p:PublishSingleFile=true",
-            "-p:PublishTrimmed=false",
-            "-p:SelfContained=$selfContainedValue",
-            "-p:IncludeNativeLibrariesForSelfExtract=true",
-            "-p:EnableCompressionInSingleFile=$compression",
-            "--no-build"
-        )
-        if ($Version) { $rebundleArgs += @("-p:Version=$Version") }
-        dotnet @rebundleArgs
-        if ($LASTEXITCODE -ne 0) {
-            Write-Error "Rebundle publish failed (exit $LASTEXITCODE)."
-        }
-    }
-
     if ($Sign) {
         Write-Host "Signing release (in place, before it is copied to dist/)..."
         # sign-release.ps1 signs every .exe in the publish directory and writes
@@ -183,9 +141,8 @@ Use -KillRunning to forcefully terminate running processes.
     }
 
     # ---- the installer ----------------------------------------------------
-    # Built LAST and WITHOUT obfuscation (it shares no code with the app —
-    # see installer/Zox.Setup.csproj — so there is nothing to protect and no
-    # reason to risk it).
+    # Built LAST and separately: it shares no code with the app (see
+    # installer/Zox.Setup.csproj).
     #
     # ONE FILE, with the app inside it. Two things changed here and both were
     # bugs the owner could see:
@@ -202,8 +159,8 @@ Use -KillRunning to forcefully terminate running processes.
         Write-Host ""
         Write-Host "Building the installer (net48, obfuscated app embedded)..."
 
-        # The payload is the just-published app: the obfuscated bundle when
-        # one was made, which is what landed in dist/. A -SelfContained
+        # The payload is the just-published app, which is what landed in
+        # dist/. A -SelfContained
         # release puts a 75 MB app in $exe, and wrapping THAT would ship an
         # 88 MB installer — so a standalone release reuses the small
         # framework-dependent dist/Zox.exe it already has.

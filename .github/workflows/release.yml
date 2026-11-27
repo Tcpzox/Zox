@@ -54,14 +54,14 @@ jobs:
       - name: Publish app and installer
         if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
         shell: pwsh
-        run: ./scripts/release.ps1 -NoObfuscate -Version ${{ steps.version.outputs.value }}
+        run: ./scripts/release.ps1 -Version ${{ steps.version.outputs.value }}
 
       # Writes dist/Zox-standalone.exe and deliberately does not touch
       # dist/Zox.exe, so the small build stays available to embed in the setup.
       - name: Publish standalone exe
         if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
         shell: pwsh
-        run: ./scripts/release.ps1 -NoObfuscate -SkipSetup -SelfContained -Version ${{ steps.version.outputs.value }}
+        run: ./scripts/release.ps1 -SkipSetup -SelfContained -Version ${{ steps.version.outputs.value }}
 
       - name: Checksums
         if: startsWith(github.ref, 'refs/tags/')
