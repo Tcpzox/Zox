@@ -30,7 +30,7 @@ SHA256SUMS.txt.tmp
 # can turn Mapping.txt back into readable names, which defeats the whole
 # point of obfuscating the release. It stays on the owner's disk only.
 # tools/obfuscar/ is the installed Obfuscar.GlobalTool binary.
-artifacts/
+/artifacts/
 tools/obfuscar/
 tools/NavProbe/out/
 installer/setup-selftest.txt
@@ -41,14 +41,17 @@ dist/setup-selftest.txt
 # ---------------------------------------------------------------------------
 
 # Local code index (graft) and the ripgrep re-admit file that goes with it.
-graft/
-.ignore
+# NOTE the leading slashes: a bare `memory/` matches at EVERY level, which once
+# hid src/Zox.Core/Memory/WindowScanner.cs from the build. Anchor every rule
+# that names a real project directory.
+/graft/
+/.ignore
 
 # Agent tooling and private working notes.
-.agents/
-.freebuff/
-.cloud-attachments/
-memory/
+/.agents/
+/.freebuff/
+/.cloud-attachments/
+/memory/
 
 # Third-party reference material and a friend's private source code. These
 # are behavioural references for Zox.Core, not part of Zox and not ours to
