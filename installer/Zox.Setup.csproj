@@ -1,0 +1,91 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- ============================================================
+       Zox Setup — installer AND uninstaller for Zox.
+
+       Deliberately standalone: NO ProjectReference to Zox.App/Zox.Core.
+       The installer ships beside the app payload in dist/ and must never
+       share a build graph with it (release.ps1 obfuscates the app's
+       assemblies; the installer is built after that, untouched).
+
+       WHY .NET FRAMEWORK 4.8 AND NOT NET 8
+       The one thing this exe has to do before anything else is run on a
+       machine that has no .NET 8 Desktop Runtime at all — that is the
+       whole point of an installer. Net 8 has no way to get there under
+       20 MB: a self-contained net8 WPF app is ~70 MB, and a framework-
+       dependent one cannot start on the machine it is meant to fix.
+       .NET Framework 4.8 is preinstalled on every Windows 10 1809+ and
+       Windows 11, and targetting it needs no Developer Pack — the
+       reference-assembly package below supplies them.
+
+       So: the installer runs everywhere, tells the user (or installs for
+       them) when the .NET 8 Desktop Runtime is missing, and the payload
+       it lays down is still the same net8 Zox.exe.
+
+       PAYLOAD IS EMBEDDED. The installer used to need Zox.exe beside it
+       or in .\payload\, and a bare downloaded Zox-Setup.exe therefore
+       did nothing at all. One exe that carries everything cannot hit
+       that. release.ps1 passes -p:ZoxPayload=<published Zox.exe>; a
+       plain `dotnet build` (no payload) still produces a dev installer
+       that falls back to the sidecar layout.
+       ============================================================ -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>Zox.Setup</RootNamespace>
+    <AssemblyName>Zox.Setup</AssemblyName>
+
+    <Version>0.1.0</Version>
+    <Product>Zox</Product>
+    <Description>Zox installer and uninstaller</Description>
+    <AssemblyTitle>Zox Setup</AssemblyTitle>
+    <Company>Zox</Company>
+    <Copyright>Copyright © Zox contributors</Copyright>
+    <ApplicationIcon>..\branding\zox.ico</ApplicationIcon>
+
+    <!-- net48 needs the redirects file or a WPF-UI update can fail to bind. -->
+    <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
+    <GenerateBindingRedirectsOutputType>true</GenerateBindingRedirectsOutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="WPF-UI" Version="3.0.5" />
+    <!-- Reference assemblies only: no Developer Pack needed on the build
+         machine, and nothing from this package is shipped. -->
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies"
+                      Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Framework assemblies net8 gives you for free. -->
+    <Reference Include="Microsoft.CSharp" />   <!-- dynamic: the .lnk writer -->
+    <Reference Include="System.Net.Http" />    <!-- runtime download -->
+    <Reference Include="System.IO.Compression" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The app this installer installs. Named resource: the extractor
+         looks the name up, not the MSBuild path. -->
+    <EmbeddedResource Include="$(ZoxPayload)"
+                      LogicalName="Zox.payload.exe"
+                      Condition="'$(ZoxPayload)' != '' and Exists('$(ZoxPayload)')" />
+  </ItemGroup>
+
+  <!-- WPF-UI has to travel inside the exe too, or the "one file you can
+       hand someone" property is lost the moment they unzip it. The
+       reference that was just resolved IS the file to embed, so the
+       version never has to be written down twice. -->
+  <Target Name="EmbedWpfUi" AfterTargets="ResolveReferences" BeforeTargets="CoreCompile">
+    <ItemGroup>
+      <EmbeddedResource Include="@(ReferencePath)"
+                        Condition="'%(ReferencePath.Filename)' == 'Wpf.Ui'">
+        <LogicalName>Wpf.Ui.dll</LogicalName>
+      </EmbeddedResource>
+    </ItemGroup>
+  </Target>
+
+</Project>

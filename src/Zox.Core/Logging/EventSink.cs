@@ -41,11 +41,16 @@ public sealed class EventSink
     {
         var evt = new LogEvent(DateTimeOffset.Now, level, message ?? "");
 
-        _history.Enqueue(evt);
-        if (Interlocked.Increment(ref _historyCount) > _historyCapacity)
+        // History and its count move together under the gate, so Clear cannot
+        // race a publish and leave the count disagreeing with the queue.
+        lock (_gate)
         {
-            if (_history.TryDequeue(out _))
-                Interlocked.Decrement(ref _historyCount);
+            _history.Enqueue(evt);
+            if (++_historyCount > _historyCapacity)
+            {
+                if (_history.TryDequeue(out _))
+                    _historyCount--;
+            }
         }
 
         EventHandler<LogEvent>[] handlers;
@@ -75,5 +80,17 @@ public sealed class EventSink
     {
         lock (_gate)
             return _history.ToArray();
+    }
+
+    /// <summary>Drop the in-memory history without disturbing subscribers.</summary>
+    public void Clear()
+    {
+        lock (_gate)
+        {
+            while (_history.TryDequeue(out _))
+            {
+            }
+            _historyCount = 0;
+        }
     }
 }

@@ -1,8 +1,8 @@
-<UserControl x:Class="Zox.App.Pages.FastFlagsPage"
+﻿<UserControl x:Class="Zox.App.Pages.FastFlagsPage"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
-  <Grid Margin="28,22,28,16">
+  <Grid Margin="{StaticResource PageMargin}" KeyDown="OnPageKeyDown">
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto" />
       <RowDefinition Height="Auto" />
@@ -11,92 +11,339 @@
       <RowDefinition Height="Auto" />
     </Grid.RowDefinitions>
 
-    <!-- heading -->
+    <!-- Heading -->
     <StackPanel Grid.Row="0">
-      <TextBlock Text="+ FastFlags" Style="{StaticResource ZoxPageHeading}" />
+      <TextBlock Text="Flag Manager" Style="{StaticResource ZoxPageHeading}" />
       <TextBlock x:Name="Summary" Style="{StaticResource ZoxPageSubtitle}"
                  Text="No flags loaded." />
     </StackPanel>
 
-    <!-- toolbar -->
-    <WrapPanel Grid.Row="1" Margin="0,16,0,0">
-      <ui:Button Content="Import…" Click="OnImport" Margin="0,0,8,0"
-                 ToolTip="Replace the list with a file" />
-      <ui:Button Content="Merge…" Click="OnMerge" Margin="0,0,8,0"
-                 ToolTip="Add or update from a file, keeping the rest" />
-      <ui:Button Content="Paste…" Click="OnPaste" Margin="0,0,8,0"
-                 ToolTip="Paste JSON" />
-      <ui:Button Content="Clear" Click="OnClear" Margin="0,0,16,0" />
-      <!-- WPF-UI 3.0.5's TextBox has NO Watermark property, so the hint is a
-           TextBlock layered underneath and hidden as soon as there is text. -->
-      <Grid Width="200" Margin="0,0,8,0">
-        <TextBlock x:Name="SearchHint" Text="Filter flags…" Margin="11,0,0,0"
-                   VerticalAlignment="Center" IsHitTestVisible="False"
-                   FontSize="13"
-                   Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
-        <TextBox x:Name="SearchBox" Padding="10,7" FontSize="13"
-                 TextChanged="OnSearchChanged"
-                 ToolTip="Filter by name or value" />
-      </Grid>
-      <ui:Button Content="All" Click="OnSelectAll" Margin="0,0,6,0" />
-      <ui:Button Content="None" Click="OnSelectNone" Margin="0,0,6,0" />
-      <ui:Button Content="Invert" Click="OnSelectInvert" />
-    </WrapPanel>
+    <!-- Toolbar: every action on the first line, the search field on its own
+         full-width second line (the owner reads actions first, filtering
+         second). A WrapPanel so the row degrades instead of clipping when the
+         manager is narrowed. -->
+    <StackPanel x:Name="Toolbar" Grid.Row="1" Margin="0,24,0,0">
+      <!-- Outline buttons, flush with the page margin: their border, not their
+           text, now marks the left edge, so no negative margin is needed. -->
+      <WrapPanel>
+        <ui:Button Content="Copy flags" Click="OnCopyFlags" Height="36"
+                   Style="{StaticResource ZoxButtonOutline}"
+                   ToolTip="Copy the shown flags as JSON — filter first to copy a subset" />
+        <ui:Button Content="Export…" Click="OnExportAsk" Height="36" Margin="8,0,0,0"
+                   Style="{StaticResource ZoxButtonOutline}"
+                   ToolTip="Save flags as JSON — full list, passed only, or failed only" />
+        <ui:Button Content="Launch file" Click="OnWriteLaunchFile" Height="36" Margin="8,0,0,0"
+                   Style="{StaticResource ZoxButtonOutline}"
+                   ToolTip="Write ticked flags into ClientSettings\ClientAppSettings.json — the client reads them at startup" />
+        <ui:Button Content="Import…" Click="OnImport" Height="36" Margin="8,0,0,0"
+                   Style="{StaticResource ZoxButtonOutline}"
+                   ToolTip="Replace the list with a file" />
+        <ui:Button Content="Merge…" Click="OnMerge" Height="36" Margin="8,0,0,0"
+                   Style="{StaticResource ZoxButtonOutline}"
+                   ToolTip="Add or update from a file, keeping the rest" />
+        <ui:Button Content="Paste…" Click="OnPaste" Height="36" Margin="8,0,0,0"
+                   Style="{StaticResource ZoxButtonOutline}"
+                   ToolTip="Paste JSON or plain text — broken JSON is repaired automatically" />
+        <ui:Button Click="OnAddFlag" Height="36" Margin="8,0,0,0"
+                   Style="{StaticResource ZoxButtonOutline}"
+                   ToolTip="Type one flag by name and value">
+          <StackPanel Orientation="Horizontal">
+            <ui:SymbolIcon Symbol="Add16" FontSize="16" VerticalAlignment="Center" />
+            <TextBlock Text="Add flag" VerticalAlignment="Center" Margin="6,0,0,0" />
+          </StackPanel>
+        </ui:Button>
+        <ui:Button Content="Clear" Click="OnClear" Height="36" Margin="8,0,0,0"
+                   Style="{StaticResource ZoxButtonOutline}" />
+      </WrapPanel>
 
-    <!-- progress -->
-    <StackPanel Grid.Row="2" Margin="0,14,0,0">
-      <ProgressBar x:Name="Progress" Height="6" Minimum="0" Maximum="1"
-                   Value="0" Visibility="Collapsed" />
-      <TextBlock x:Name="ProgressText" FontSize="11" Margin="0,6,0,0"
-                 Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+      <!-- Field width, not page width: a full-bleed outlined box read as a form,
+           and the filter is secondary to the table it filters. -->
+      <Grid Margin="0,16,0,0" Width="360" HorizontalAlignment="Left">
+        <TextBlock x:Name="SearchHint" Text="Search"
+                   Margin="12,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
+                   Style="{StaticResource ZoxCaption}" />
+        <!-- Transparent fill on purpose: the hint TextBlock sits UNDER this
+             box, so an opaque field hides the word "Search". -->
+        <TextBox x:Name="SearchBox" Padding="12,7" FontSize="13.5"
+                 Background="Transparent"
+                 Style="{StaticResource ZoxSearchBox}"
+                 TextChanged="OnSearchChanged"
+                 KeyDown="OnSearchKeyDown"
+                 GotFocus="OnSearchGotFocus"
+                 LostFocus="OnSearchLostFocus"
+                 ToolTip="Filter by name or value — type part of the flag or its value" />
+      </Grid>
+    </StackPanel>
+
+    <!-- Progress -->
+    <StackPanel Grid.Row="2" Margin="0,16,0,0">
+      <ProgressBar x:Name="Progress" Height="4" Minimum="0" Maximum="1"
+                   Value="0" Visibility="Collapsed"
+                   Style="{StaticResource ZoxProgressBar}" />
+      <TextBlock x:Name="ProgressText" Margin="0,8,0,0"
+                 Style="{StaticResource ZoxCaption}"
                  Visibility="Collapsed" Text="" />
     </StackPanel>
 
-    <!-- table -->
-    <Border Grid.Row="3" Style="{StaticResource ZoxCard}" Margin="0,14,0,0">
-      <DataGrid x:Name="FlagGrid" AutoGenerateColumns="False" IsReadOnly="True"
-                CanUserAddRows="False" HeadersVisibility="Column"
-                GridLinesVisibility="Horizontal" RowHeight="30"
-                Padding="0,0,18,0"
-                Background="Transparent" BorderThickness="0"
-                EnableRowVirtualization="True">
-        <DataGrid.Columns>
-          <DataGridTemplateColumn Header="✓" Width="36">
-            <DataGridTemplateColumn.CellTemplate>
-              <DataTemplate>
-                <CheckBox IsChecked="{Binding Selected, Mode=TwoWay}"
-                          HorizontalAlignment="Center" VerticalAlignment="Center" />
-              </DataTemplate>
-            </DataGridTemplateColumn.CellTemplate>
-          </DataGridTemplateColumn>
+    <!-- Table -->
+    <Border Grid.Row="3" Style="{StaticResource ZoxCard}" Margin="0,20,0,0">
+      <Grid>
+        <DataGrid x:Name="FlagGrid" AutoGenerateColumns="False" IsReadOnly="False"
+                  Margin="8,1,0,0"
+                  CanUserAddRows="False" CanUserDeleteRows="False"
+                  HeadersVisibility="Column"
+                  GridLinesVisibility="Horizontal"
+                  RowHeight="44"
+                  Padding="0"
+                  Background="Transparent" BorderThickness="0"
+                  ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                  EnableRowVirtualization="True"
+                  MouseDoubleClick="OnGridDoubleClick">
+          <!-- 12px gutters, not 16: this is the widest table in the app and it
+               has to keep its Offset and row-action columns inside the card at
+               the 940px minimum window. The editor fields below carry the same
+               12, which is what keeps values under their header. -->
+          <DataGrid.ColumnHeaderStyle>
+            <Style TargetType="DataGridColumnHeader"
+                   BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
+              <Setter Property="Padding" Value="12,0" />
+            </Style>
+          </DataGrid.ColumnHeaderStyle>
+          <DataGrid.CellStyle>
+            <Style TargetType="DataGridCell"
+                   BasedOn="{StaticResource {x:Type DataGridCell}}">
+              <Setter Property="Padding" Value="12,0" />
+            </Style>
+          </DataGrid.CellStyle>
+          <DataGrid.Columns>
+            <!-- Select checkbox column -->
+            <DataGridTemplateColumn Width="40" CanUserResize="False">
+              <!-- The cell gutter is for text; a 40px checkbox column cannot
+                   afford 16px on each side, so both the CELL and the HEADER
+                   keep none. Without the header override the select-all box
+                   was left 8px of a 16px control and rendered sliced. -->
+              <DataGridTemplateColumn.HeaderStyle>
+                <Style TargetType="DataGridColumnHeader"
+                       BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
+                  <Setter Property="Padding" Value="0" />
+                  <Setter Property="HorizontalContentAlignment" Value="Center" />
+                </Style>
+              </DataGridTemplateColumn.HeaderStyle>
+              <DataGridTemplateColumn.CellStyle>
+                <Style TargetType="DataGridCell"
+                       BasedOn="{StaticResource {x:Type DataGridCell}}">
+                  <Setter Property="Padding" Value="0" />
+                  <!-- The cell template honours HorizontalContentAlignment; the
+                       cell default is Left, which put the row boxes 8px left of
+                       the centred select-all box. -->
+                  <Setter Property="HorizontalContentAlignment" Value="Center" />
+                </Style>
+              </DataGridTemplateColumn.CellStyle>
+              <!-- The header element, not a HeaderTemplate: a template would
+                   hide this checkbox from the code-behind that keeps it in
+                   sync with the rows. -->
+              <DataGridTemplateColumn.Header>
+                <CheckBox x:Name="SelectAllCheck" Style="{StaticResource ZoxGridCheck}"
+                          HorizontalAlignment="Center" VerticalAlignment="Center"
+                          ToolTip="Select every shown flag"
+                          Checked="OnHeaderToggle" Unchecked="OnHeaderToggle" />
+              </DataGridTemplateColumn.Header>
+              <DataGridTemplateColumn.CellTemplate>
+                <DataTemplate>
+                  <CheckBox Style="{StaticResource ZoxGridCheck}"
+                            IsChecked="{Binding Selected, Mode=TwoWay}"
+                            HorizontalAlignment="Center" VerticalAlignment="Center"
+                            Checked="OnRowSelectionChanged"
+                            Unchecked="OnRowSelectionChanged"
+                            ToolTip="Tick to include this flag when injecting" />
+                </DataTemplate>
+              </DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
 
-          <DataGridTextColumn Header="Flag" Binding="{Binding Name}" Width="2*" />
-          <DataGridTextColumn Header="Value" Binding="{Binding Value}" Width="*" />
-          <DataGridTextColumn Header="Type" Binding="{Binding Type}" Width="70" />
-          <DataGridTextColumn Header="Status" Binding="{Binding StatusLabel}" Width="110" />
-          <DataGridTextColumn Header="Offset" Binding="{Binding OffsetLabel}" Width="100" />
-        </DataGrid.Columns>
-      </DataGrid>
+            <!-- Flag name (monospace). Star widths and minimums are sized so
+                 the whole row - including the actions column - still fits at
+                 the window's 940px minimum (available ~648px: 40 + 150 + 110
+                 + 64 + 100 + 60 + 112 = 636). Before this the mins alone added
+                 up to 846 and the Offset/actions columns were clipped away at
+                 anything under full width. -->
+            <DataGridTextColumn Header="Flag" Binding="{Binding Name}"
+                                Width="2*" MinWidth="150" IsReadOnly="True">
+              <DataGridTextColumn.ElementStyle>
+                <Style TargetType="TextBlock">
+                  <Setter Property="FontFamily" Value="Cascadia Mono, Consolas, Courier New" />
+                  <Setter Property="FontSize" Value="12.5" />
+                  <Setter Property="VerticalAlignment" Value="Center" />
+                  <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                  <Setter Property="ToolTip" Value="{Binding Name}" />
+                  <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
+                </Style>
+              </DataGridTextColumn.ElementStyle>
+            </DataGridTextColumn>
+
+            <!-- Value (editable inline). The cell owns no padding and the field
+                 carries the same 16px gutter the header and the text columns
+                 use, so the values line up under the "Value" label. -->
+            <DataGridTemplateColumn Header="Value" Width="*" MinWidth="104">
+              <DataGridTemplateColumn.CellStyle>
+                <Style TargetType="DataGridCell"
+                       BasedOn="{StaticResource {x:Type DataGridCell}}">
+                  <Setter Property="Padding" Value="0" />
+                </Style>
+              </DataGridTemplateColumn.CellStyle>
+              <DataGridTemplateColumn.CellTemplate>
+                <DataTemplate>
+                  <TextBox Text="{Binding Value, UpdateSourceTrigger=PropertyChanged}"
+                           Style="{StaticResource ZoxCellEditor}" Padding="12,4"
+                           PreviewKeyDown="OnValueKeyDown"
+                           ToolTip="Edit the value — the type follows the value. Press Enter or double-click the row to inject this one flag." />
+                </DataTemplate>
+              </DataGridTemplateColumn.CellTemplate>
+              <DataGridTemplateColumn.CellEditingTemplate>
+                <DataTemplate>
+                  <TextBox Text="{Binding Value, UpdateSourceTrigger=PropertyChanged}"
+                           Style="{StaticResource ZoxCellEditor}" Padding="12,4"
+                           PreviewKeyDown="OnValueKeyDown"
+                           ToolTip="Edit the value — the type follows the value. Press Enter or double-click the row to inject this one flag." />
+                </DataTemplate>
+              </DataGridTemplateColumn.CellEditingTemplate>
+            </DataGridTemplateColumn>
+
+            <!-- Type -->
+            <DataGridTextColumn Header="Type" Binding="{Binding Type}"
+                                Width="60" IsReadOnly="True">
+              <DataGridTextColumn.ElementStyle>
+                <Style TargetType="TextBlock">
+                  <Setter Property="FontSize" Value="12" />
+                  <Setter Property="VerticalAlignment" Value="Center" />
+                  <Setter Property="Foreground" Value="{StaticResource TextTertiary}" />
+                  <Setter Property="FontFamily" Value="Cascadia Mono, Consolas, Courier New" />
+                </Style>
+              </DataGridTextColumn.ElementStyle>
+            </DataGridTextColumn>
+
+            <!-- Status Pill -->
+            <DataGridTemplateColumn Header="Status" Width="96" IsReadOnly="True">
+              <DataGridTemplateColumn.CellTemplate>
+                <!-- Status is a 6px dot plus a mono label, not a filled chip.
+                     Eight rounded grey boxes down the column read as disabled
+                     controls; a dot and a word read as state. The colour still
+                     comes from the theme's status tokens via StatusForeground. -->
+                <DataTemplate>
+                  <!-- Dot and label share one baseline because they are runs of
+                       one TextBlock. A 6px Ellipse beside the label drifted at
+                       fractional DPI and read as too low. -->
+                  <TextBlock VerticalAlignment="Center" HorizontalAlignment="Left"
+                             ToolTip="{Binding Detail}"
+                             ToolTipService.IsEnabled="{Binding HasDetail}">
+                    <Run Text="{Binding StatusDot, Mode=OneWay}" FontSize="13"
+                         Foreground="{Binding StatusForeground}" /><Run Text="{Binding StatusLabel, Mode=OneWay}"
+                         FontFamily="Cascadia Mono, Consolas, Courier New"
+                         FontSize="11"
+                         Foreground="{Binding StatusForeground}" />
+                  </TextBlock>
+                </DataTemplate>
+              </DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+
+            <!-- Offset -->
+            <DataGridTextColumn Header="Offset" Binding="{Binding OffsetLabel}"
+                                Width="78" IsReadOnly="True">
+              <DataGridTextColumn.ElementStyle>
+                <Style TargetType="TextBlock">
+                  <Setter Property="FontSize" Value="12" />
+                  <Setter Property="VerticalAlignment" Value="Center" />
+                  <Setter Property="Foreground" Value="{StaticResource TextTertiary}" />
+                  <Setter Property="FontFamily" Value="Cascadia Mono, Consolas, Courier New" />
+                  <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                </Style>
+              </DataGridTextColumn.ElementStyle>
+            </DataGridTextColumn>
+
+            <!-- Row Actions: Copy + Blacklist + Remove (3 x 32 + 8 margins).
+                 Cell padding is 0 here - the icons need the full 104px band,
+                 and a 12px gutter on each side would slice the last button. -->
+            <DataGridTemplateColumn Width="104" CanUserResize="False">
+              <DataGridTemplateColumn.CellStyle>
+                <Style TargetType="DataGridCell"
+                       BasedOn="{StaticResource {x:Type DataGridCell}}">
+                  <Setter Property="Padding" Value="0" />
+                  <Setter Property="HorizontalContentAlignment" Value="Center" />
+                </Style>
+              </DataGridTemplateColumn.CellStyle>
+              <DataGridTemplateColumn.CellTemplate>
+                <DataTemplate>
+                  <StackPanel Style="{StaticResource ZoxRowActions}">
+                    <ui:Button Style="{StaticResource ZoxRowIconButton}"
+                               Click="OnCopyRow"
+                               ToolTip="Copy this flag as JSON"
+                               Margin="0,0,2,0">
+                      <ui:SymbolIcon Symbol="DocumentCopy16" FontSize="16" />
+                    </ui:Button>
+                    <ui:Button Style="{StaticResource ZoxRowIconButton}"
+                               Click="OnBlacklistRow"
+                               ToolTip="Blacklist — never inject this flag (manage on the Blacklist tab)"
+                               Margin="2,0">
+                      <ui:SymbolIcon Symbol="Shield16" FontSize="16" />
+                    </ui:Button>
+                    <ui:Button Style="{StaticResource ZoxRowIconButtonDanger}"
+                               Click="OnRemoveRow"
+                               ToolTip="Remove this flag from your list"
+                               Margin="2,0,0,0">
+                      <ui:SymbolIcon Symbol="Dismiss16" FontSize="16" />
+                    </ui:Button>
+                  </StackPanel>
+                </DataTemplate>
+              </DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+          </DataGrid.Columns>
+        </DataGrid>
+
+        <!-- Empty State -->
+        <StackPanel x:Name="EmptyState" Visibility="Collapsed"
+                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                    MaxWidth="440" Margin="24">
+          <ui:SymbolIcon Symbol="Flag24" FontSize="36" HorizontalAlignment="Center"
+                         Foreground="{StaticResource TextTertiary}" />
+          <TextBlock Text="No flags yet" FontSize="16" FontWeight="SemiBold"
+                     HorizontalAlignment="Center"
+                     Foreground="{StaticResource TextPrimary}" />
+          <TextBlock Text="Import a JSON list, paste one from a tracker, or type a single flag by name."
+                     FontSize="13" TextAlignment="Center" TextWrapping="Wrap"
+                     Foreground="{StaticResource TextTertiary}" Margin="0,8,0,0" />
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,12,0,0">
+            <ui:Button Content="Import…" Click="OnImport" MinWidth="100" Height="36"
+                       Style="{StaticResource ZoxButtonPrimary}" />
+            <ui:Button Content="Paste…" Click="OnPaste" MinWidth="100" Margin="8,0,0,0" Height="36"
+                       Style="{StaticResource ZoxButtonSecondary}" />
+            <ui:Button Content="Add flag" Click="OnAddFlag" MinWidth="100" Margin="8,0,0,0" Height="36"
+                       Style="{StaticResource ZoxButtonSecondary}" />
+          </StackPanel>
+        </StackPanel>
+      </Grid>
     </Border>
 
-    <!-- actions -->
-    <Grid Grid.Row="4" Margin="0,14,0,0">
+    <!-- Actions Bar -->
+    <Grid x:Name="Actions" Grid.Row="4" Margin="0,20,0,0">
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="*" />
         <ColumnDefinition Width="Auto" />
       </Grid.ColumnDefinitions>
 
       <TextBlock x:Name="StatusLine" Grid.Column="0" VerticalAlignment="Center"
-                 FontSize="12" TextWrapping="Wrap"
-                 Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                 MaxWidth="560" HorizontalAlignment="Left"
+                 FontSize="11.5" LineHeight="16" TextWrapping="Wrap"
+                 Foreground="{StaticResource TextTertiary}"
                  Text="Ready." />
 
-      <StackPanel Grid.Column="1" Orientation="Horizontal">
-        <ui:Button Content="Update Offsets" Click="OnUpdateOffsets" Margin="0,0,8,0" />
-        <ui:Button Content="Verify All" Click="OnVerify" Margin="0,0,8,0" />
-        <ui:Button Content="Undo" Click="OnUndo" Margin="0,0,8,0" />
-        <ui:Button Content="Inject Flags" Appearance="Primary"
-                   Click="OnInject" FontWeight="SemiBold" Padding="18,9" />
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="12,0,0,0">
+        <ui:Button Content="Update Offsets" Click="OnUpdateOffsets" Height="36" MinWidth="130"
+                   Style="{StaticResource ZoxButtonSecondary}" />
+        <ui:Button Content="Verify All" Click="OnVerify" Height="36" MinWidth="110" Margin="12,0,0,0"
+                   Style="{StaticResource ZoxButtonSecondary}" />
+        <ui:Button Content="Undo" Click="OnUndo" Height="36" MinWidth="80" Margin="12,0,0,0"
+                   Style="{StaticResource ZoxButtonSecondary}" />
+        <ui:Button Content="Inject Flags" Style="{StaticResource ZoxButtonPrimary}"
+                   Click="OnInject" FontWeight="SemiBold" MinWidth="150" Height="36" Margin="12,0,0,0" />
       </StackPanel>
     </Grid>
   </Grid>

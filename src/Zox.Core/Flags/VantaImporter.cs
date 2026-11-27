@@ -292,7 +292,8 @@ public sealed class VantaImporter
             applied += MapInt(doc.RootElement, "proxy_delay", v => target.ProxyDelayMs = v);
             applied += MapInt(doc.RootElement, "write_delay", v => target.WriteDelayMs = v);
             applied += MapInt(doc.RootElement, "batch_size", v => target.BatchSize = v);
-            applied += MapInt(doc.RootElement, "bool_size", v => target.BoolSize = v);
+            // bool_size is deliberately not imported: Zox always writes
+            // 4-byte bools, and an old Vanta setting must not undo that.
             applied += MapInt(doc.RootElement, "reassert_interval",
                               v => target.ReassertIntervalMs = v);
             applied += MapBool(doc.RootElement, "verify", v => target.VerifyWrites = v);

@@ -2,7 +2,8 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
-  <Grid Margin="34,24,34,20">
+
+  <Grid Margin="{StaticResource PageMargin}">
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto" />
       <RowDefinition Height="Auto" />
@@ -11,30 +12,29 @@
       <RowDefinition Height="Auto" />
     </Grid.RowDefinitions>
 
-    <!-- heading -->
+    <!-- Heading -->
     <Grid Grid.Row="0">
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="*" />
         <ColumnDefinition Width="Auto" />
       </Grid.ColumnDefinitions>
       <StackPanel Grid.Column="0">
-        <TextBlock Style="{StaticResource ZoxPageHeading}" Text="+ Flag Editor" />
+        <TextBlock Style="{StaticResource ZoxPageHeading}" Text="Fast Flags" />
         <TextBlock Style="{StaticResource ZoxPageSubtitle}"
                    Text="Add a flag by hand, or search the ones Roblox ships." />
       </StackPanel>
-      <ui:Button x:Name="RefreshButton" Grid.Column="1" Content="Refresh list"
-                 VerticalAlignment="Center" Click="OnRefresh" />
+      <ui:Button x:Name="RefreshButton" Grid.Column="1"
+                 Style="{StaticResource ZoxButtonSecondary}"
+                 Content="Refresh list" VerticalAlignment="Center"
+                 Click="OnRefresh" Height="36" MinWidth="110" />
     </Grid>
 
-    <!-- The composer. This is the page's actual job: before, it could only
-         hand you flags that already existed in the tracker, so creating a new
-         one — the page's name — was impossible from anywhere in the app. -->
-    <Border Grid.Row="1" Style="{StaticResource ZoxCard}" Margin="0,18,0,0"
-            Padding="18,16">
+    <!-- Composer: Add a Flag -->
+    <Border Grid.Row="1" Style="{StaticResource ZoxCard}" Margin="0,24,0,0" Padding="20">
       <StackPanel>
-        <TextBlock Style="{StaticResource ZoxSectionLabel}" Text="ADD A FLAG" />
+        <TextBlock Style="{StaticResource ZoxSectionLabel}" Margin="0,0,0,12" Text="Add a flag" />
 
-        <Grid Margin="0,12,0,0">
+        <Grid>
           <Grid.ColumnDefinitions>
             <ColumnDefinition Width="*" />
             <ColumnDefinition Width="Auto" />
@@ -42,31 +42,35 @@
             <ColumnDefinition Width="Auto" />
           </Grid.ColumnDefinitions>
 
-          <!-- name -->
-          <Grid Grid.Column="0" Margin="0,0,14,0">
-            <TextBlock x:Name="NewFlagHint" Text="Flag name, e.g. DFIntMTU" Margin="11,0,0,0"
-                       VerticalAlignment="Center" IsHitTestVisible="False"
-                       FontSize="13"
-                       Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
-            <TextBox x:Name="NewFlagName" Padding="10,8" FontSize="13"
+          <!-- Name -->
+          <Grid Grid.Column="0" Margin="0,0,12,0">
+            <TextBlock x:Name="NewFlagHint" Text="Flag name, e.g. DFIntMTU"
+                       Margin="12,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
+                       Style="{StaticResource ZoxCaption}" />
+            <!-- Transparent fill: the hint TextBlock sits under this box. -->
+            <TextBox x:Name="NewFlagName" Padding="12,7" FontSize="13.5"
+                     Background="Transparent"
+                     Style="{StaticResource ZoxTextBox}"
                      KeyDown="OnNewFlagKeyDown"
                      ToolTip="The exact flag name Roblox uses" />
           </Grid>
 
-          <!-- value -->
-          <Grid Grid.Column="1" Width="130" Margin="0,0,10,0">
-            <TextBlock x:Name="NewFlagValueHint" Text="true" Margin="11,0,0,0"
-                       VerticalAlignment="Center" IsHitTestVisible="False"
-                       FontSize="13"
-                       Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
-            <TextBox x:Name="NewFlagValue" Text="true" Padding="10,8" FontSize="13"
+          <!-- Value -->
+          <Grid Grid.Column="1" Width="150" Margin="0,0,10,0">
+            <TextBlock x:Name="NewFlagValueHint" Text="(value)" Visibility="Collapsed"
+                       Margin="12,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
+                       Style="{StaticResource ZoxCaption}" />
+            <TextBox x:Name="NewFlagValue" Text="true" Padding="12,7" FontSize="13.5"
+                     Style="{StaticResource ZoxTextBox}"
+                     Background="Transparent"
                      TextChanged="OnNewFlagValueChanged"
                      ToolTip="The value to write. Type determines how it is written." />
           </Grid>
 
-          <!-- type -->
-          <ComboBox Grid.Column="2" x:Name="NewFlagType" Width="104"
+          <!-- Type -->
+          <ComboBox Grid.Column="2" x:Name="NewFlagType" Width="120"
                     SelectedIndex="0" VerticalAlignment="Center"
+                    Style="{StaticResource ZoxComboBox}"
                     SelectionChanged="OnNewFlagTypeChanged"
                     ToolTip="Auto reads the type off the value, the way Roblox does.">
             <ComboBoxItem Content="Auto" Tag="auto" />
@@ -77,44 +81,47 @@
           </ComboBox>
 
           <ui:Button Grid.Column="3" x:Name="AddFlagButton" Content="Add flag"
-                     Appearance="Primary" VerticalAlignment="Center"
-                     Margin="12,0,0,0" Click="OnAddCustom"
+                     Style="{StaticResource ZoxButtonPrimary}" VerticalAlignment="Center"
+                     Margin="12,0,0,0" Height="36" MinWidth="100"
+                     Click="OnAddCustom"
                      ToolTip="Add this flag to your list (Enter)" />
         </Grid>
 
-        <TextBlock x:Name="NewFlagTypeHint" Margin="2,10,0,0" FontSize="11.5"
-                   Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+        <TextBlock x:Name="NewFlagTypeHint" Margin="0,10,0,0"
+                   Style="{StaticResource ZoxCaption}"
                    Text="Type: bool · inferred from the value." />
       </StackPanel>
     </Border>
 
-    <!-- search -->
-    <Grid Grid.Row="2" Margin="0,16,0,0">
+    <!-- Search -->
+    <Grid Grid.Row="2" Margin="0,20,0,0">
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="*" />
         <ColumnDefinition Width="Auto" />
         <ColumnDefinition Width="Auto" />
       </Grid.ColumnDefinitions>
       <Grid Grid.Column="0">
-        <TextBlock x:Name="SearchHint" Text="Search 23,000+ flags…" Margin="11,0,0,0"
-                   VerticalAlignment="Center" IsHitTestVisible="False"
-                   FontSize="13"
-                   Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
-        <TextBox x:Name="SearchBox" Padding="10,8" FontSize="13"
+        <TextBlock x:Name="SearchHint" Text="Search 23,000+ flags…"
+                   Margin="12,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
+                   Style="{StaticResource ZoxCaption}" />
+        <TextBox x:Name="SearchBox" Padding="12,7" FontSize="13.5"
+                 Background="Transparent"
+                 Style="{StaticResource ZoxSearchBox}"
                  TextChanged="OnSearchChanged"
                  ToolTip="Type part of a flag name" />
       </Grid>
       <TextBlock x:Name="ResultCount" Grid.Column="1" VerticalAlignment="Center"
-                 Margin="14,0,0,0" FontSize="12"
-                 Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                 Margin="16,0,0,0" Style="{StaticResource ZoxBodySmall}" />
       <ui:Button x:Name="AddAllButton" Grid.Column="2" Content="Add all matches"
+                 Style="{StaticResource ZoxButtonSecondary}"
                  Margin="12,0,0,0" VerticalAlignment="Center"
+                 Height="36" MinWidth="130"
                  Click="OnAddAllMatches" IsEnabled="False"
                  ToolTip="Add every flag currently shown" />
     </Grid>
 
-    <!-- results -->
-    <Border Grid.Row="3" Style="{StaticResource ZoxCard}" Margin="0,14,0,0" Padding="0">
+    <!-- Results Table -->
+    <Border Grid.Row="3" Style="{StaticResource ZoxCard}" Margin="0,16,0,0">
       <Grid>
         <Grid.RowDefinitions>
           <RowDefinition Height="*" />
@@ -124,22 +131,37 @@
         <DataGrid x:Name="FlagGrid" Grid.Row="0" AutoGenerateColumns="False"
                   IsReadOnly="False" CanUserAddRows="False" CanUserDeleteRows="False"
                   HeadersVisibility="Column" GridLinesVisibility="Horizontal"
-                  RowHeight="34" Background="Transparent" BorderThickness="0"
-                  Padding="0,0,18,0" SelectionMode="Single"
+                  RowHeight="40" Background="Transparent" BorderThickness="0"
+                  Padding="0" SelectionMode="Single"
+                  ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                   EnableRowVirtualization="True">
           <DataGrid.Columns>
             <DataGridTextColumn Header="Flag" Binding="{Binding Name}"
-                                Width="*" IsReadOnly="True" />
+                                Width="*" IsReadOnly="True">
+              <DataGridTextColumn.ElementStyle>
+                <Style TargetType="TextBlock">
+                  <Setter Property="FontFamily" Value="Cascadia Mono, Consolas, Courier New" />
+                  <Setter Property="FontSize" Value="12.5" />
+                  <Setter Property="VerticalAlignment" Value="Center" />
+                  <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                  <Setter Property="ToolTip" Value="{Binding Name}" />
+                  <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
+                </Style>
+              </DataGridTextColumn.ElementStyle>
+            </DataGridTextColumn>
 
-            <!-- Editable, because the tracker's value is Roblox's default, not
-                 necessarily what you want written. Edit it here, then add. -->
-            <DataGridTemplateColumn Header="Value" Width="150">
+            <!-- Value (editable) -->
+            <DataGridTemplateColumn Header="Value" Width="160">
+              <DataGridTemplateColumn.CellStyle>
+                <Style TargetType="DataGridCell"
+                       BasedOn="{StaticResource {x:Type DataGridCell}}">
+                  <Setter Property="Padding" Value="0" />
+                </Style>
+              </DataGridTemplateColumn.CellStyle>
               <DataGridTemplateColumn.CellTemplate>
                 <DataTemplate>
                   <TextBox Text="{Binding Value, UpdateSourceTrigger=PropertyChanged}"
-                           Padding="8,4" FontSize="12.5" BorderThickness="0"
-                           Background="Transparent"
-                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                           Style="{StaticResource ZoxCellEditor}" />
                 </DataTemplate>
               </DataGridTemplateColumn.CellTemplate>
             </DataGridTemplateColumn>
@@ -148,48 +170,72 @@
               <DataGridTemplateColumn.CellTemplate>
                 <DataTemplate>
                   <TextBlock Text="{Binding Type}" FontSize="12" VerticalAlignment="Center"
-                             Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                             Foreground="{StaticResource TextTertiary}"
+                             FontFamily="Cascadia Mono, Consolas, Courier New" />
                 </DataTemplate>
               </DataGridTemplateColumn.CellTemplate>
             </DataGridTemplateColumn>
 
-            <DataGridTemplateColumn Header="In your list" Width="100">
+            <!-- In your list: one column that answers the question either
+                 way — a tick once the flag is in the list, the add button
+                 while it is not. It used to be two columns, and the second
+                 one had no header, which left a blank band on the right of
+                 the header and a button that lined up with nothing. Content
+                 is left-aligned so it starts on the same 16px gutter as the
+                 header label. -->
+            <DataGridTemplateColumn Header="In your list" Width="128"
+                                    CanUserResize="False" IsReadOnly="True">
               <DataGridTemplateColumn.CellTemplate>
                 <DataTemplate>
-                  <TextBlock Text="{Binding AddedMark}" FontSize="13"
-                             VerticalAlignment="Center" HorizontalAlignment="Center"
-                             Foreground="{StaticResource ZoxAccentBrush}" />
-                </DataTemplate>
-              </DataGridTemplateColumn.CellTemplate>
-            </DataGridTemplateColumn>
-
-            <DataGridTemplateColumn Header="" Width="80">
-              <DataGridTemplateColumn.CellTemplate>
-                <DataTemplate>
-                  <ui:Button Content="Add" FontSize="12" Padding="12,4"
-                             HorizontalAlignment="Center" VerticalAlignment="Center"
-                             Command="{Binding AddCommand}"
-                             ToolTip="Add this flag to your list" />
+                  <!-- Unconstrained on purpose: the row button is 32px, so a
+                       20px wrapper would clip it. The tick is nudged to sit
+                       under the button's own plus glyph. -->
+                  <Grid HorizontalAlignment="Left" VerticalAlignment="Center"
+                        Height="32">
+                    <Path Data="M2,7 L6,11 L12,3"
+                          Margin="10,0,0,0" HorizontalAlignment="Left"
+                          VerticalAlignment="Center"
+                          Stroke="{StaticResource TextPrimary}"
+                          StrokeThickness="2.5"
+                          StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                          StrokeLineJoin="Round" Stretch="None"
+                          Visibility="{Binding AddedVisibility}" />
+                    <ui:Button Style="{StaticResource ZoxRowIconButton}"
+                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                               Command="{Binding AddCommand}"
+                               Visibility="{Binding AddVisibility}"
+                               ToolTip="Add this flag to your list">
+                      <ui:SymbolIcon Symbol="Add16" FontSize="16" />
+                    </ui:Button>
+                  </Grid>
                 </DataTemplate>
               </DataGridTemplateColumn.CellTemplate>
             </DataGridTemplateColumn>
           </DataGrid.Columns>
         </DataGrid>
 
-        <TextBlock x:Name="EmptyText" Grid.Row="0" Margin="24" VerticalAlignment="Center"
-                   TextWrapping="Wrap" FontSize="13"
-                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                   Visibility="Collapsed" />
+        <!-- Empty State -->
+        <StackPanel Grid.Row="0" Margin="24"
+                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                    Visibility="Collapsed">
+          <ui:SymbolIcon Symbol="Beaker20" FontSize="36" HorizontalAlignment="Center"
+                         Foreground="{StaticResource TextTertiary}" />
+          <TextBlock x:Name="EmptyText" Text="No matching flags" FontSize="16" FontWeight="SemiBold"
+                     HorizontalAlignment="Center"
+                     Foreground="{StaticResource TextPrimary}" Margin="0,16,0,0" />
+          <TextBlock Text="Search for a flag name or add a custom flag above."
+                     FontSize="13" TextAlignment="Center" TextWrapping="Wrap"
+                     Foreground="{StaticResource TextTertiary}" />
+        </StackPanel>
       </Grid>
     </Border>
 
-    <!-- status -->
-    <StackPanel Grid.Row="4" Margin="0,14,0,0">
-      <TextBlock x:Name="StatusText" TextWrapping="Wrap" FontSize="12"
-                 Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-      <TextBlock x:Name="ListStatusText" Margin="0,4,0,0" TextWrapping="Wrap"
-                 FontSize="11.5"
-                 Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+    <!-- Status -->
+    <StackPanel Grid.Row="4" Margin="0,16,0,0">
+      <TextBlock x:Name="StatusText" TextWrapping="Wrap"
+                 Style="{StaticResource ZoxBodySmall}" />
+      <TextBlock x:Name="ListStatusText"
+                 Style="{StaticResource ZoxCaption}" Margin="0,8,0,0" />
     </StackPanel>
   </Grid>
 </UserControl>

@@ -42,6 +42,14 @@ public sealed class OffsetCache
     private readonly string _path;
     private readonly object _ioLock = new();
 
+    /// <summary>
+    /// The Roblox build the current table was dumped for ("version-…"), or
+    /// empty when unknown. Persisted under <c>metadata.client_version</c> — a
+    /// NEW key, so files written by older builds (and Vanta's own cache) load
+    /// unchanged and simply have no version claim.
+    /// </summary>
+    public string TableClientVersion { get; set; } = "";
+
     public OffsetCache(string path)
     {
         _path = path;
@@ -86,6 +94,10 @@ public sealed class OffsetCache
                     (int)Num(metaEl, "count"));
             }
 
+            TableClientVersion = metaEl.ValueKind == JsonValueKind.Object
+                ? (OffsetSource.NormalizeVersion(Str(metaEl, "client_version")) ?? "")
+                : "";
+
             if (root.TryGetProperty("offsets", out var offEl)
                 && offEl.ValueKind == JsonValueKind.Object)
             {
@@ -122,6 +134,7 @@ public sealed class OffsetCache
                     Source = metadata.Source,
                     Updated = metadata.Updated,
                     Count = metadata.Count,
+                    ClientVersion = OffsetSource.NormalizeVersion(TableClientVersion) ?? "",
                 },
                 Offsets = new Dictionary<string, string>(StringComparer.Ordinal),
             };
@@ -168,6 +181,9 @@ public sealed class OffsetCache
 
         [JsonPropertyName("count")]
         public int Count { get; set; }
+
+        [JsonPropertyName("client_version")]
+        public string ClientVersion { get; set; } = "";
     }
 
     private static string Str(JsonElement el, string name) =>

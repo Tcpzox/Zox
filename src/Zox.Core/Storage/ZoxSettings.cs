@@ -1,3 +1,5 @@
+using Zox.Core.Offsets;
+
 namespace Zox.Core.Storage;
 
 /// <summary>
@@ -7,8 +9,12 @@ namespace Zox.Core.Storage;
 public sealed class ZoxSettings
 {
     // ---- write engine ----
-    /// <summary>Bool writes: 1 byte (char) or 4 bytes (int32).</summary>
-    public int BoolSize { get; set; } = 1;
+    /// <summary>
+    /// Legacy serialized bool width. Zox always writes 4 bytes now; the
+    /// property stays so old settings.json files round-trip and Normalize can
+    /// force them onto the safe width.
+    /// </summary>
+    public int BoolSize { get; set; } = 4;
 
     /// <summary>Strict settle-and-recheck after each write.</summary>
     public bool VerifyWrites { get; set; } = false;
@@ -37,8 +43,68 @@ public sealed class ZoxSettings
     /// <summary>Rescue missing flags via fuzzy offset matching.</summary>
     public bool FuzzyOffsets { get; set; } = true;
 
+    // ---- offset sources ---------------------------------------------------
+    //
+    // The 2026-10-04 fetch merged two dumps of DIFFERENT Roblox builds and
+    // let HTTP header timestamps pick the winner — 13,733 keys took values
+    // from a dump that was not for the running client, and every one of them
+    // resolved to a wrong address (UNSAFE / REVERTED). The catalog and the
+    // version rule are the fix; these fields put the user in control instead
+    // of the old invisible "merge everything" behaviour.
+
+    /// <summary>
+    /// Which offset source to fetch from: a single catalog source ("imtheo",
+    /// "ntread"…), "all" to fetch every catalog source at once, or "custom"
+    /// when <see cref="CustomOffsetUrl"/> is set. Default is "all": the union
+    /// is still the best table when no dump names the running build.
+    /// </summary>
+    public string OffsetSource { get; set; } = "all";
+
+    /// <summary>URL of a user-supplied offset table (JSON or HPP), used when
+    /// OffsetSource is "custom".</summary>
+    public string CustomOffsetUrl { get; set; } = "";
+
+    /// <summary>
+    /// Match the table to the installed Roblox build. On = a dump that names
+    /// your client beats any other, whatever the timestamps say — this is what
+    /// prevented the 13,733-key mix above from EVER happening. Off restores
+    /// the old "freshest dump wins" ordering (kept for when every dump is
+    /// stale), which is why it is a switch rather than a hard rule.
+    /// </summary>
+    public bool PreferClientVersion { get; set; } = true;
+
+    /// <summary>
+    /// The Roblox build the current offset table was dumped for, as recorded
+    /// by the last successful fetch/import and persisted so a restart knows
+    /// what the table is for. Mirrors <see cref="Zox.Core.Offsets.OffsetManager.TableClientVersion"/>.
+    /// Empty when the table's origin is unknown (older cache, merged imports).
+    /// </summary>
+    public string OffsetTableClientVersion { get; set; } = "";
+
     /// <summary>Inject automatically when Roblox appears.</summary>
     public bool AutoInject { get; set; } = false;
+
+    /// <summary>
+    /// Which log lines the Logs page shows by default: "all", "injection"
+    /// (flag injection, offsets, watcher), "errors", or "debug". One of
+    /// <see cref="LogFilterIds"/>; anything else falls back to "all" so a
+    /// hand-edited settings.json can never blank the page.
+    /// </summary>
+    public string LogsFilter { get; set; } = "all";
+
+    /// <summary>The closed vocabulary <see cref="LogsFilter"/> draws from.</summary>
+    public static readonly string[] LogFilterIds = ["all", "injection", "errors", "debug"];
+
+    /// <summary>Display labels for <see cref="LogFilterIds"/>, same order.</summary>
+    public static readonly string[] LogFilterLabels =
+        ["All", "Flag injection", "Errors", "Debug"];
+
+    /// <summary>The label for a filter id, for the settings page.</summary>
+    public static string LogFilterLabel(string id)
+    {
+        int i = Array.IndexOf(LogFilterIds, id);
+        return i >= 0 ? LogFilterLabels[i] : LogFilterLabels[0];
+    }
 
     // ---- launcher (populated in later phases) ----
     /// <summary>Selected bootstrapper source id (roblox/voidstrap/frostap/custom).</summary>
@@ -47,7 +113,16 @@ public sealed class ZoxSettings
     /// <summary>Custom RobloxPlayerBeta.exe path when LaunchSource == "custom".</summary>
     public string CustomRobloxPath { get; set; } = "";
 
-    // ---- skin ----
+    // ---- appearance/skin ----
+    /// <summary>
+    /// Which appearance the windows use: "pure" (the default) is the flat pure
+    /// black Precision Dark canvas with no artwork; "image" layers the chosen
+    /// background image under a scrim at <see cref="BackgroundOpacity"/> and
+    /// <see cref="BackgroundBlur"/>. Unknown values normalize to "pure" so a
+    /// hand-edited file can never leave a window with no usable appearance.
+    /// </summary>
+    public string AppearanceMode { get; set; } = AppearanceModes.Pure;
+
     /// <summary>
     /// User-chosen window background image. Empty (the default) means "use the
     /// background shipped with the app". A relative path is resolved against
@@ -62,6 +137,24 @@ public sealed class ZoxSettings
     /// half. Set to 0 for a flat window.
     /// </summary>
     public double BackgroundOpacity { get; set; } = 0.35;
+
+    /// <summary>
+    /// Gaussian blur radius in pixels applied to the background image only
+    /// (never to the UI over it). 0 = sharp. Clamped to 0..40.
+    /// </summary>
+    public double BackgroundBlur { get; set; } = 20;
+
+    /// <summary>The closed vocabulary <see cref="AppearanceMode"/> draws from.</summary>
+    public static class AppearanceModes
+    {
+        public const string Pure = "pure";
+        public const string Image = "image";
+
+        public static readonly string[] All = [Pure, Image];
+
+        public static bool IsKnown(string? value) =>
+            value is Pure or Image;
+    }
 
     // ---- motion ----
     /// <summary>
@@ -85,10 +178,120 @@ public sealed class ZoxSettings
     /// </summary>
     public int AnimationDurationMs { get; set; } = 560;
 
+    // ---- notifications ----
+
+    /// <summary>
+    /// Show a toast in the corner after an action — an injection result, a
+    /// save, an import.
+    ///
+    /// Off by default and opt-in on purpose: the toast repeats what the page's
+    /// status line already says in more detail, and a card that slides over the
+    /// Flag Manager table is a matter of taste, not a fix. Every call site stays
+    /// wired and <c>ToastHost.Show</c> is the single gate, so turning this on
+    /// is all it takes to see them.
+    /// </summary>
+    public bool ToastsEnabled { get; set; } = false;
+
+    // ---- launch behaviour ----------------------------------------------
+    //
+    // Modelled on Voidstrap's launch section, renamed for Zox. These are
+    // stored now and honoured by the launcher as it is wired up; a setting that
+    // is persisted but not read yet is still better than one that is not
+    // persisted at all, because Normalize() and the settings page then have
+    // something real to validate.
+
+    /// <summary>
+    /// Write the saved flag list into the install's
+    /// ClientSettings\ClientAppSettings.json before launching. The client
+    /// reads that file at startup, so the flags are in effect before any
+    /// injection — and on a build with a stale offset table, they are the
+    /// only path that works.
+    /// </summary>
+    public bool LaunchFlagsEnabled { get; set; } = false;
+
+    /// <summary>
+    /// Close the Zox hub the moment Roblox is launched, instead of leaving it
+    /// on screen behind the game while it starts.
+    /// </summary>
+    public bool DisableBackgroundWindow { get; set; } = false;
+
+    // ---- performance ---------------------------------------------------
+    //
+    // FPS cap via GlobalBasicSettings_13.xml (the file Roblox actually reads).
+    /// The FastFlag DFIntTaskSchedulerTargetFps is deprecated — Roblox now
+    /// reads the cap from this XML file on startup and when it changes.
+    /// When OFF, no file edit is made and Roblox uses its built-in default.
+    /// </summary>
+    public bool FpsUncapEnabled { get; set; } = false;
+
+    /// <summary>
+    /// Target FPS to write to GlobalBasicSettings_13.xml when enabled.
+    /// 0 or >= 1000 = uncapped. 60 is the Roblox default.
+    /// Only used when <see cref="FpsUncapEnabled"/> is true.
+    /// </summary>
+    public int FpsUncapTarget { get; set; } = 9999;
+
+    /// <summary>
+    /// Kill RobloxCrashHandler.exe once Roblox is up. It sits there holding a
+    /// report open if the client ever does crash; most people never want it.
+    /// </summary>
+    public bool DisableRobloxCrashHandler { get; set; } = false;
+
+    /// <summary>
+    /// Windows scheduling priority for the Roblox process. Higher gets the
+    /// client more CPU when something else is competing.
+    ///
+    /// REALTIME IS DELIBERATELY ABSENT. A realtime Roblox starves the compositor
+    /// and can make the whole desktop stutter — including the game you are
+    /// trying to play — so the list stops at High.
+    /// </summary>
+    public string RobloxPriority { get; set; } = "High";
+
+    // ---- cleaner ---------------------------------------------------------
+    //
+    // Voidstrap's disk-cleaning section. The age is a single knob the three
+    // "delete older than" toggles share, rather than a per-category number.
+
+    /// <summary>
+    /// How old a file must be before the cleaner will delete it:
+    /// "After 1 Hour", "After 1 Day", "After 1 Week", "After 1 Month", or
+    /// "Never". Shared by cache, logs and Zox's own logs.
+    /// </summary>
+    public string CleanerMaxAge { get; set; } = "After 1 Day";
+
+    /// <summary>Let the cleaner delete Roblox's cache.</summary>
+    public bool CleanerCache { get; set; } = true;
+
+    /// <summary>Let the cleaner delete Roblox's log files.</summary>
+    public bool CleanerLogs { get; set; } = true;
+
+    /// <summary>Let the cleaner delete Zox's own log files.</summary>
+    public bool CleanerZoxLogs { get; set; } = true;
+
+    // ---- snap tap --------------------------------------------------------
+
+    /// <summary>
+    /// The opposite-direction pair of keys cancels: holding A and D together
+    /// moves you nowhere instead of strafing. Which keys pair up is below.
+    /// </summary>
+    public bool SnapTapEnabled { get; set; } = false;
+
+    /// <summary>
+    /// What happens while two keys from one group are held. "Last key wins" is
+    /// the standard snaptap behaviour — releasing either releases the pair.
+    /// </summary>
+    public string SnapTapPriority { get; set; } = "Last key wins (Snap Tap)";
+
+    /// <summary>
+    /// Which keys are paired, comma-separated groups with space-separated keys
+    /// inside, e.g. <c>"A D, W S"</c>. Parsed by <see cref="SnapTapGroups"/>.
+    /// </summary>
+    public string SnapTapKeyGroups { get; set; } = "A D, W S";
+
     /// <summary>Clamp out-of-range values back into safe bounds.</summary>
     public void Normalize()
     {
-        BoolSize = BoolSize == 4 ? 4 : 1;
+        BoolSize = 4;
         ProxyDelayMs = Math.Clamp(ProxyDelayMs, 0, 1000);
         WriteDelayMs = Math.Clamp(WriteDelayMs, 0, 10_000);
         BatchSize = Math.Clamp(BatchSize, 1, 1000);
@@ -96,11 +299,54 @@ public sealed class ZoxSettings
         LaunchSource = string.IsNullOrWhiteSpace(LaunchSource) ? "roblox" : LaunchSource;
         CustomRobloxPath ??= "";
         BackgroundImagePath ??= "";
+        AppearanceMode = AppearanceModes.IsKnown(AppearanceMode)
+            ? AppearanceMode
+            : AppearanceModes.Pure;
         // NaN would survive Math.Clamp's comparisons and reach Opacity, which
         // throws on a non-finite value — guard it explicitly.
         if (double.IsNaN(BackgroundOpacity))
             BackgroundOpacity = 0.35;
         BackgroundOpacity = Math.Clamp(BackgroundOpacity, 0.0, 1.0);
+        if (double.IsNaN(BackgroundBlur) || double.IsInfinity(BackgroundBlur))
+            BackgroundBlur = 20;
+        BackgroundBlur = Math.Clamp(BackgroundBlur, 0.0, 40.0);
         AnimationDurationMs = Math.Clamp(AnimationDurationMs, 80, 3000);
+
+        // FPS uncap target: 0 = uncapped (Roblox treats as unlimited), or a high
+        // value like 9999. Clamp to something sensible; 0 is allowed.
+        FpsUncapTarget = Math.Clamp(FpsUncapTarget, 0, 20000);
+
+        // Enum-ish settings come off disk as free text, and settings.json is
+        // hand-editable. An unrecognized value is worse than no value: it
+        // silently does nothing forever. Fall back to the documented default
+        // instead so a typo is visible in the UI as "back to default" rather
+        // than as a setting that refuses to change.
+        CleanerMaxAge = CleanerRetention.IsKnown(CleanerMaxAge)
+            ? CleanerMaxAge
+            : CleanerRetention.DefaultLabel;
+        RobloxPriority = RobloxPriorityScale.IsKnown(RobloxPriority)
+            ? RobloxPriority
+            : RobloxPriorityScale.DefaultLabel;
+        SnapTapPriority = SnapTapPriorityMode.IsKnown(SnapTapPriority)
+            ? SnapTapPriority
+            : SnapTapPriorityMode.DefaultLabel;
+
+        SnapTapKeyGroups ??= "A D, W S";
+
+        // An unknown logs filter would leave the Logs page showing nothing
+        // with no way to tell why. Fall back to the default instead.
+        LogsFilter = Array.IndexOf(LogFilterIds, LogsFilter) >= 0
+            ? LogsFilter
+            : "all";
+
+        // A source id that names no catalog entry (or a hand-edited settings
+        // file) would silently disable fetching custom URLs at every launch.
+        // Fall back to the default so the UI always offers something real.
+        OffsetSource = OffsetCatalog.IsKnownSource(OffsetSource)
+            ? OffsetSource
+            : OffsetCatalog.DefaultSourceId;
+        CustomOffsetUrl ??= "";
+        CustomOffsetUrl = CustomOffsetUrl.Trim();
+        OffsetTableClientVersion ??= "";
     }
 }

@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -9,6 +9,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Wpf.Ui.Controls;
+using Zox.Core.Flags;
 using Zox.Core.Launch;
 using Zox.Core.Storage;
 
@@ -46,27 +47,15 @@ public partial class LauncherWindow : FluentWindow
     private readonly BootstrapperScanner _scanner = new();
     private bool _suppressSelectionEvent;
 
-    /// <summary>
-    /// How much of the user's configured skin strength this screen shows, as a
-    /// multiplier on <see cref="ZoxSettings.BackgroundOpacity"/>.
-    ///
-    /// The hub is artwork-forward: the violet skin is the visual event, not a
-    /// haze sitting behind dark cards, so it runs the skin well past the 1.0 the
-    /// setting literally names (the default 0.35 comes out at 0.84). It still
-    /// multiplies by whatever the user chose — a setting of 0 still means no
-    /// picture — and the clamp inside <see cref="Skin.Bind"/> keeps it at 1.0 if
-    /// they turn the setting up themselves.
-    ///
-    /// The manager shell deliberately stays at 0.45x: it is dense with small
-    /// text and must not shout. The two screens are not meant to match.
-    /// </summary>
-    private const double SkinStrength = 2.4;
-
     public LauncherWindow()
     {
         InitializeComponent();
         Icon = CreateAppIcon();
-        Skin.Bind(SkinImage, scale: SkinStrength);
+
+        // The hub shows the artwork at exactly the strength the user chose. The
+        // old 2.4x hub multiplier made the control meaningless; the manager
+        // applies its own lower scale because it is dense with small text.
+        Skin.Bind(SkinImage);
     }
 
     /// <summary>Combo entry: the install plus a label that shows its version.</summary>
@@ -80,6 +69,12 @@ public partial class LauncherWindow : FluentWindow
 
     // ------------------------------------------------------------- scanning
 
+    private void OnSkipToContent(object sender, RoutedEventArgs e)
+    {
+        try { Focus(); }
+        catch { /* best effort */ }
+    }
+
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         // Round all four window corners so the mica-filled window is
@@ -92,18 +87,16 @@ public partial class LauncherWindow : FluentWindow
 
         // Absolute BeginTime offsets (inside Motion.Enter), not chained
         // storyboards: one animation going wrong cannot stall the rest.
-        Motion.Enter(WordMarkPath, delayMs: 0, blurRadius: 12, rise: 14);
-        Motion.Enter(HeroGlow, delayMs: 40, blurRadius: 0, rise: 0);
-        Motion.Enter(VersionText, delayMs: 60, blurRadius: 10, rise: 12);
-        Motion.Enter(TopLinks, delayMs: 110, blurRadius: 12, rise: 14);
-        // The accent rule draws itself outward as the lock-up settles: the one
-        // piece of pure brand motion on the hub.
-        Motion.RevealAcross(HeroRule, delayMs: 130);
+        Motion.Enter(WordMarkPath, delayMs: 0, blurRadius: 12, rise: 16);
+        // HeroGlow is gone: it was a transparent ellipse reserving 180px of
+        // height, so there was nothing left to animate.
+        Motion.Enter(VersionText, delayMs: 90, blurRadius: 10, rise: 12);
+        Motion.Enter(TopLinks, delayMs: 160, blurRadius: 12, rise: 12);
         Motion.EnterStaggered(
-            new FrameworkElement[] { CardLaunch, CardFlags, CardSettings },
-            firstDelayMs: 165, stepMs: 45, blurRadius: 12, rise: 14);
-        Motion.Enter(SourceRow, delayMs: 320, blurRadius: 12, rise: 14);
-        Motion.Enter(StatusRow, delayMs: 365, blurRadius: 10, rise: 10);
+            new FrameworkElement[] { CardLaunch, CardFlags, CardSettings, CardQuickInject },
+            firstDelayMs: 230, stepMs: 50, blurRadius: 12, rise: 14);
+        Motion.Enter(SourceRow, delayMs: 400, blurRadius: 12, rise: 14);
+        Motion.Enter(StatusRow, delayMs: 460, blurRadius: 10, rise: 10);
 
         App.Log.Info("launcher: hub shown");
     }
@@ -177,6 +170,7 @@ public partial class LauncherWindow : FluentWindow
             App.Settings.LaunchSource = chosen.Install.Id;
             _settingsStore.Save(App.Settings);
             App.Log.Info($"launcher: source auto-corrected to {chosen.Install.Id}");
+            InjectionHost.InvalidateClientVersion();
         }
 
         UpdateSourceRow();
@@ -214,15 +208,26 @@ public partial class LauncherWindow : FluentWindow
         var item = Selected;
         if (item is null)
         {
-            StatusText.Text = "No install found";
-            DetailText.Text = "·  Roblox, Voidstrap, Bloxstrap and Frostap are scanned under %LOCALAPPDATA%";
+            SetStatus("No install found",
+                "Roblox, Voidstrap, Bloxstrap and Frostap are scanned under %LOCALAPPDATA%");
             return;
         }
 
-        StatusText.Text = item.Install.IsRunning ? "Roblox is already running" : "Ready";
-        DetailText.Text = item.Install.VersionGuid is { Length: > 0 } version
-            ? $"·  {version}"
-            : string.Empty;
+        SetStatus(item.Install.IsRunning ? "Roblox is already running" : "Ready",
+            item.Install.VersionGuid is { Length: > 0 } version
+                ? version.Replace("version-", "")
+                : string.Empty);
+    }
+
+    /// <summary>
+    /// The status line is one text run: dot, state, then the quiet build detail.
+    /// Writing <c>StatusText.Text</c> would replace every inline and take the dot
+    /// with it, so every message goes through here.
+    /// </summary>
+    private void SetStatus(string label, string detail = "")
+    {
+        StatusLabelRun.Text = label;
+        DetailRun.Text = detail.Length == 0 ? string.Empty : $"   ·   {detail}";
     }
     // ------------------------------------------------------------- actions
 
@@ -236,6 +241,7 @@ public partial class LauncherWindow : FluentWindow
             App.Settings.LaunchSource = item.Install.Id;
             _settingsStore.Save(App.Settings);
             App.Log.Info($"launcher: source -> {item.Install.Id}");
+            InjectionHost.InvalidateClientVersion();
         }
 
         UpdateSourceRow();
@@ -257,6 +263,7 @@ public partial class LauncherWindow : FluentWindow
         App.Settings.CustomRobloxPath = dialog.FileName;
         _settingsStore.Save(App.Settings);
         App.Log.Info($"launcher: custom source -> {dialog.FileName}");
+        InjectionHost.InvalidateClientVersion();
         Rescan();
     }
 
@@ -264,21 +271,103 @@ public partial class LauncherWindow : FluentWindow
     {
         if (Selected is not { } item)
         {
-            StatusText.Text = "Nothing to launch — pick a source first.";
+            SetStatus("Nothing to launch", "pick a source first");
             return;
         }
 
         string exe = item.Install.ExecutablePath;
+
+        // Same launch-time flag write as the hub's Save and Launch: the file
+        // must be on disk before the client starts, not after.
+        if (App.Settings.LaunchFlagsEnabled)
+        {
+            var store = new FlagStore();
+            store.Load();
+            if (ClientAppSettings.Write(item.Install, store.Flags, out string flagsMessage))
+                App.Log.Ok($"launcher: {flagsMessage}");
+            else
+                App.Log.Warn($"launcher: {flagsMessage}");
+        }
+
         try
         {
             Process.Start(new ProcessStartInfo(exe, "--app") { UseShellExecute = false });
             App.Log.Info($"launcher: launched {exe} --app");
-            StatusText.Text = $"Launched {item.Install.DisplayName}.";
+
+            // The owner's light-on-memory request: launching hands the screen
+            // to the compact background window, not to the full manager. The
+            // watcher and auto-inject keep running regardless — they are
+            // process-wide. Show the compact window BEFORE closing the hub so
+            // the process is never window-less (OnLastWindowClose would exit).
+            var compact = new CompactWindow();
+            compact.Show();
+            Close();
         }
         catch (Exception ex)
         {
             App.Log.Error($"launcher: failed to launch {exe}: {ex.Message}");
-            StatusText.Text = $"Could not launch: {ex.Message}";
+            SetStatus("Could not launch", ex.Message);
+            ToastHost.Show($"Could not launch: {ex.Message}", ToastKind.Error);
+        }
+    }
+
+    private bool _injecting;
+
+    /// <summary>
+    /// "Quick inject": the saved flag list, written into the client that is
+    /// already running, straight from the hub. The owner's ask, for players
+    /// who launched Roblox before opening Zox. Runs through the shared
+    /// injection gate, so it cannot race an auto-inject that fires meanwhile.
+    /// On success the screen hands off to mini mode — the same gesture every
+    /// path that touches the running game ends with.
+    /// </summary>
+    private async void OnQuickInject(object sender, RoutedEventArgs e)
+    {
+        if (_injecting)
+            return;
+
+        var store = new FlagStore();
+        store.Load();
+
+        if (store.Flags.Count == 0)
+        {
+            SetStatus("No flags saved", "open the Flag Editor first");
+            return;
+        }
+
+        if (!InjectionHost.IsRunning)
+        {
+            SetStatus("Roblox is not running", "launch it first, then quick-inject");
+            return;
+        }
+
+        _injecting = true;
+        CardQuickInject.IsEnabled = false;
+        SetStatus("Injecting saved flags…");
+
+        try
+        {
+            var result = await InjectionHost.InjectAsync(store.Flags, null);
+            App.Log.Ok($"launcher: quick-inject — {result.Completed}/{store.Flags.Count} written");
+            ToastHost.Show($"Injected {result.Completed} of {store.Flags.Count} flag(s).",
+                result.Completed > 0 ? ToastKind.Ok : ToastKind.Error);
+
+            // Mini mode: managing continues process-wide; the number on the
+            // task manager should show that, not this screen's grid.
+            var compact = new CompactWindow();
+            compact.Show();
+            Close();
+        }
+        catch (Exception ex)
+        {
+            App.Log.Error($"launcher: quick-inject failed — {ex.Message}");
+            SetStatus("Could not inject", ex.Message);
+            ToastHost.Show($"Could not inject: {ex.Message}", ToastKind.Error);
+        }
+        finally
+        {
+            _injecting = false;
+            CardQuickInject.IsEnabled = true;
         }
     }
 
@@ -287,34 +376,41 @@ public partial class LauncherWindow : FluentWindow
     private void OnAbout(object sender, RoutedEventArgs e) => OpenManager("About");
 
     /// <summary>
-    /// Bring the single manager window forward on a page. Reuses
-    /// <see cref="MainWindow.Instance"/> rather than constructing a new window
-    /// per click, which used to leave a stack of identical windows behind.
+    /// Hand off to the manager and CLOSE the hub — the owner asked for exactly
+    /// that: clicking FastFlags or Settings is a destination, not a second
+    /// window stacking on top of the launcher.
+    ///
+    /// Safe against app shutdown because ShowPage has already made the manager
+    /// visible before this returns, and App.xaml sets no ShutdownMode, so WPF
+    /// defaults to OnLastWindowClose: the app lives as long as the manager
+    /// does, and closing the manager exits cleanly.
     /// </summary>
     private void OpenManager(string tag)
     {
         App.Log.Info($"launcher: opening manager -> {tag}");
         MainWindow manager = MainWindow.Instance ?? new MainWindow();
         manager.ShowPage(tag);
+        Close();
     }
 
     private void OnDonate(object sender, RoutedEventArgs e)
     {
         if (DonateUrl.Length == 0)
         {
-            StatusText.Text = "No donation link is configured yet.";
+            SetStatus("No donation link configured");
+            ToastHost.Show("No donation link configured yet.", ToastKind.Info);
             return;
         }
 
         try
         {
             Process.Start(new ProcessStartInfo(DonateUrl) { UseShellExecute = true });
-            StatusText.Text = "Opened the donation page in your browser.";
+            SetStatus("Opened the donation page", "check your browser");
         }
         catch (Exception ex)
         {
             App.Log.Error($"launcher: could not open {DonateUrl} — {ex.Message}");
-            StatusText.Text = $"Could not open the link: {ex.Message}";
+            SetStatus("Could not open the link", ex.Message);
         }
     }
 
@@ -357,8 +453,11 @@ public partial class LauncherWindow : FluentWindow
                 var drawing = new GeometryDrawing
                 {
                     Geometry = geo,
-                    // brand-violet glyph on transparent background
-                    Brush = new SolidColorBrush(Color.FromRgb(0x6C, 0x5C, 0xE7)),
+                    // Neutral glyph on a transparent background: the icon is the
+                    // one piece of chrome that never switches with the theme, and
+                    // it was still brand-violet from the old palette — a coloured
+                    // taskbar icon on a pure-black monochrome app.
+                    Brush = new SolidColorBrush(Color.FromRgb(0xF4, 0xF4, 0xF5)),
                 };
                 drawing.Freeze();
                 return new DrawingImage(drawing);

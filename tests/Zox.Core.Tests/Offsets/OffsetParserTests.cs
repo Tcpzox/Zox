@@ -172,4 +172,100 @@ public class OffsetParserTests
         Assert.Equal("DebugDisplayFPS", FlagTypes.CleanPrefix("FFlagDebugDisplayFPS"));
         Assert.Equal(map["FFlagDebugDisplayFPS"], map["DebugDisplayFPS"]);
     }
+
+    // ------------------------------------------------------ nested tables
+
+    [Fact]
+    public void ParseJsonTable_descends_into_the_fflags_container()
+    {
+        // NtReadVirtualMemory's shape: the real flag table sits under "FFlags"
+        // next to an "FFlagOffsets" block of ENGINE offsets that are not flags
+        // and must not enter the table.
+        const string ntread = """
+            {
+              "FFlagOffsets": { "TaskSchedulerTargetFps": "0x1111" },
+              "FFlags": { "FFlagDebugDisplayFPS": "0x2222" }
+            }
+            """;
+
+        var (map, freshness) = OffsetParser.ParseJsonTable(ntread);
+
+        Assert.Equal(0x2222ul, map["FFlagDebugDisplayFPS"]);
+        Assert.False(map.ContainsKey("TaskSchedulerTargetFps"));
+        Assert.Null(freshness);
+    }
+
+    [Fact]
+    public void ParseJsonTable_keeps_metadata_scalars_out_of_the_table()
+    {
+        // imtheo's shape: metadata parked beside the table. "Total Offsets"
+        // would otherwise import as a flag named exactly that.
+        const string imtheo = """
+            {
+              "Source": "imtheo.lol",
+              "Roblox Version": "version-02c37bc51a384b8f",
+              "Total Offsets": 14636,
+              "FFlags": { "FFlagDebugDisplayFPS": "0x1A2B" }
+            }
+            """;
+
+        var (map, _) = OffsetParser.ParseJsonTable(imtheo);
+
+        Assert.Single(map, kv => kv.Key == "FFlagDebugDisplayFPS");
+        Assert.False(map.ContainsKey("Total Offsets"));
+        Assert.False(map.ContainsKey("Source"));
+    }
+
+    [Fact]
+    public void ParseJsonTable_reports_the_dump_stamp()
+    {
+        const string json = """
+            {
+              "Dumped At": "20:12 29/09/2026",
+              "FFlags": { "FFlagDebugDisplayFPS": "0x1" }
+            }
+            """;
+
+        var (_, freshness) = OffsetParser.ParseJsonTable(json);
+
+        Assert.Equal(new DateTimeOffset(2026, 9, 29, 20, 12, 0, TimeSpan.Zero),
+            freshness);
+    }
+
+    [Fact]
+    public void ParseJsonTable_reads_a_unix_stamp_from_our_metadata_block()
+    {
+        // our own cache envelope: {"metadata": {"ts": ...}, "offsets": {...}}
+        const string json = """
+            {
+              "metadata": { "ts": 1789000000 },
+              "offsets": { "FFlagDebugDisplayFPS": "0x1" }
+            }
+            """;
+
+        var (map, freshness) = OffsetParser.ParseJsonTable(json);
+
+        Assert.Equal(0x1ul, map["FFlagDebugDisplayFPS"]);
+        Assert.NotNull(freshness);
+        Assert.Equal(2026, freshness!.Value.UtcDateTime.Year);
+    }
+
+    [Fact]
+    public void ParseJsonTable_still_parses_a_flat_table()
+    {
+        var (map, freshness) =
+            OffsetParser.ParseJsonTable("""{"FFlagDebugDisplayFPS": "0x9"}""");
+
+        Assert.Equal(0x9ul, map["FFlagDebugDisplayFPS"]);
+        Assert.Null(freshness);                       // nothing dates it
+    }
+
+    [Fact]
+    public void ParseJsonTable_returns_empty_for_non_json()
+    {
+        var (map, freshness) = OffsetParser.ParseJsonTable("uintptr_t X = 0x1;");
+
+        Assert.Empty(map);
+        Assert.Null(freshness);
+    }
 }

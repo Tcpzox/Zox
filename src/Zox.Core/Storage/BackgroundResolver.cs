@@ -24,6 +24,41 @@ public static class BackgroundResolver
     /// <summary>Opacity used when the settings object has nothing sane to say.</summary>
     public const double FallbackOpacity = 0.35;
 
+    /// <summary>Blur radius (px) used when the settings object has nothing sane.</summary>
+    public const double FallbackBlur = 20.0;
+
+    /// <summary>Largest supported blur radius, in pixels.</summary>
+    public const double MaxBlur = 40.0;
+
+    /// <summary>
+    /// Which appearance the windows should use. Unknown/missing values mean
+    /// <c>"pure"</c>: pure black is the default and the safe fallback, because
+    /// a window with no artwork can never look broken.
+    /// </summary>
+    public static string ResolveMode(ZoxSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        return ZoxSettings.AppearanceModes.IsKnown(settings.AppearanceMode)
+            ? settings.AppearanceMode
+            : ZoxSettings.AppearanceModes.Pure;
+    }
+
+    /// <summary>
+    /// Blur radius for the background image only, clamped to 0..<see cref="MaxBlur"/>.
+    /// NaN and infinities fall back rather than reaching a <c>BlurEffect</c>,
+    /// which rejects them the same way Opacity does.
+    /// </summary>
+    public static double ResolveBlur(ZoxSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+
+        double value = settings.BackgroundBlur;
+        if (double.IsNaN(value) || double.IsInfinity(value))
+            return FallbackBlur;
+
+        return Math.Clamp(value, 0.0, MaxBlur);
+    }
+
     /// <summary>
     /// The user's chosen image, as an absolute path — or <c>null</c> to use
     /// <see cref="DefaultPackUri"/>.

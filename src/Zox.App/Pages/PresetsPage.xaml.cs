@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using Zox.App.Windows;
 using Zox.Core.Flags;
 using Zox.Core.Storage;
 
@@ -21,7 +22,7 @@ public partial class PresetsPage : UserControl
     private sealed record PresetRow(string Name, string Detail);
 
     private readonly PresetStore _presets = new();
-    private readonly FlagStore _flags = new();
+    private readonly FlagStore _flags = FlagStore.Shared;
     private readonly SettingsStore _settingsStore = new();
 
     public PresetsPage()
@@ -32,7 +33,8 @@ public partial class PresetsPage : UserControl
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
-        _flags.Load();
+        // No Load() — the shared store is already current, and re-reading the
+        // file here would discard unsaved edits made on the flag pages.
         Refresh();
     }
 
@@ -54,13 +56,13 @@ public partial class PresetsPage : UserControl
 
         // exactly one of list / empty state is visible
         bool any = rows.Count > 0;
-        PresetList.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
+        PresetScroller.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
         EmptyState.Visibility = any ? Visibility.Collapsed : Visibility.Visible;
 
         ListCountText.Text = any ? $"{rows.Count} saved" : "none yet";
         CurrentCountText.Text = _flags.Flags.Count == 0
-            ? "The FastFlags list is empty — there is nothing to save yet."
-            : $"Saves the {_flags.Flags.Count:N0} flag(s) in your FastFlags list.";
+            ? "Your flag list is empty — there is nothing to save yet."
+            : $"Saves the {_flags.Flags.Count:N0} flag(s) in your flag list.";
     }
 
     // ------------------------------------------------------------- save
@@ -107,6 +109,7 @@ public partial class PresetsPage : UserControl
         StatusText.Text = existed
             ? $"Replaced the preset {name}."
             : $"Saved {name}.";
+        ToastHost.Show(StatusText.Text, ToastKind.Ok);
     }
 
     // ------------------------------------------------------------- load / delete
@@ -127,6 +130,16 @@ public partial class PresetsPage : UserControl
             return;
         }
 
+        // Replace wipes the user's working list. Confirm before doing it, and say how
+        // many flags are at stake — the same rule the Flag Editor's Import and
+        // Clear follow, so "replace" means the same thing on every page.
+        if (!merge && _flags.Flags.Count > 0 && !ConfirmDialog.Ask(this,
+                $"Replace all {_flags.Flags.Count:N0} flag(s) in your list with the {row.Name} preset?",
+                "Load preset"))
+        {
+            return;
+        }
+
         int changed = merge ? _flags.Merge(entries) : _flags.Import(entries);
 
         if (!_flags.Save())
@@ -139,6 +152,7 @@ public partial class PresetsPage : UserControl
         StatusText.Text = merge
             ? $"Merged {changed:N0} flag(s) from {row.Name}."
             : $"Loaded {changed:N0} flag(s) from {row.Name}. Your list was replaced.";
+        ToastHost.Show(StatusText.Text, ToastKind.Ok);
     }
 
     private void OnDelete(object sender, RoutedEventArgs e)
@@ -146,22 +160,24 @@ public partial class PresetsPage : UserControl
         if ((sender as FrameworkElement)?.Tag is not PresetRow row)
             return;
 
-        var answer = MessageBox.Show(
-            $"Delete the preset \"{row.Name}\"?",
-            "Zox", MessageBoxButton.YesNo, MessageBoxImage.Question);
-
-        if (answer != MessageBoxResult.Yes)
+        if (!ConfirmDialog.Ask(this,
+                $"Delete the preset \"{row.Name}\"? This cannot be undone.",
+                "Delete preset", ConfirmDialog.Danger.Destructive))
+        {
             return;
+        }
 
         if (_presets.Delete(row.Name))
         {
             App.Log.Info($"presets: deleted '{row.Name}'");
             Refresh();
             StatusText.Text = $"Deleted {row.Name}.";
+            ToastHost.Show(StatusText.Text, ToastKind.Ok);
         }
         else
         {
             StatusText.Text = $"Could not delete {row.Name}.";
+            ToastHost.Show(StatusText.Text, ToastKind.Error);
         }
     }
 
@@ -180,13 +196,13 @@ public partial class PresetsPage : UserControl
 
         VantaDetail.Text = $"Found at {importer.SourceRoot}.";
 
-        var answer = MessageBox.Show(
-            "Import flags, presets, offsets and settings from the Python injector?\n\n" +
-            "Your current flag list will be REPLACED by the imported one.",
-            "Import from Vanta", MessageBoxButton.YesNo, MessageBoxImage.Warning);
-
-        if (answer != MessageBoxResult.Yes)
+        if (!ConfirmDialog.Ask(this,
+                "Import flags, presets, offsets and settings from the Python " +
+                "injector? Your current flag list will be REPLACED by the imported one.",
+                "Import from Vanta"))
+        {
             return;
+        }
 
         var report = importer.ImportAll(_flags, _presets, App.Settings);
 
@@ -199,6 +215,7 @@ public partial class PresetsPage : UserControl
 
         App.Log.Info($"vanta: import — {report.Summary}");
         StatusText.Text = report.Summary;
+        ToastHost.Show(report.Summary, ToastKind.Ok);
     }
 
     private void UpdateVantaDetail(ImportReport report)

@@ -337,6 +337,45 @@ public class InjectionServiceTests : IDisposable
         Assert.Equal("REVERTED", FlagStatusText.Label(FlagStatus.Reverted));
         Assert.Equal("UNSAFE", FlagStatusText.Label(FlagStatus.Unsafe));
         Assert.Equal("NO OFFSET", FlagStatusText.Label(FlagStatus.NoOffset));
+        Assert.Equal("BLACKLISTED", FlagStatusText.Label(FlagStatus.Skipped));
         Assert.Equal("—", FlagStatusText.Label(FlagStatus.Pending));
+    }
+
+    [Fact]
+    public async Task A_blacklisted_flag_is_skipped_before_attaching()
+    {
+        // The run has nothing to do, so this must not depend on Roblox being
+        // present: no attach, no offset lookup, just the visible skip.
+        var svc = Service();
+        svc.IsBlacklisted = name => name.Equals("FFlagA", StringComparison.OrdinalIgnoreCase);
+        var flags = FlagsImporter.Parse("""{"FFlagA":"true"}""");
+
+        var last = await svc.InjectAsync(flags);
+
+        Assert.Equal(FlagStatus.Skipped, flags[0].Status);
+        Assert.Equal(BlacklistStore.SkipDetail, flags[0].Detail);
+        Assert.Equal(FlagStatus.Skipped, last.Status);
+        Assert.Contains("blacklist", last.Detail ?? "", StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task The_blacklist_only_skips_the_names_it_contains()
+    {
+        if (Zox.Core.Memory.ProcessLocator.FindPid() != 0)
+            return;                       // machine has Roblox; skip the negative
+
+        var svc = Service();
+        svc.IsBlacklisted = name => name == "FFlagA";
+        var flags = FlagsImporter.Parse("""{"FFlagA":"true","FFlagB":"true"}""");
+
+        var last = await svc.InjectAsync(flags);
+
+        Assert.Equal(FlagStatus.Skipped, flags[0].Status);
+        // The other flag was still queued — the attach then failed for the
+        // honest reason (no Roblox process), so it stays Pending and the run
+        // reports rejected. A blacklisted flag is the only one marked Skipped.
+        Assert.Equal(FlagStatus.Pending, flags[1].Status);
+        Assert.Equal(FlagStatus.Rejected, last.Status);
+        Assert.Contains("not running", last.Detail ?? "");
     }
 }

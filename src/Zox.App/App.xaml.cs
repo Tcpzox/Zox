@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Threading;
+using Zox.App.Windows;
 using Zox.Core.Logging;
 using Zox.Core.Storage;
 
@@ -32,11 +33,31 @@ public partial class App : Application
     {
         InstallCrashHandlers();
 
-        // ORDER MATTERS. base.OnStartup() is what processes StartupUri and
-        // SHOWS the launcher window, which fires its Loaded handler. Calling it
-        // first meant the window's log lines were published before the file
-        // logger was subscribed, so they went nowhere. Do our init first, then
-        // let the window appear last.
+        // ONE GUARD around all startup work. InstallCrashHandlers exists to keep
+        // a RUNNING app alive; raised during startup it did the opposite of its
+        // job — the hub window failed to load, the exception was swallowed, no
+        // window was ever shown, and the process stayed in Task Manager forever
+        // with nothing on screen. A startup failure must be visible and exit.
+        try
+        {
+            StartupCore(e);
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"startup: {ex}");
+            ShowStartupFailure(ex);
+            Shutdown(1);
+        }
+    }
+
+    private void StartupCore(StartupEventArgs e)
+    {
+        // ORDER MATTERS. The file logger is subscribed and settings are loaded
+        // BEFORE the hub is constructed, because the hub reads both as it
+        // loads. (Before the startup window moved here, the window was created
+        // by base.OnStartup via StartupUri; doing that first meant its log
+        // lines were published before the file logger existed.) Do our init
+        // first, then let the window appear last.
         var paths = AppPaths.Instance;
         paths.EnsureDirectories();
 
@@ -56,12 +77,56 @@ public partial class App : Application
         // windows read the skin as they load.
         Skin.Load(Settings);
 
+        // Snap Tap installs a keyboard hook, and a hook does not survive the
+        // process that set it — so if the setting is on it has to be installed
+        // again on every launch. SnapTapService.Apply is idempotent, so the
+        // Settings toggle can call it too and the two never fight.
+        SnapTapService.Apply(Settings);
+
         // One watcher for the process, and one injection engine behind it.
         // Until this existed, *Inject automatically* had no watcher to fire
         // it and every page built its own engine.
         InjectionHost.Start();
 
+        // The cleaner's automatic half. The age combo and the cache/logs/zox
+        // logs switches on Settings were saved, reloaded, and read by nothing:
+        // the only code that touched them was the manual "Clean now" button,
+        // so "After 1 Day" cleaned nothing on any day. That is the same shape
+        // of bug as a priority box nothing applies.
+        RunCleanerOnce();
+
         base.OnStartup(e);
+
+        // StartupUri is deliberately NOT set in App.xaml. A XAML fault while
+        // the hub loads would be raised from inside Application.DoStartup,
+        // before any window exists — unreportable and unexitable. Creating and
+        // showing the hub here makes a broken screen an error the user can see.
+        var hub = new LauncherWindow();
+        MainWindow = hub;
+        hub.Show();
+    }
+
+    /// <summary>
+    /// Say why startup failed and where the log is, then let OnStartup exit
+    /// non-zero. A stock MessageBox is right here: the themed dialogs live in
+    /// the very resource dictionary that may have failed to load.
+    /// </summary>
+    private static void ShowStartupFailure(Exception ex)
+    {
+        try
+        {
+            string log = Path.Combine(AppPaths.Instance.LogsDir,
+                $"{DateTime.Now:yyyy-MM-dd}.log");
+            MessageBox.Show(
+                $"Zox could not open its launcher window.\n\n" +
+                $"{ex.GetType().Name}: {ex.Message}\n\nDetails: {log}",
+                "Zox could not start",
+                MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        catch
+        {
+            // No surface left to report on; the log line already has it.
+        }
     }
 
     /// <summary>
@@ -93,9 +158,19 @@ public partial class App : Application
         };
     }
 
+    /// <summary>Set while the crash reporter is up, so a fault raised by the
+    /// dialog itself cannot bring it back round.</summary>
+    private bool _reporting;
+
     /// <summary>
     /// Tell the user something went wrong and where to look. Never throws — a
     /// reporting path that can itself fail is worse than no reporting.
+    ///
+    /// Themed, not MessageBox. This is the last screen somebody may see of
+    /// Zox, and a stock Win32 popup with its own grey chrome, its own title bar
+    /// and OK in the system font does not look like Zox — it looks like a
+    /// different program that interrupted. It is the only default dialog the
+    /// app still had.
     /// </summary>
     private void ReportToUser(Exception? ex, bool handled)
     {
@@ -104,16 +179,63 @@ public partial class App : Application
             string logPath = Path.Combine(AppPaths.Instance.LogsDir,
                 $"{DateTime.Now:yyyy-MM-dd}.log");
 
-            MessageBox.Show(
-                $"Something went wrong.\n\n{ex?.GetType().Name}: {ex?.Message}\n\n" +
-                (handled ? "Zox will keep running.\n\n" : "Zox has to close.\n\n") +
-                $"Details: {logPath}",
-                "Zox", MessageBoxButton.OK, MessageBoxImage.Error);
+            // No window yet, or already reporting: the log file is the record
+            // and there is no surface to say it on.
+            if (_reporting || MainWindow is not { IsLoaded: true } owner)
+                return;
+
+            _reporting = true;
+            try
+            {
+                ConfirmDialog.Ask(
+                    owner,
+                    $"{ex?.GetType().Name}: {ex?.Message}\n\n" +
+                    (handled ? "Zox will keep running." : "Zox has to close.") +
+                    $"\n\nDetails: {logPath}",
+                    "Zox hit a problem",
+                    ConfirmDialog.Danger.Warning);
+            }
+            finally
+            {
+                _reporting = false;
+            }
         }
         catch
         {
             // reporting must never take the app down
         }
+    }
+
+    /// <summary>
+    /// Run the age-based cleaner once per launch, in the background.
+    ///
+    /// "Never" means never — the retention value is what decides, and a null
+    /// cutoff asks for no deleting at all. Only files OLDER than the retention
+    /// are touched, so a launch every day is not a launch that wipes the cache
+    /// every day, and the offset table is protected inside the cleaner itself
+    /// (see CacheCleaner.PruneZoxData).
+    /// </summary>
+    private static void RunCleanerOnce()
+    {
+        var settings = Settings;
+        if (CleanerRetention.ToAge(settings.CleanerMaxAge) is null)
+            return;
+
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                var report = new CacheCleaner().PruneZoxData(settings);
+                if (report.Files > 0 || report.Failed.Count > 0)
+                    Log.Info($"cleaner: {report.Summary}");
+            }
+            catch (Exception ex)
+            {
+                // Best effort: a cleaner that cannot clean must never be a
+                // reason the launcher does not start.
+                Log.Warn($"cleaner: {ex.Message}");
+            }
+        });
     }
 
     /// <summary>Fire-and-forget file log; failures must never crash the app.</summary>
@@ -130,6 +252,28 @@ public partial class App : Application
         catch
         {
             // logging must never take the app down
+        }
+    }
+
+    /// <summary>
+    /// Called when the application is shutting down. Stop all background services
+    /// so the process can exit cleanly.
+    /// </summary>
+    protected override void OnExit(ExitEventArgs e)
+    {
+        try
+        {
+            // Stop the injection watcher (background thread)
+            InjectionHost.Stop();
+            Log.Info("app: cleanup complete, shutting down");
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"app: cleanup failed — {ex.Message}");
+        }
+        finally
+        {
+            base.OnExit(e);
         }
     }
 }

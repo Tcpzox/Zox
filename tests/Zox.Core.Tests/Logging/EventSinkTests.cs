@@ -91,6 +91,24 @@ public class EventSinkTests
     }
 
     [Fact]
+    public void Clear_drops_history_but_keeps_publishing()
+    {
+        var sink = new EventSink();
+        int received = 0;
+        sink.Event += (_, _) => received++;
+
+        sink.Info("before");
+        sink.Clear();
+        Assert.Empty(sink.Snapshot());
+
+        sink.Info("after");
+        var snap = sink.Snapshot();
+        Assert.Single(snap);
+        Assert.Equal("after", snap[0].Message);
+        Assert.Equal(2, received);
+    }
+
+    [Fact]
     public void Unsubscribe_stops_delivery()
     {
         var sink = new EventSink();

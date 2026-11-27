@@ -22,6 +22,47 @@ public static class FlagTypes
         return name;
     }
 
+    /// <summary>
+    /// The type a flag NAME declares, or null when it carries no known prefix.
+    ///
+    /// The prefix is the authoritative type, not the value: Roblox's own
+    /// ClientAppSettings.json carries <c>"FFlagFoo": 1</c> and
+    /// <c>"DFIntMinimized": 1.0</c>, and a value-only guess reads those as int
+    /// and float — writing four bytes where the engine expects a byte, or
+    /// vice versa. FFlag/DFFlag/SFFlag are bool, FInt/DFInt/SFInt are int,
+    /// and the FString/FLog families are strings.
+    /// </summary>
+    public static string? TypeForName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            return null;
+
+        foreach (string p in Prefixes)
+        {
+            if (!name.StartsWith(p, StringComparison.Ordinal))
+                continue;
+
+            if (p.EndsWith("Flag", StringComparison.Ordinal))
+                return "bool";
+            if (p.EndsWith("Int", StringComparison.Ordinal))
+                return "int";
+            return "string";                 // FString / DFString / FLog / …
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Type inference that trusts the name first and the value second.
+    /// Use this anywhere a flag is built from user input; use
+    /// <see cref="InferType"/> only for anonymous values.
+    /// </summary>
+    public static string InferTypeForName(string? name, string? value) =>
+        TypeForName(name) ?? InferType(value);
+
+    /// <summary>True when the name carries a prefix Roblox actually reads.</summary>
+    public static bool IsKnownFlagName(string? name) => TypeForName(name) is not null;
+
     /// <summary>Guess "bool" / "int" / "float" / "string" from a value string.</summary>
     public static string InferType(string? value)
     {

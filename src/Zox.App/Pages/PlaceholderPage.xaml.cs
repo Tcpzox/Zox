@@ -19,7 +19,7 @@ public partial class PlaceholderPage : UserControl
         (string title, string subtitle, string phase, string detail) = tag switch
         {
             "FastFlags" => (
-                "+ FastFlags",
+                "Flag Manager",
                 "Import, edit and inject FFlags into a running Roblox.",
                 "Phase 7",
                 "The engine behind this page is finished and live-tested: offset " +
@@ -28,34 +28,34 @@ public partial class PlaceholderPage : UserControl
                 "and the progress UI."),
 
             "FlagEditor" => (
-                "+ Flag Editor",
+                "Fast Flags",
                 "Browse the official Roblox flag list and add flags to your set.",
                 "Phase 7",
                 "Will fetch MaximumADHD/Roblox-FFlag-Tracker, cache it locally " +
                 "and offer live search over the full list."),
 
             "Presets" => (
-                "+ Presets",
+                "Presets",
                 "Save and load named flag sets.",
                 "Phase 8",
                 "Presets are stored as files under %LOCALAPPDATA%\\Zox\\presets; " +
                 "the storage path is already implemented."),
 
             "Settings" => (
-                "+ Settings",
+                "Settings",
                 "Engine toggles, delays and the launch source.",
                 "Phase 8",
                 "Every setting shown here already exists in ZoxSettings and is " +
                 "loaded at startup — this page will just edit them."),
 
             "About" => (
-                "+ About",
+                "About",
                 "Version and third-party attributions.",
                 "Phase 8",
                 "WPF-UI, Inter, Lucide and the Bloxstrap deployment mechanics " +
                 "(MIT) all need crediting here."),
 
-            _ => ("+ Page", "Not built yet.", "Planned", "Nothing scheduled."),
+            _ => ("Page", "Not built yet.", "Planned", "Nothing scheduled."),
         };
 
         Heading.Text = title;

@@ -67,7 +67,7 @@ public sealed class OffsetManagerTests : IDisposable
         var (ok, message) = await _mgr.FetchAsync(urls: TwoUrls);
 
         Assert.True(ok);
-        Assert.Contains("2 source(s) merged", message);
+        Assert.Contains("2 source(s) answered", message);
         Assert.Equal(0xA1ul, _mgr.ResolveFuzzy("FFlagFromA"));
         Assert.Equal(0xB1ul, _mgr.ResolveFuzzy("FFlagFromB"));
         Assert.True(File.Exists(_cachePath));         // last-good persisted

@@ -9,12 +9,14 @@ public enum WriteStatus
     Ok,
     Rejected,   // write (and VPEX fallback) refused
     Reverted,   // wrote but the value didn't stick
+    Abandoned,  // caller stopped waiting; the job must not touch memory
 }
 
 /// <summary>One queued write. Await via WaitCompleted, or poll Status.</summary>
 public sealed class WriteJob
 {
     private volatile WriteStatus _status = WriteStatus.Pending;
+    private volatile bool _abandoned;
     private readonly TaskCompletionSource _tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     internal WriteJob(nuint address, byte[] data)
@@ -27,6 +29,29 @@ public sealed class WriteJob
     public byte[] Data { get; }
     public WriteStatus Status { get => _status; internal set => _status = value; }
     public Task Completion => _tcs.Task;
+
+    /// <summary>
+    /// True once the caller stopped waiting. The worker checks this before it
+    /// touches memory, so a job that timed out on the caller's side is not
+    /// silently executed ten seconds later — which is exactly what used to
+    /// happen: InjectAsync reported "write timed out", then the queued write
+    /// landed anyway, after the run had already moved on.
+    /// </summary>
+    public bool IsAbandoned => _abandoned;
+
+    /// <summary>
+    /// Give up on this job. Safe from any thread; the worker may already be
+    /// inside ProcessJob, which re-checks the flag between attempts.
+    /// </summary>
+    public void Abandon()
+    {
+        if (_abandoned)
+            return;
+        _abandoned = true;
+        Status = WriteStatus.Abandoned;
+        Complete();
+    }
+
     internal void Complete() => _tcs.TrySetResult();
 }
 
@@ -46,6 +71,8 @@ public sealed class WriteEngine : IDisposable
     private readonly Queue<WriteJob> _queue = new();
     private readonly List<ReassertEntry> _reassert = [];
     private readonly CancellationTokenSource _cts = new();
+    private volatile bool _disposed;
+    private int _deadProbes;
 
     // live-tunable settings (mirror ZoxSettings; UI updates these directly)
     public int DelayMs { get; set; } = 3;
@@ -55,11 +82,22 @@ public sealed class WriteEngine : IDisposable
     public bool ReassertForever { get; set; }
     public int ReassertIntervalMs { get; set; } = 1200;
 
+    /// <summary>
+    /// Write attempts before the job is declared failed and the original bytes
+    /// are restored. Four matches the proven v3.1 cadence; the property exists
+    /// so a slow client can be given more tries without a rebuild.
+    /// </summary>
+    public int MaxAttempts { get; set; } = 4;
+
     private sealed class ReassertEntry
     {
         public required nuint Address;
         public required byte[] Data;
         public int Count;
+        /// <summary>Immutable registration time. Expiry derives from this, not
+        /// from "now", so flipping forever-mode off cannot hand an entry a
+        /// fresh 30-second window.</summary>
+        public required DateTimeOffset CreatedAt;
         public DateTimeOffset? ExpiresAt;   // null = forever
     }
 
@@ -78,7 +116,7 @@ public sealed class WriteEngine : IDisposable
         var job = new WriteJob(address, (byte[])data.Clone());
         lock (_gate)
         {
-            if (_cts.IsCancellationRequested)
+            if (_disposed)
             {
                 job.Status = WriteStatus.Rejected;
                 job.Complete();
@@ -90,11 +128,30 @@ public sealed class WriteEngine : IDisposable
         return job;
     }
 
-    /// <summary>Queue a write and wait (bounded) for it to finish.</summary>
-    public async Task<WriteJob> SubmitAndWaitAsync(nuint address, byte[] data, TimeSpan? timeout = null)
+    /// <summary>
+    /// Queue a write and wait (bounded) for it to finish. A timeout or
+    /// cancellation abandons the job before rethrowing, so the worker skips it
+    /// instead of writing after the caller has already reported failure.
+    /// </summary>
+    public async Task<WriteJob> SubmitAndWaitAsync(nuint address, byte[] data,
+        TimeSpan? timeout = null, CancellationToken ct = default)
     {
         var job = Submit(address, data);
-        await job.Completion.WaitAsync(timeout ?? TimeSpan.FromSeconds(10)).ConfigureAwait(false);
+        try
+        {
+            await job.Completion.WaitAsync(timeout ?? TimeSpan.FromSeconds(10), ct)
+                .ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            job.Abandon();
+            throw;
+        }
+        catch (OperationCanceledException)
+        {
+            job.Abandon();
+            throw;
+        }
         return job;
     }
 
@@ -115,13 +172,24 @@ public sealed class WriteEngine : IDisposable
         }
     }
 
+    /// <summary>
+    /// Stop re-asserting one address and forget it. Undo calls this before
+    /// restoring original bytes: without it the sweeper re-applies the
+    /// injected value within one interval and silently un-undoes the restore.
+    /// </summary>
+    public void ForgetReassert(nuint address)
+    {
+        lock (_gate)
+            _reassert.RemoveAll(e => e.Address == address);
+    }
+
     /// <summary>Re-evaluate re-assert expiry when the forever-mode setting flips.</summary>
     public void ApplyForeverMode()
     {
         lock (_gate)
         {
             foreach (var e in _reassert)
-                e.ExpiresAt = ReassertForever ? null : DateTimeOffset.UtcNow.AddSeconds(30);
+                e.ExpiresAt = ReassertForever ? null : e.CreatedAt.AddSeconds(30);
         }
     }
 
@@ -137,12 +205,21 @@ public sealed class WriteEngine : IDisposable
 
         int n = job.Data.Length;
         byte[]? previous = _mem.Read(job.Address, n);
+        int attempts = Math.Max(1, MaxAttempts);
 
         bool wroteOk = false;
         double backoffMs = 20;
-        for (int attempt = 0; attempt < 4; attempt++)
+        for (int attempt = 0; attempt < attempts; attempt++)
         {
-            byte[]? cur = _mem.Read(job.Address, n);
+            // The caller may have timed out while this job sat in the queue,
+            // or while we were between attempts. Either way: no write.
+            if (job.IsAbandoned)
+                return;
+
+            // Attempt 0 reuses the read we already did. Re-reading the same
+            // range immediately can never produce anything new, and on a
+            // 500-flag batch it doubled the ReadProcessMemory bill.
+            byte[]? cur = attempt == 0 ? previous : _mem.Read(job.Address, n);
             if (cur is not null && cur.AsSpan().SequenceEqual(job.Data))
             {
                 job.Status = WriteStatus.Ok;
@@ -158,19 +235,43 @@ public sealed class WriteEngine : IDisposable
                 wroteOk = true;
                 Thread.Sleep(VerifyWrites ? 250 : 10);   // settle
                 byte[]? back = _mem.Read(job.Address, n);
-                if (back is not null && back.AsSpan().SequenceEqual(job.Data))
+                if (back is null)
+                {
+                    // The write itself succeeded; only the verification read
+                    // failed. Reporting that as "Roblox changed it back" is a
+                    // lie about a process we simply could not read.
+                    job.Status = WriteStatus.Ok;
+                    break;
+                }
+                if (back.AsSpan().SequenceEqual(job.Data))
                 {
                     job.Status = WriteStatus.Ok;
                     break;
                 }
             }
 
-            if (previous is not null && attempt == 3)
-                _mem.Write(job.Address, previous);       // restore on total fail
-
-            Thread.Sleep((int)backoffMs);
-            backoffMs *= 2;
+            if (attempt == attempts - 1)
+            {
+                // Final attempt: restore and stop. Sleeping after the restore
+                // only delays the caller for nobody's benefit.
+                if (previous is not null && !job.IsAbandoned)
+                    _mem.Write(job.Address, previous);   // restore on total fail
+            }
+            else
+            {
+                // Jittered backoff. A perfectly regular retry cadence is a
+                // fingerprint a behavioural monitor can time; ±15% costs
+                // nothing and breaks the rhythm.
+                Thread.Sleep((int)(backoffMs * (0.85 + Random.Shared.NextDouble() * 0.30)));
+                backoffMs *= 2;
+            }
         }
+
+        // An abandon can land during the last sleep; do not overwrite the
+        // status the caller already saw, and do not register a re-assert for a
+        // write the caller gave up on.
+        if (job.IsAbandoned)
+            return;
 
         if (job.Status != WriteStatus.Ok)
             job.Status = wroteOk ? WriteStatus.Reverted : WriteStatus.Rejected;
@@ -182,12 +283,17 @@ public sealed class WriteEngine : IDisposable
     {
         lock (_gate)
         {
+            var now = DateTimeOffset.UtcNow;
             foreach (var e in _reassert)
             {
                 if (e.Address == address)
                 {
+                    // A fresh write starts a fresh window; that is different
+                    // from toggling forever-mode off, which ApplyForeverMode
+                    // deliberately does NOT renew.
                     e.Data = data;
-                    e.ExpiresAt = ReassertForever ? null : DateTimeOffset.UtcNow.AddSeconds(30);
+                    e.CreatedAt = now;
+                    e.ExpiresAt = ReassertForever ? null : now.AddSeconds(30);
                     return;
                 }
             }
@@ -195,7 +301,8 @@ public sealed class WriteEngine : IDisposable
             {
                 Address = address,
                 Data = data,
-                ExpiresAt = ReassertForever ? null : DateTimeOffset.UtcNow.AddSeconds(30),
+                CreatedAt = now,
+                ExpiresAt = ReassertForever ? null : now.AddSeconds(30),
             });
         }
     }
@@ -214,16 +321,26 @@ public sealed class WriteEngine : IDisposable
 
         if (entries.Count == 0)
             return;
+
+        // One failed liveness probe (handle contention, a suspended client
+        // during a loading screen) is not a dead process. Requiring three in
+        // a row keeps a transient failure from throwing away every entry.
         if (!_mem.IsAlive())
         {
-            lock (_gate)
-                _reassert.Clear();
+            if (++_deadProbes >= 3)
+            {
+                lock (_gate)
+                    _reassert.Clear();
+                _log?.Warn("re-assert: Roblox is gone — cleared targets");
+            }
             return;
         }
+        _deadProbes = 0;
 
         var now = DateTimeOffset.UtcNow;
         foreach (var e in entries)
         {
+            byte[] data;
             lock (_gate)
             {
                 if (_reassert.IndexOf(e) < 0)
@@ -233,18 +350,22 @@ public sealed class WriteEngine : IDisposable
                     _reassert.Remove(e);
                     continue;
                 }
+                // Snapshot under the lock: RegisterReassert can swap the
+                // array while this loop is outside it.
+                data = e.Data;
             }
 
-            byte[]? cur = _mem.Read(e.Address, e.Data.Length);
-            if (cur is null || cur.AsSpan().SequenceEqual(e.Data))
+            byte[]? cur = _mem.Read(e.Address, data.Length);
+            if (cur is null || cur.AsSpan().SequenceEqual(data))
                 continue;
 
-            bool ok = _mem.Write(e.Address, e.Data);
+            bool ok = _mem.Write(e.Address, data);
             if (!ok && UseVpex)
-                ok = _mem.WriteWithProtection(e.Address, e.Data);
+                ok = _mem.WriteWithProtection(e.Address, data);
             if (ok)
             {
-                e.Count++;
+                lock (_gate)
+                    e.Count++;                      // read-modify-write, so locked
                 _log?.Info($"re-assert @ {e.Address:X}");
             }
         }
@@ -258,12 +379,15 @@ public sealed class WriteEngine : IDisposable
     /// <summary>Start the worker + sweeper threads. Idempotent.</summary>
     public void Start()
     {
-        if (_worker is not null)
-            return;
-        _worker = new Thread(WorkerLoop) { IsBackground = true, Name = "Zox.WriteEngine" };
-        _sweeper = new Thread(SweeperLoop) { IsBackground = true, Name = "Zox.WriteEngine.Sweeper" };
-        _worker.Start();
-        _sweeper.Start();
+        lock (_gate)
+        {
+            if (_disposed || _worker is not null)
+                return;
+            _worker = new Thread(WorkerLoop) { IsBackground = true, Name = "Zox.WriteEngine" };
+            _sweeper = new Thread(SweeperLoop) { IsBackground = true, Name = "Zox.WriteEngine.Sweeper" };
+            _worker.Start();
+            _sweeper.Start();
+        }
     }
 
     private void WorkerLoop()
@@ -280,6 +404,13 @@ public sealed class WriteEngine : IDisposable
                     return;
                 job = _queue.Dequeue();
             }
+            if (job.IsAbandoned)
+            {
+                // Already completed by Abandon(); never touch memory for it.
+                job.Complete();
+                continue;
+            }
+
             try
             {
                 ProcessJob(job);
@@ -289,7 +420,7 @@ public sealed class WriteEngine : IDisposable
                 job.Status = WriteStatus.Rejected;
                 _log?.Error($"write engine: {ex.Message}");
             }
-            if (job.Status != WriteStatus.Ok)
+            if (job.Status != WriteStatus.Ok && !job.IsAbandoned)
             {
                 int err = _mem.LastWin32Error;
                 _log?.Warn($"write failed @ {job.Address:X}"
@@ -322,7 +453,20 @@ public sealed class WriteEngine : IDisposable
 
     public void Dispose()
     {
+        if (_disposed)
+            return;
+        _disposed = true;
         _cts.Cancel();
+
+        // Cancellation alone leaves the worker inside Monitor.Wait for up to
+        // 200 ms and the sweeper inside its interval wait. Pulse the queue and
+        // join both before releasing the token source, so no write can still
+        // be in flight against a process that is shutting down.
+        lock (_gate)
+            Monitor.PulseAll(_gate);
         Clear(keepReassert: false);
+        _worker?.Join(2000);
+        _sweeper?.Join(2000);
+        _cts.Dispose();
     }
 }

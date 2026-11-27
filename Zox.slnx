@@ -3,6 +3,9 @@
     <Project Path="src/Zox.App/Zox.App.csproj" />
     <Project Path="src/Zox.Core/Zox.Core.csproj" />
   </Folder>
+  <Folder Name="/installer/">
+    <Project Path="installer/Zox.Setup.csproj" />
+  </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Zox.Core.Tests/Zox.Core.Tests.csproj" />
   </Folder>

@@ -161,11 +161,11 @@ public sealed class BootstrapperScanner
     }
 
     /// <summary>True when Roblox is running right now (any install).</summary>
-    public bool IsRobloxRunning() => _findPid("RobloxPlayerBeta") != 0;
+    public bool IsRobloxRunning() => _findPid(ProcessLocator.RobloxProcessName) != 0;
 
     private bool IsRunning(string executablePath)
     {
-        uint pid = _findPid("RobloxPlayerBeta");
+        uint pid = _findPid(ProcessLocator.RobloxProcessName);
         if (pid == 0)
             return false;
 

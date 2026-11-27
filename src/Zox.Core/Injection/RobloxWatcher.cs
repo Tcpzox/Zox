@@ -19,7 +19,7 @@ public sealed class RobloxWatcher : IDisposable
     private readonly object _gate = new();
 
     private Thread? _thread;
-    private volatile bool _stop;
+    private CancellationTokenSource? _cts;
     private uint _lastPid;
 
     /// <summary>True when Roblox was running at the last poll.</summary>
@@ -47,25 +47,49 @@ public sealed class RobloxWatcher : IDisposable
     /// <summary>Start polling. Idempotent.</summary>
     public void Start()
     {
-        if (_thread is not null)
-            return;
-        _stop = false;
-        _thread = new Thread(Loop) { IsBackground = true, Name = "Zox.Watcher" };
-        _thread.Start();
+        lock (_gate)
+        {
+            if (_thread is { IsAlive: true })
+                return;
+
+            // A token per run, not a shared bool: Dispose followed by Start
+            // used to reset the same flag and resurrect the OLD loop, leaving
+            // two threads polling forever.
+            var cts = new CancellationTokenSource();
+            _cts = cts;
+            _thread = new Thread(() => Loop(cts.Token))
+            { IsBackground = true, Name = "Zox.Watcher" };
+            _thread.Start();
+        }
     }
 
     public void Dispose()
     {
-        _stop = true;
-        _thread = null;
+        lock (_gate)
+        {
+            // Cancel without disposing: the loop may still be inside
+            // ct.WaitHandle, which throws after the source is disposed.
+            _cts?.Cancel();
+            _cts = null;
+            _thread = null;
+        }
     }
 
-    private void Loop()
+    private void Loop(CancellationToken ct)
     {
-        while (!_stop)
+        while (!ct.IsCancellationRequested)
         {
             Poll();
-            Thread.Sleep(Math.Max(200, IntervalMs));
+            // The process snapshot is the app's main recurring CPU cost, so
+            // when Roblox is NOT running we stretch the sleep 3x: nobody
+            // starts Roblox between two ticks of a 2-3 second clock, but a
+            // low-end machine feels every poll. Auto-inject still fires well
+            // under 4s after the client appears.
+            int interval = Math.Max(200, IntervalMs);
+            if (!IsRunning)
+                interval *= 3;
+            if (ct.WaitHandle.WaitOne(interval))
+                return;
         }
     }
 
@@ -84,7 +108,10 @@ public sealed class RobloxWatcher : IDisposable
         }
 
         bool running = pid != 0;
-        bool started = running && _lastPid == 0;
+        // A PID change IS a new client (Roblox restarted), so auto-inject must
+        // fire for it too — the class contract says so, but this used to test
+        // only "was nothing running before", so a crash-restart was missed.
+        bool started = running && pid != _lastPid;
         bool changed = running != IsRunning || pid != _lastPid;
 
         _lastPid = pid;

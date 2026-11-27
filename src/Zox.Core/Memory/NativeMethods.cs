@@ -9,6 +9,14 @@ namespace Zox.Core.Memory;
 internal static class NativeMethods
 {
     public const uint PROCESS_ALL_ACCESS = 0x1F0FFF;
+
+    /// <summary>
+    /// The least rights the engine actually needs: VM_OPERATION | VM_READ |
+    /// VM_WRITE | QUERY_INFORMATION. Used when ALL_ACCESS is refused — an
+    /// anti-cheat or EDR can deny the broad mask while still allowing the
+    /// exact operations a write requires.
+    /// </summary>
+    public const uint PROCESS_WRITE_RIGHTS = 0x0438;
     public const uint TH32CS_SNAPMODULE = 0x08;
     public const uint TH32CS_SNAPPROCESS = 0x02;
     public const uint PAGE_EXECUTE_READWRITE = 0x40;

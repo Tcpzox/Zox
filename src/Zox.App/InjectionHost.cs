@@ -1,5 +1,6 @@
 using Zox.Core.Flags;
 using Zox.Core.Injection;
+using Zox.Core.Launch;
 using Zox.Core.Memory;
 using Zox.Core.Offsets;
 using Zox.Core.Storage;
@@ -37,6 +38,7 @@ public static class InjectionHost
     private static InjectionService? _service;
     private static RobloxWatcher? _watcher;
     private static bool _applying;
+    private static string? _cachedClientVersion;
 
     /// <summary>
     /// Raised when Roblox starts or stops, or the client is replaced. Fires on
@@ -51,7 +53,13 @@ public static class InjectionHost
         {
             lock (Sync)
             {
-                return _service ??= new InjectionService(Offsets, App.Log);
+                return _service ??= new InjectionService(Offsets, App.Log)
+                {
+                    // Live view of the user's skip list: adding a name on the
+                    // Blacklist tab takes effect on the very next run, including
+                    // auto-inject, without rebuilding the service.
+                    IsBlacklisted = BlacklistStore.Shared.Contains,
+                };
             }
         }
     }
@@ -61,13 +69,68 @@ public static class InjectionHost
     /// and it has to be the same instance the engine resolves against or a
     /// refresh would land nowhere.
     /// </summary>
-    public static OffsetManager Offsets => _offsets ??= new OffsetManager(log: App.Log);
+    public static OffsetManager Offsets
+    {
+        get
+        {
+            // Same lock as Service, and for the same reason. `??=` reads null,
+            // constructs, then assigns; two threads (the watcher's background
+            // thread and a page) could each build a manager, and a refresh that
+            // landed in the loser would never reach the engine resolving against
+            // the winner — the split this class exists to prevent. Monitor is
+            // reentrant, so Service's getter calling this while holding Sync is
+            // fine.
+            lock (Sync)
+            {
+                return _offsets ??= new OffsetManager(log: App.Log);
+            }
+        }
+    }
 
     /// <summary>True when the engine is attached to a live client right now.</summary>
     public static bool IsAttached => _service is { } s && s.IsAttached;
 
     /// <summary>Roblox's pid, or 0 when it is not running.</summary>
     public static uint Pid => _service?.Pid ?? 0;
+
+    /// <summary>
+    /// The Roblox build GUID currently running, or empty if none.
+    /// Cache is cleared when the launch source changes.
+    /// </summary>
+    public static string ClientVersion
+    {
+        get
+        {
+            if (_cachedClientVersion is not null)
+                return _cachedClientVersion;
+
+            var scanner = new BootstrapperScanner();
+            var install = scanner.Resolve(App.Settings.LaunchSource,
+                App.Settings.CustomRobloxPath);
+            _cachedClientVersion = install?.VersionGuid ?? "";
+            return _cachedClientVersion;
+        }
+    }
+
+    /// <summary>
+    /// Clear the cached client version so it can be re-detected.
+    /// Needed when the user changes the launch source.
+    /// </summary>
+    public static void InvalidateClientVersion()
+    {
+        lock (Sync)
+        {
+            _cachedClientVersion = null;
+        }
+    }
+
+    /// <summary>
+    /// The URLs to fetch for the currently selected offset source.
+    /// Returns the custom URL when source is "custom", otherwise the
+    /// catalog URLs for the selected source.
+    /// </summary>
+    public static string[] ChosenOffsetUrls =>
+        OffsetCatalog.UrlsFor(App.Settings.OffsetSource, App.Settings.CustomOffsetUrl);
 
     /// <summary>
     /// Whether the client is up. Prefers the watcher's answer and falls back
@@ -108,6 +171,10 @@ public static class InjectionHost
             // on the spot instead of at the next launch.
             App.SettingsChanged += OnSettingsChanged;
 
+            // Initialize FPS cap manager if the setting is enabled
+            if (App.Settings.FpsUncapEnabled)
+                FpsCapManager.Start(App.Log);
+
             watcher.Start();
             App.Log.Info("injection: watcher started");
         }
@@ -129,6 +196,13 @@ public static class InjectionHost
             _service?.ApplySettings(settings);
             if (_watcher is { } w)
                 w.AutoInjectEnabled = settings.AutoInject;
+
+            // Apply FPS cap setting if enabled
+            if (settings.FpsUncapEnabled)
+            {
+                FpsCapManager.Start(App.Log);
+                FpsCapManager.ApplyIfEnabled(settings);
+            }
         }
         finally
         {
@@ -149,8 +223,13 @@ public static class InjectionHost
         try
         {
             ApplySettings(App.Settings);
-            return await Service.InjectAsync(flags, progress, App.Settings.BoolSize, ct)
+            var result = await Service.InjectAsync(flags, progress, App.Settings.BoolSize, ct)
                 .ConfigureAwait(false);
+
+            // Roblox spawns helper processes during start-up, so the tuning runs
+            // again here rather than only on the watcher's edge.
+            ApplyLaunchTuning();
+            return result;
         }
         finally
         {
@@ -189,6 +268,50 @@ public static class InjectionHost
         }
     }
 
+    // ------------------------------------------------------- launch tuning
+
+    /// <summary>
+    /// Apply the settings that describe how Roblox should behave while it runs:
+    /// process priority, and whether the crash reporter and the untitled
+    /// start-up window are dealt with.
+    ///
+    /// All three were switches on the Settings page with NOTHING reading them —
+    /// <see cref="RobloxPriorityApplier"/> and <see cref="RobloxHousekeeper"/>
+    /// existed in Core (and the priority one had tests) but no caller ever
+    /// constructed them, so flipping a toggle wrote settings.json and changed
+    /// nothing. Doing it on the watcher's rising edge covers every launch path —
+    /// hub, manager, mini mode, or Roblox started by hand — in one place instead
+    /// of four.
+    ///
+    /// Best effort by design: never throws, and a process that exits mid-pass is
+    /// normal during a Roblox restart rather than a failure.
+    /// </summary>
+    private static void ApplyLaunchTuning()
+    {
+        var settings = App.Settings;
+
+        try
+        {
+            if (settings.DisableRobloxCrashHandler || settings.DisableBackgroundWindow)
+            {
+                var report = new RobloxHousekeeper().Apply(
+                    settings.DisableRobloxCrashHandler,
+                    settings.DisableBackgroundWindow);
+
+                if (report.DidAnything)
+                    App.Log.Info($"launch: {report.Summary}");
+            }
+
+            var priority = new RobloxPriorityApplier().Apply(settings.RobloxPriority);
+            if (priority.Changed > 0)
+                App.Log.Info($"launch: {priority.Summary}");
+        }
+        catch (Exception ex)
+        {
+            App.Log.Warn($"launch: tuning failed — {ex.Message}");
+        }
+    }
+
     // ------------------------------------------------------------- watcher
 
     private static void OnSettingsChanged(ZoxSettings settings) => ApplySettings(settings);
@@ -206,6 +329,7 @@ public static class InjectionHost
             try
             {
                 _ = Task.Run(() => Service.Attach());
+                _ = Task.Run(ApplyLaunchTuning);
             }
             catch (Exception ex)
             {
@@ -229,8 +353,7 @@ public static class InjectionHost
         await Gate.WaitAsync().ConfigureAwait(false);
         try
         {
-            var store = new FlagStore();
-            store.Load();
+            var store = FlagStore.Shared;
 
             if (store.Flags.Count == 0)
             {
@@ -261,6 +384,48 @@ public static class InjectionHost
         finally
         {
             Gate.Release();
+        }
+    }
+
+
+    /// <summary>
+    /// Stop all background services and release resources. Call when the app exits.
+    /// This is critical to prevent background threads from keeping the process alive.
+    /// </summary>
+    public static void Stop()
+    {
+        lock (Sync)
+        {
+            // Stop the Roblox watcher (background thread)
+            if (_watcher is { } w)
+            {
+                try
+                {
+                    w.StatusChanged -= OnStatusChanged;
+                    w.RobloxAppeared -= AutoInjectAsync;
+                    w.Dispose();
+                    App.Log.Info("injection: watcher stopped");
+                }
+                catch (Exception ex)
+                {
+                    App.Log.Warn($"injection: watcher stop failed — {ex.Message}");
+                }
+                _watcher = null;
+            }
+
+            // Unsubscribe from settings changes
+            App.SettingsChanged -= OnSettingsChanged;
+
+            // Stop FPS cap manager (file watcher + timer)
+            try
+            {
+                FpsCapManager.Shutdown();
+                App.Log.Info("injection: FPS cap manager shut down");
+            }
+            catch (Exception ex)
+            {
+                App.Log.Warn($"injection: FPS cap manager shutdown failed — {ex.Message}");
+            }
         }
     }
 }

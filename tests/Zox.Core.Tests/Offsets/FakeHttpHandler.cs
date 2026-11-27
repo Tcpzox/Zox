@@ -10,9 +10,16 @@ namespace Zox.Core.Tests;
 internal sealed class FakeHttpHandler : HttpMessageHandler
 {
     /// <summary>One canned outcome for one request.</summary>
-    public sealed record Reply(HttpStatusCode Status, string Body, Exception? Error = null)
+    public sealed record Reply(HttpStatusCode Status, string Body,
+        Exception? Error = null, DateTimeOffset? LastModified = null)
     {
         public static Reply Ok(string body) => new(HttpStatusCode.OK, body);
+
+        /// <summary>A 200 that also carries a Last-Modified stamp, so tests can
+        /// control how FRESH a source looks (that is what the merge orders by).</summary>
+        public static Reply Ok(string body, DateTimeOffset lastModified) =>
+            new(HttpStatusCode.OK, body, LastModified: lastModified);
+
         public static Reply Fail(Exception e) => new(HttpStatusCode.InternalServerError, "", e);
         public static Reply WithStatus(HttpStatusCode s) => new(s, "");
     }
@@ -85,6 +92,8 @@ internal sealed class FakeHttpHandler : HttpMessageHandler
         {
             Content = new StringContent(reply.Body),
         };
+        if (reply.LastModified is { } lm)
+            response.Content.Headers.LastModified = lm;
         return Task.FromResult(response);
     }
 }

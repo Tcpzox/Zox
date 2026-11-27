@@ -1,0 +1,60 @@
+<UserControl x:Class="Zox.App.Pages.LogsPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
+
+  <Grid Margin="{StaticResource PageMargin}">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="*" />
+    </Grid.RowDefinitions>
+
+    <!-- Header -->
+    <StackPanel Grid.Row="0">
+      <TextBlock Text="Logs" Style="{StaticResource ZoxPageHeading}" />
+      <TextBlock x:Name="Summary" Style="{StaticResource ZoxPageSubtitle}"
+                 Text="Nothing logged yet." />
+    </StackPanel>
+
+    <!-- Toolbar -->
+    <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,24,0,0" VerticalAlignment="Center">
+      <TextBlock Text="Show" VerticalAlignment="Center" Margin="0,0,10,0"
+                 Style="{StaticResource ZoxBodySmall}" />
+      <ComboBox x:Name="FilterCombo" Width="180" Height="36"
+                VerticalAlignment="Center"
+                Style="{StaticResource ZoxComboBox}"
+                SelectionChanged="OnFilterChanged"
+                ToolTip="Which lines to show — the same choice the Settings page saves" />
+      <ui:Button Content="Refresh" Click="OnRefresh"
+                 Style="{StaticResource ZoxButtonSecondary}"
+                 ToolTip="Re-read the log now" Height="36" MinWidth="90" Margin="12,0,0,0" />
+      <ui:Button Content="Copy all" Click="OnCopy"
+                 Style="{StaticResource ZoxButtonSecondary}"
+                 ToolTip="Copy the shown lines to the clipboard" Height="36" MinWidth="90" Margin="12,0,0,0" />
+      <ui:Button Content="Clear log" Click="OnClearLog"
+                 Style="{StaticResource ZoxButtonGhost}"
+                 ToolTip="Clear the in-memory history and today's log file"
+                 Height="36" MinWidth="90" Margin="12,0,0,0" />
+      <ui:Button Content="Open folder" Click="OnOpenFolder"
+                 Style="{StaticResource ZoxButtonGhost}"
+                 ToolTip="Open Zox's log folder" Height="36" MinWidth="100" Margin="12,0,0,0" />
+    </StackPanel>
+
+    <!-- Log viewer -->
+    <Border Grid.Row="2" Style="{StaticResource ZoxCard}" Margin="0,20,0,0">
+      <TextBox x:Name="LogText"
+               IsReadOnly="True"
+               IsReadOnlyCaretVisible="False"
+               VerticalScrollBarVisibility="Auto"
+               HorizontalScrollBarVisibility="Auto"
+               FontFamily="Cascadia Mono, Consolas, Courier New"
+               FontSize="12"
+               Padding="16,12"
+               Background="Transparent"
+               BorderThickness="0"
+               TextChanged="OnLogTextChanged"
+               ToolTip="Zox's own log — the file lives in %LOCALAPPDATA%\Zox\logs" />
+    </Border>
+  </Grid>
+</UserControl>

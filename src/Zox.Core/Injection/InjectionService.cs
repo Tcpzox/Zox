@@ -33,17 +33,67 @@ public sealed class InjectionService : IDisposable
     private readonly EventSink? _log;
     private readonly ProcessMemory _mem;
     private readonly WriteEngine _engine;
+    private readonly bool _ownsMem;
     private readonly List<UndoEntry> _undo = [];
+    private Func<uint>? _findPid;
+
+    // FuzzyOffsets gates the rescue ladder: off means exact lookups only, so
+    // a wrong match can never be written to the process. The setting existed
+    // from day one; the engine ignored it and always resolved fuzzily.
+    private bool _fuzzy = true;
+
+    // BatchSize / BatchPauseMs are the Settings page's Batch and Write boxes.
+    // Both were saved, reloaded, and read by nothing: a flag count and a
+    // millisecond value that changed no behaviour at all. They are the
+    // inject loop's cadence now — write BatchSize flags, pause BatchPauseMs,
+    // carry on — which is also what the row's description always claimed.
+    private int _batchSize = 50;
+    private int _batchPauseMs = 20;
 
     private sealed record UndoEntry(nuint Address, byte[] Previous, string Name);
 
     public InjectionService(OffsetManager offsets, EventSink? log = null)
+        : this(offsets, new ProcessMemory(log), log, null, ownsMem: true)
+    {
+    }
+
+    /// <summary>
+    /// Inject a ProcessMemory directly — the test seam that lets the service's
+    /// attach/guard/write ladder run without a real Roblox under test.
+    /// </summary>
+    public InjectionService(OffsetManager offsets, ProcessMemory mem,
+        EventSink? log = null)
+        : this(offsets, mem, log, null)
+    {
+    }
+
+    /// <summary>
+    /// Full test seam: a ProcessMemory and a PID locator. The locator is what
+    /// <see cref="Attach"/> calls to find Roblox, so a test can hand back a PID
+    /// and attach the fake memory without ever touching the real process
+    /// table — even on a machine that happens to have Roblox running.
+    /// </summary>
+    public InjectionService(OffsetManager offsets, ProcessMemory mem,
+        EventSink? log, Func<uint>? findPid, bool ownsMem = false)
     {
         _offsets = offsets;
         _log = log;
-        _mem = new ProcessMemory(log);
+        _mem = mem;
         _engine = new WriteEngine(_mem, log);
+        _findPid = findPid;
+        // Only the constructor that created the ProcessMemory may dispose it.
+        // The test seam accepts one from outside, and killing a caller's
+        // memory object on Dispose is how a shared service stops working.
+        _ownsMem = ownsMem;
     }
+
+    /// <summary>
+    /// Optional user policy: a flag whose name returns true is never written.
+    /// Set by the app to <see cref="BlacklistStore.Contains"/>; kept as a
+    /// delegate so Core stays free of the UI's store lifetime and tests can
+    /// hand in a plain set.
+    /// </summary>
+    public Func<string, bool>? IsBlacklisted { get; set; }
 
     public bool IsAttached => _mem.IsAttached && _mem.IsAlive();
     public uint Pid => _mem.Pid;
@@ -53,6 +103,9 @@ public sealed class InjectionService : IDisposable
     /// <summary>Push UI settings into the engine so toggles apply immediately.</summary>
     public void ApplySettings(ZoxSettings s)
     {
+        _fuzzy = s.FuzzyOffsets;
+        _batchSize = Math.Clamp(s.BatchSize, 1, 1000);
+        _batchPauseMs = Math.Clamp(s.WriteDelayMs, 0, 5000);
         _engine.DelayMs = s.ProxyDelayMs;
         _engine.VerifyWrites = s.VerifyWrites;
         _engine.UseVpex = s.VpexBypass;
@@ -64,11 +117,17 @@ public sealed class InjectionService : IDisposable
     /// <summary>Attach to the running Roblox. False when it isn't running.</summary>
     public bool Attach()
     {
-        uint pid = ProcessLocator.FindPid();
+        uint pid = _findPid?.Invoke() ?? ProcessLocator.FindPid();
         if (pid == 0)
             return false;
         if (!IsAttached || pid != _mem.Pid)
         {
+            // A PID change means a new process. The old one's re-assert entries
+            // and undo baselines name addresses that no longer mean anything —
+            // leaving them behind has the sweeper blasting garbage into the
+            // new client's address space within one interval.
+            _engine.Clear(keepReassert: false);
+            _undo.Clear();
             if (!_mem.Attach(pid))
                 return false;
             _engine.Start();
@@ -90,15 +149,27 @@ public sealed class InjectionService : IDisposable
     public async Task<InjectionProgress> InjectAsync(
         IReadOnlyList<FlagEntry> flags,
         IProgress<InjectionProgress>? progress = null,
-        int boolSize = 1,
+        int boolSize = 4,
         CancellationToken ct = default)
     {
+        var work = flags.Where(f => f.Status == FlagStatus.Pending).ToList();
+
+        // The blacklist is checked BEFORE attaching. A run made entirely of
+        // blacklisted flags should report that fact, not "Roblox is not
+        // running" — and it should not open the game process for nothing.
+        int skipped = MarkBlacklisted(work);
+        work.RemoveAll(f => f.Status == FlagStatus.Skipped);
+
+        if (work.Count == 0)
+        {
+            return skipped > 0
+                ? Report(progress, "", FlagStatus.Skipped, 0, 0,
+                         $"{skipped} flag(s) skipped by the blacklist")
+                : Report(progress, "", FlagStatus.Pending, 0, 0, "Nothing pending");
+        }
+
         if (!IsAttached && !Attach())
             return Report(progress, "", FlagStatus.Rejected, 0, 0, "Roblox is not running");
-
-        var work = flags.Where(f => f.Status == FlagStatus.Pending).ToList();
-        if (work.Count == 0)
-            return Report(progress, "", FlagStatus.Pending, 0, 0, "Nothing pending");
 
         // Undo state is per-run: a new inject starts a fresh baseline.
         _undo.Clear();
@@ -106,67 +177,183 @@ public sealed class InjectionService : IDisposable
         int done = 0;
         var last = new InjectionProgress("", FlagStatus.Pending, 0, work.Count);
 
+        // One address, one flag. Two names resolving to the same offset means
+        // the table is ambiguous (or a stale dump collided); writing both
+        // would thrash the same bytes and the last one would silently win.
+        var claimed = new Dictionary<nuint, string>();
+
         foreach (var flag in work)
-        {
-            if (ct.IsCancellationRequested)
             {
-                flag.Status = FlagStatus.Pending;
-                last = Report(progress, flag.Name, FlagStatus.Pending, done, work.Count,
-                              "Cancelled");
-                break;
+                if (ct.IsCancellationRequested)
+                {
+                    flag.Status = FlagStatus.Pending;
+                    last = Report(progress, flag.Name, FlagStatus.Pending, done, work.Count,
+                                  "Cancelled");
+                    break;
+                }
+
+                (FlagStatus status, string? detail) = await InjectOneAsync(
+                        flag, boolSize, claimed, ct)
+                    .ConfigureAwait(false);
+                flag.Status = status;
+                flag.Detail = detail;
+
+                done++;
+                last = Report(progress, flag.Name, status, done, work.Count, detail);
+
+                // The batch cadence. A run of several hundred ProcessMemory
+                // writes back to back is a burst the client notices; pausing at a
+                // boundary is what the Write/Batch boxes on Settings are for. The
+                // final batch is not followed by a pause — there is nothing left
+                // to be gentle about. Task.Delay so cancellation mid-pause is
+                // honoured instead of blocking the worker for the full span.
+                if (done < work.Count && done % _batchSize == 0 && _batchPauseMs > 0)
+                    await Task.Delay(_batchPauseMs, ct).ConfigureAwait(false);
             }
 
-            (FlagStatus status, string? detail) = InjectOne(flag, boolSize);
-            flag.Status = status;
-            flag.Detail = detail;
-
-            done++;
-            last = Report(progress, flag.Name, status, done, work.Count, detail);
+            _log?.Ok($"inject: {done}/{work.Count} attempted");
+            return last;
         }
 
-        _log?.Ok($"inject: {done}/{work.Count} attempted");
-        return last;
+        /// <summary>
+    /// Mark every pending flag the user blacklisted as Skipped and return how
+    /// many were marked. The entries are not removed: a skip is visible in the
+    /// table, and clearing the blacklist makes them injectable again.
+    /// </summary>
+    private int MarkBlacklisted(List<FlagEntry> work)
+    {
+        if (IsBlacklisted is null)
+            return 0;
+
+        int skipped = 0;
+        foreach (var flag in work)
+        {
+            if (!IsBlacklisted(flag.Name))
+                continue;
+
+            flag.Status = FlagStatus.Skipped;
+            flag.Detail = BlacklistStore.SkipDetail;
+            skipped++;
+        }
+        return skipped;
     }
 
     /// <summary>Resolve, guard, write. Returns the outcome for one flag.</summary>
-    private (FlagStatus, string?) InjectOne(FlagEntry flag, int boolSize)
+        private async Task<(FlagStatus, string?)> InjectOneAsync(
+            FlagEntry flag, int boolSize, Dictionary<nuint, string> claimed,
+            CancellationToken ct)
     {
-        // 1. offset
-        ulong? offset = _offsets.ResolveFuzzy(flag.Name);
+        // 1. offset — fuzzy is a user setting, not a given: with it off, an
+        //    ambiguous name must report NO OFFSET rather than guess.
+        ulong? offset = _fuzzy
+            ? _offsets.ResolveFuzzy(flag.Name)
+            : _offsets.Resolve(flag.Name);
         flag.Offset = offset;
-        if (offset is null)
+        if (offset is null || offset.Value == 0)
             return (FlagStatus.NoOffset, "no offset — try Update Offsets");
+
+        // An offset past the end of the module cannot name a flag in THIS
+        // build, so the table it came from is for a different client. Ported
+        // from vanta_injector's stale check, which reports exactly this as "no
+        // offset": without it, a stale dump reads as forty different addresses
+        // that "don't look like" their type, which says nothing useful.
+        // The zero check above matters too: offset 0 IS the module base, i.e.
+        // the PE header — a resolve that lands there is a miss dressed as a hit.
+        if (_mem.ModuleSize > 0 && offset.Value >= _mem.ModuleSize)
+            return (FlagStatus.NoOffset, "offset is outside Roblox — the table looks stale");
 
         nuint address = _mem.BaseAddress + (nuint)offset.Value;
 
-        // 2. guard — ValueBuffer reads the live bytes and refuses anything that
-        //    doesn't plausibly match the declared type. Runs BEFORE any write.
-        var buffer = ValueBuffer.Build(_mem, address, flag.Value, flag.Type, boolSize);
+        // 2. guard — ValueBuffer checks the live bytes and refuses anything
+        //    that doesn't plausibly match the declared type. Runs BEFORE any
+        //    write. The 8-byte window is read ONCE and reused as the undo
+        //    baseline for scalars; the old path read the same address twice
+        //    per flag.
+        byte[]? probe = _mem.Read(address, 8);
+        var buffer = ValueBuffer.Build(probe, flag.Value, flag.Type, boolSize);
         if (buffer is null)
             return (FlagStatus.Unsafe, "address doesn't look like this type");
 
-        // 3. remember the original for Undo
-        byte[]? previous = _mem.Read(address, buffer.Value.Data.Length);
+        // A buffer that ends past the module's last byte is not addressable
+        // either: a 4-byte write at ModuleSize - 2 spills two bytes into
+        // whatever follows it. Check the length actually being written, not
+        // just the starting offset.
+        if (_mem.ModuleSize > 0
+            && offset.Value + (ulong)buffer.Value.Data.Length > _mem.ModuleSize)
+            return (FlagStatus.NoOffset, "offset is outside Roblox — the table looks stale");
+
+        // 2b. the collision check. Claimed after the guards so an unreadable
+        //     address still reports UNSAFE rather than blaming its neighbour.
+        if (claimed.TryGetValue(address, out string? owner))
+            return (FlagStatus.Unsafe, $"same address as {owner} — offset table collision");
+        claimed[address] = flag.Name;
+
+        // 3. remember the original for Undo, and notice a flag that is already
+        //    exactly what the user asked for. vanta_injector counts those as OK
+        //    and skips the write; writing anyway is not wrong, but it is a
+        //    pointless memory change on every single inject, and fewer writes
+        //    is the point of the whole guard ladder.
+        byte[]? previous = probe is { } p && p.Length >= buffer.Value.Data.Length
+            ? p[..buffer.Value.Data.Length]
+            : _mem.Read(address, buffer.Value.Data.Length);
         if (previous is not null)
         {
-            _undo.Add(new UndoEntry(address, previous, flag.Name));
+            // Not for strings: the bytes we would write are a UTF-8 prefix of
+            // whatever is there, so a longer string could share our prefix and
+            // look "already set". Scalars compare byte-for-byte, no guessing.
+            if (buffer.Value.Kind != "string"
+                && previous.AsSpan().SequenceEqual(buffer.Value.Data))
+                return (FlagStatus.Ok, "already set");
+
+            // One baseline per address. Two flags sharing an offset would
+            // otherwise queue two restores and put the second one back on
+            // top — Undo would then restore the *injected* value, not the
+            // original.
+            if (!_undo.Any(u => u.Address == address))
+                _undo.Add(new UndoEntry(address, previous, flag.Name));
         }
 
-        // 4. write through the engine (verify + VPEX + retry happen inside)
-        WriteJob job = _engine
-            .SubmitAndWaitAsync(address, buffer.Value.Data, TimeSpan.FromSeconds(10))
-            .GetAwaiter().GetResult();
+        // 4. write through the engine (verify + VPEX + retry happen inside).
+        // Await, never block: this runs on a worker thread and blocking a
+        // thread that the engine may need to pump continuations back onto is
+        // the deadlock shape. The timeout bounds the wait so a stuck job
+        // surfaces as Rejected instead of hanging the run.
+        // Task.WaitAsync throws on expiry — catch it so one stuck write
+        // does not abort the whole run and leave the remaining flags with
+        // no Detail.
+        WriteStatus status;
+        try
+        {
+            WriteJob job = await _engine
+                .SubmitAndWaitAsync(address, buffer.Value.Data,
+                    TimeSpan.FromSeconds(10), ct)
+                .ConfigureAwait(false);
+            status = job.Status;
+        }
+        catch (TimeoutException)
+        {
+            return (FlagStatus.Rejected, "write timed out");
+        }
 
-        return job.Status switch
+        return status switch
         {
             WriteStatus.Ok => (FlagStatus.Ok, null),
             WriteStatus.Reverted => (FlagStatus.Reverted, "Roblox changed it back"),
+            WriteStatus.Abandoned => (FlagStatus.Rejected, "write abandoned"),
             _ => (FlagStatus.Rejected, $"Win32 error {_mem.LastWin32Error}"),
         };
     }
 
-    /// <summary>Restore every byte captured by the last inject.</summary>
-    public async Task<int> UndoAsync(IProgress<InjectionProgress>? progress = null)
+    /// <summary>
+    /// Restore every byte captured by the last inject.
+    ///
+    /// The status reports the READ-BACK, not the write: a Write() that returns
+    /// true can still be gone a moment later, so "restored" means the bytes we
+    /// wrote are actually there. A failed read-back is reported honestly
+    /// rather than being waved through as a success.
+    /// </summary>
+    public async Task<int> UndoAsync(IProgress<InjectionProgress>? progress = null,
+        CancellationToken ct = default)
     {
         if (!IsAttached)
             return 0;
@@ -177,15 +364,24 @@ public sealed class InjectionService : IDisposable
         var entries = _undo.ToList();
         foreach (var entry in entries)
         {
+            ct.ThrowIfCancellationRequested();
+            _engine.ForgetReassert(entry.Address);
+
             bool ok = _mem.Write(entry.Address, entry.Previous);
             if (!ok && _engine.UseVpex)
                 ok = _mem.WriteWithProtection(entry.Address, entry.Previous);
+
+            // Confirm the restore actually landed, instead of trusting the
+            // write call. Roblox can re-clobber within microseconds; if it
+            // did, the flag is still injected and the status says so.
+            ok = ok && _mem.Read(entry.Address, entry.Previous.Length) is { } back
+                && back.AsSpan().SequenceEqual(entry.Previous);
 
             done++;
             progress?.Report(new InjectionProgress(entry.Name,
                 ok ? FlagStatus.Pending : FlagStatus.Rejected,
                 done, entries.Count,
-                ok ? "restored" : "restore failed"));
+                ok ? "restored" : "restore failed — Roblox re-applied the value"));
         }
 
         _undo.Clear();
@@ -195,9 +391,13 @@ public sealed class InjectionService : IDisposable
 
     /// <summary>
     /// Re-read every OK flag and mark the ones Roblox has changed back.
-    /// Synchronous and cheap — reads only, never writes.
+    ///
+    /// Reuses <see cref="FlagEntry.Offset"/> when the flag was injected this
+    /// session — that is the address the write landed at, and re-resolving
+    /// fuzzily can drift to a different candidate. Only falls back to a fresh
+    /// resolve when no offset is recorded.
     /// </summary>
-    public int VerifyAll(IReadOnlyList<FlagEntry> flags, int boolSize = 1)
+    public int VerifyAll(IReadOnlyList<FlagEntry> flags, int boolSize = 4)
     {
         if (!IsAttached)
             return 0;
@@ -208,8 +408,10 @@ public sealed class InjectionService : IDisposable
             if (flag.Status != FlagStatus.Ok)
                 continue;
 
-            ulong? offset = _offsets.ResolveFuzzy(flag.Name);
-            if (offset is null)
+            ulong? offset = flag.Offset
+                ?? (_fuzzy ? _offsets.ResolveFuzzy(flag.Name)
+                           : _offsets.Resolve(flag.Name));
+            if (offset is null || offset.Value == 0)
             {
                 flag.Status = FlagStatus.NoOffset;
                 changed++;
@@ -254,6 +456,7 @@ public sealed class InjectionService : IDisposable
     public void Dispose()
     {
         _engine.Dispose();
-        _mem.Dispose();
+        if (_ownsMem)
+            _mem.Dispose();
     }
 }

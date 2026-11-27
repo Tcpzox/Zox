@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using Zox.App.Windows;
 using Zox.Core.Flags;
 
 namespace Zox.App.Pages;
@@ -58,12 +59,21 @@ public partial class FlagEditorPage : UserControl
                 if (_added == value)
                     return;
                 _added = value;
-                Notify(nameof(AddedMark));
+                Notify(nameof(AddedVisibility));
+                Notify(nameof(AddVisibility));
             }
         }
 
-        /// <summary>Blank or a tick - the "In your list" column.</summary>
-        public string AddedMark => _added ? "✓" : "";
+        /// <summary>Hidden or a vector tick - the "In your list" column. A
+        /// Visibility, not a string: the glyph is drawn by the XAML as a Path,
+        /// so it renders with the accent colour instead of a text-drawn ✓.</summary>
+        public System.Windows.Visibility AddedVisibility =>
+            _added ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
+
+        /// <summary>The add button lives in the same cell as the tick, so it
+        /// hides itself once the flag is in the list.</summary>
+        public System.Windows.Visibility AddVisibility =>
+            _added ? System.Windows.Visibility.Collapsed : System.Windows.Visibility.Visible;
 
         /// <summary>Inferred off the current value, so editing it updates this.</summary>
         public string Type => FlagTypes.InferType(_value);
@@ -100,7 +110,7 @@ public partial class FlagEditorPage : UserControl
     }
 
     private readonly OfficialFlagStore _official = new();
-    private readonly FlagStore _flags = new();
+    private readonly FlagStore _flags = FlagStore.Shared;
 
     /// <summary>Everything the tracker knows, sorted once.</summary>
     private List<KeyValuePair<string, string>> _all = [];
@@ -116,13 +126,22 @@ public partial class FlagEditorPage : UserControl
         InitializeComponent();
 
         NewFlagName.TextChanged += (_, _) => UpdateNewFlagHints();
+        // The hint is a sibling TextBlock under a transparent TextBox, so it has
+        // to hide while the field is focused too - otherwise the caret blinks
+        // straight through the first letters of "Flag name, e.g. ...".
+        NewFlagName.GotFocus += (_, _) => UpdateNewFlagHints();
+        NewFlagName.LostFocus += (_, _) => UpdateNewFlagHints();
         Loaded += OnLoaded;
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
-        // Always start from the user's current list so "In your list" is honest.
-        _flags.Load();
+        // No _flags.Load() here. This used to re-read flags.json so "In your
+        // list" would be honest — but with the store SHARED that call now
+        // re-reads the file over the top of the live list and throws away
+        // anything edited on the Flag Editor page since (a value you typed and
+        // had not saved yet, for one). The shared store is already loaded and
+        // saved on every mutation, so it is current by construction.
         LoadCachedList();
         UpdateNewFlagHints();
     }
@@ -163,11 +182,13 @@ public partial class FlagEditorPage : UserControl
                 SortFlags();
                 ApplyFilter(SearchBox.Text);
                 StatusText.Text = message;
+                ToastHost.Show(message, ToastKind.Ok);
             }
             else
             {
                 // Keep whatever we had: a failed refresh must not empty the page.
                 StatusText.Text = $"Refresh failed - {message} Showing the cached list.";
+                ToastHost.Show("Refresh failed — showing the cached list.", ToastKind.Warn);
             }
         }
         catch (Exception ex)
@@ -284,6 +305,7 @@ public partial class FlagEditorPage : UserControl
             return;
 
         NewFlagHint.Visibility = NewFlagName.Text.Length == 0
+                                 && !NewFlagName.IsKeyboardFocusWithin
             ? Visibility.Visible
             : Visibility.Collapsed;
 
@@ -395,6 +417,8 @@ public partial class FlagEditorPage : UserControl
         App.Log.Info($"flag editor: added {changed} of {list.Count} " +
                      $"({string.Join(", ", list.Take(3).Select(f => f.Name))})");
 
+        ToastHost.Show(StatusText.Text, changed == 0 ? ToastKind.Info : ToastKind.Ok);
+
         // Keep the composer hot for the next flag - a list you can type into
         // one after another is the whole point of a composer.
         if (fromComposer)
@@ -404,10 +428,14 @@ public partial class FlagEditorPage : UserControl
         }
     }
 
-    private static bool Confirm(string message) =>
-        MessageBox.Show(
+    /// <summary>
+    /// Bulk-add confirmation. Takes the page so the dialog can centre on the
+    /// window that raised it — a stock MessageBox centred on the screen is
+    /// worse than useless when the page it belongs to is one of six.
+    /// </summary>
+    private bool Confirm(string message) =>
+        ConfirmDialog.Ask(this,
             message + Environment.NewLine + Environment.NewLine + "Add them all?",
             "Add all matches",
-            MessageBoxButton.YesNo,
-            MessageBoxImage.Question) == MessageBoxResult.Yes;
+            ConfirmDialog.Danger.None);
 }

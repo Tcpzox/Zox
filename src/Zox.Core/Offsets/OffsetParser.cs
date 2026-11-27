@@ -51,11 +51,35 @@ public static class OffsetParser
     /// are read as decimal, since JSON numbers are decimal by definition.
     /// This keeps us byte-compatible with the Vanta cache we import in Phase 8.
     /// </summary>
-    public static Dictionary<string, ulong> ParseJson(string? text)
+    public static Dictionary<string, ulong> ParseJson(string? text) =>
+        ParseJsonTable(text).Map;
+
+    /// <summary>
+    /// Parse a JSON offset table and report how fresh the dump claims to be.
+    ///
+    /// Table containers. Community dumps nest the real table under a key
+    /// (imtheo: {"FFlags": {...}}, NtRead: {"FFlagOffsets": {...}, "FFlags":
+    /// {...}}, our own cache: {"metadata": ..., "offsets": {...}}) and park
+    /// metadata scalars beside it. Only known container names are descended
+    /// into — that keeps NtRead's FFlagOffsets block (engine offsets that are
+    /// NOT flags) and imtheo's metadata ("Total Offsets": 14636, which would
+    /// otherwise import as a flag) out of the table. A flat name -> offset
+    /// object still parses as before.
+    /// </summary>
+    /// <remarks>
+    /// Found live 2026-10-05: imtheo's real table sits TWO levels down
+    /// ("FFlagOffsets" → "FFlags"), so the single-level scan here returned
+    /// ZERO flags from the JSON endpoint and the fetch silently fell back to
+    /// the HPP copy — which then lost the merge because an HPP body carries no
+    /// "Dumped At" stamp. Two layers is the depth every live source uses, so
+    /// descending into a nested known-container is safe and flat tables are
+    /// unaffected.
+    /// </remarks>
+    public static (Dictionary<string, ulong> Map, DateTimeOffset? Freshness) ParseJsonTable(string? text)
     {
         var found = new Dictionary<string, ulong>(StringComparer.Ordinal);
         if (string.IsNullOrWhiteSpace(text))
-            return found;
+            return (found, null);
 
         JsonDocument doc;
         try
@@ -64,24 +88,168 @@ public static class OffsetParser
         }
         catch (JsonException)
         {
-            return found;                     // not JSON — caller may try HPP
+            return (found, null);             // not JSON — caller may try HPP
         }
 
         using (doc)
         {
-            if (doc.RootElement.ValueKind != JsonValueKind.Object)
-                return found;                 // array/scalar root: nothing to map
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+                return (found, null);         // array/scalar root: nothing to map
 
-            foreach (var prop in doc.RootElement.EnumerateObject())
+            JsonElement? table = FindTable(root, depth: 0);
+
+            AddTable(table ?? root, found);
+
+            return (found, FreshnessOf(root));
+        }
+    }
+
+    /// <summary>How deep FindTable may descend. Two covers every live shape
+    /// (imtheo's FFlagOffsets → FFlags); more would only invite surprises.</summary>
+    private const int MaxTableDepth = 2;
+
+    /// <summary>
+    /// First known container at or below <paramref name="depth"/> wins.
+    /// Metadata scalars ("Total Offsets", stamps, versions) are not objects,
+    /// so they are skipped by construction — see the guard below.
+    /// </summary>
+    private static JsonElement? FindTable(JsonElement element, int depth)
+    {
+        if (element.ValueKind != JsonValueKind.Object || depth > MaxTableDepth)
+            return null;
+
+        foreach (var prop in element.EnumerateObject())
+        {
+            if (prop.Value.ValueKind != JsonValueKind.Object)
+                continue;                     // metadata scalar — not a table
+
+            if (FlagJsonSanitizer.ContainerKeys.Contains(
+                    prop.Name, StringComparer.OrdinalIgnoreCase))
+                return prop.Value;            // first container wins
+
+            if (FindTable(prop.Value, depth + 1) is { } nested)
+                return nested;
+        }
+        return null;
+    }
+
+    private static void AddTable(JsonElement source, Dictionary<string, ulong> into)
+    {
+        foreach (var prop in source.EnumerateObject())
+        {
+            if (!TryParseOffsetValue(prop.Value, out ulong value))
+                continue;                     // skip unusable entries, keep the rest
+            into[prop.Name] = value;
+            into[FlagTypes.CleanPrefix(prop.Name)] = value;
+        }
+    }
+
+    /// <summary>
+    /// How fresh does this dump say it is? Looks for a stamp at the root (or
+    /// under a "metadata" block, where our own cache keeps one): imtheo writes
+    /// "Dumped At": "20:12 29/09/2026", trackers write "updated"/"ts".
+    /// </summary>
+    public static DateTimeOffset? FreshnessOf(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object)
+            return null;
+
+        foreach (var scope in new[] { root, Scrape(root, "metadata") })
+        {
+            if (scope.ValueKind != JsonValueKind.Object)
+                continue;
+
+            foreach (var prop in scope.EnumerateObject())
             {
-                if (!TryParseOffsetValue(prop.Value, out ulong value))
-                    continue;                // skip unusable entries, keep the rest
-                found[prop.Name] = value;
-                found[FlagTypes.CleanPrefix(prop.Name)] = value;
+                if (!StampKeys.Contains(prop.Name, StringComparer.OrdinalIgnoreCase))
+                    continue;
+
+                if (prop.Value.ValueKind == JsonValueKind.String
+                    && FlagJsonSanitizer.TryParseStamp(prop.Value.GetString(),
+                        out DateTimeOffset parsed))
+                    return parsed;
+
+                // unix seconds (or milliseconds) as a number
+                if (prop.Value.ValueKind == JsonValueKind.Number
+                    && prop.Value.TryGetDouble(out double unix))
+                {
+                    if (unix > 1e12)
+                        unix /= 1000.0;       // milliseconds
+                    if (unix is > 0 and < 4_102_444_800)   // up to 2100
+                        return DateTimeOffset.FromUnixTimeSeconds((long)unix);
+                }
             }
         }
-        return found;
+        return null;
     }
+
+    private static readonly string[] StampKeys =
+    [
+        "dumped at", "dumped_at", "updated", "updateddate", "date",
+        "timestamp", "ts", "last modified", "lastmodified",
+    ];
+
+    /// <summary>Keys a dump uses to stamp itself, shared with the version
+    /// finder — internal so <see cref="OffsetSource"/> can reuse the list
+    /// without a second copy drifting.</summary>
+    internal static readonly string[] KnownStampKeys = StampKeys;
+
+    private static readonly string[] VersionKeys =
+    [
+        "roblox version", "client version", "client_version",
+        "clientversion", "version", "roblox_version",
+    ];
+
+    /// <summary>
+    /// Which Roblox build a JSON dump says it is for. Looks at the root and
+    /// under "metadata" (where our own cache writes one): imtheo writes
+    /// "Roblox Version": "version-02c37bc51a384b8f". Null when the dump does
+    /// not say — which is information too: an unversioned dump can never be
+    /// trusted over one that names the running build.
+    /// </summary>
+    public static string? FindVersion(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return null;
+
+        try
+        {
+            using var doc = JsonDocument.Parse(text);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+                return null;
+
+            foreach (var scope in new[] { root, Scrape(root, "metadata") })
+            {
+                if (scope.ValueKind != JsonValueKind.Object)
+                    continue;
+
+                foreach (var prop in scope.EnumerateObject())
+                {
+                    if (prop.Value.ValueKind == JsonValueKind.String
+                        && VersionKeys.Contains(prop.Name,
+                            StringComparer.OrdinalIgnoreCase))
+                    {
+                        string v = prop.Value.GetString()?.Trim() ?? "";
+                        if (v.Length > 0)
+                            return v;
+                    }
+                }
+            }
+        }
+        catch (JsonException)
+        {
+            // not JSON — the HPP comment fallback in OffsetSource handles text
+        }
+        return null;
+    }
+
+    private static JsonElement Scrape(JsonElement element, string name) =>
+        element.ValueKind == JsonValueKind.Object
+            && element.TryGetProperty(name, out var found)
+            ? found
+            : default;
 
     /// <summary>
     /// Extension-agnostic import: JSON for .json, otherwise HPP with a JSON

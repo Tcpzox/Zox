@@ -18,6 +18,8 @@ public enum FlagStatus
     Unsafe,
     /// <summary>No offset for this flag — stale or missing offset table.</summary>
     NoOffset,
+    /// <summary>On the user's blacklist — deliberately never written.</summary>
+    Skipped,
 }
 
 /// <summary>Short label shown in the table's status column.</summary>
@@ -30,6 +32,7 @@ public static class FlagStatusText
         FlagStatus.Reverted => "REVERTED",
         FlagStatus.Unsafe => "UNSAFE",
         FlagStatus.NoOffset => "NO OFFSET",
+        FlagStatus.Skipped => "BLACKLISTED",
         _ => "—",
     };
 }
@@ -64,13 +67,32 @@ public sealed class FlagEntry
     [JsonIgnore]
     public ulong? Offset { get; set; }
 
+    /// <summary>
+    /// Change the value the way the USER changing it should behave.
+    ///
+    /// The type is re-inferred from the new value — a user typing "true" into
+    /// a bool flag should result in "bool", and typing "42" into an FFlag
+    /// (which would normally be bool) should give "int". This is what makes
+    /// the Flag Editor's in-place value column work instead of editing a
+    /// string the engine never re-reads.
+    ///
+    /// It lives here, not in the row wrapper, because it is a rule about the
+    /// flag rather than about how it is displayed.
+    /// </summary>
+    public void SetValue(string value)
+    {
+        Value = value;
+        Type = FlagTypes.InferType(value);
+        Status = FlagStatus.Pending;
+    }
+
     public FlagEntry() { }
 
     public FlagEntry(string name, string value, string? type = null)
     {
         Name = name;
         Value = value;
-        Type = type ?? FlagTypes.InferType(value);
+        Type = type ?? FlagTypes.InferTypeForName(name, value);
     }
 
     /// <summary>Newline-separated status line for the UI's Detail column.</summary>

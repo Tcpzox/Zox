@@ -26,7 +26,7 @@ public class SettingsStoreTests : IDisposable
         var store = new SettingsStore(_path);
         var s = store.Load();
 
-        Assert.Equal(1, s.BoolSize);
+        Assert.Equal(4, s.BoolSize);
         Assert.False(s.VerifyWrites);
         Assert.True(s.VpexBypass);
         Assert.Equal(3, s.ProxyDelayMs);
@@ -95,6 +95,14 @@ public class SettingsStoreTests : IDisposable
     }
 
     [Fact]
+    public void Toasts_are_off_until_the_user_asks_for_them()
+    {
+        // The toast only repeats what the status line says, so it ships silent
+        // and Settings → Notifications is the one way to see one.
+        Assert.False(new ZoxSettings().ToastsEnabled);
+    }
+
+    [Fact]
     public void Save_normalizes_animation_duration()
     {
         var store = new SettingsStore(_path);
@@ -120,6 +128,8 @@ public class SettingsStoreTests : IDisposable
 
         var s = new SettingsStore(_path).Load();
 
+        // Old files may still say 1 byte; loading forces the safe width.
+        Assert.Equal(4, s.BoolSize);
         Assert.True(s.AnimationsEnabled);
         Assert.InRange(s.AnimationDurationMs, 80, 3000);
     }
@@ -131,7 +141,7 @@ public class SettingsStoreTests : IDisposable
         var s = new SettingsStore(_path).Load();
 
         // must not throw, and must be defaults
-        Assert.Equal(1, s.BoolSize);
+        Assert.Equal(4, s.BoolSize);
         Assert.Equal(3, s.ProxyDelayMs);
         Assert.True(s.VpexBypass);
     }
@@ -155,7 +165,7 @@ public class SettingsStoreTests : IDisposable
         var store = new SettingsStore(_path);
         var s = new ZoxSettings
         {
-            BoolSize = 7,                 // clamps to 4? no — anything != 4 is 1
+            BoolSize = 7,                 // forced to 4 (the only supported width)
             ProxyDelayMs = -50,           // clamps to 0
             ReassertIntervalMs = 1,       // clamps to 200
             BatchSize = 0,                // clamps to 1
@@ -163,7 +173,7 @@ public class SettingsStoreTests : IDisposable
         Assert.True(store.Save(s));
 
         var loaded = store.Load();
-        Assert.Equal(1, loaded.BoolSize);
+        Assert.Equal(4, loaded.BoolSize);
         Assert.Equal(0, loaded.ProxyDelayMs);
         Assert.Equal(200, loaded.ReassertIntervalMs);
         Assert.Equal(1, loaded.BatchSize);

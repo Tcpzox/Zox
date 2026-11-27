@@ -1,4 +1,4 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.Diagnostics;
 using System.Reflection;
 using System.Windows;
@@ -59,7 +59,7 @@ public partial class MainWindow : FluentWindow
     /// a row during a transition cannot queue three swaps: the running exit
     /// animation finishes once and reads whatever is current at that moment.
     /// </summary>
-    private Uri _pendingPage = PageUri("HomePage");
+    private Uri _pendingPage = PageUri("OverviewPage");
 
     /// <summary>True while the outgoing page is blurring away.</summary>
     private bool _transitioning;
@@ -69,13 +69,55 @@ public partial class MainWindow : FluentWindow
     /// card click, which used to leave a stack of identical windows behind.</summary>
     public static MainWindow? Instance { get; private set; }
 
+    /// <summary>Combo entry for the channel picker: the install plus a label
+    /// that shows its version. The label is what the combo displays.</summary>
+    private sealed record ChannelItem(RobloxInstall Install, string Label)
+    {
+        public override string ToString() => Label;
+    }
+
+    /// <summary>Backs the channel picker. One entry per install found on the
+    /// machine, exactly like the hub's source picker.</summary>
+    private readonly BootstrapperScanner _scanner = new();
+
+    /// <summary>True while <see cref="LoadChannels"/> pushes items into the
+    /// combo, so the population itself does not re-save the settings.</summary>
+    private bool _suppressChannelEvents;
+
     public MainWindow()
     {
         InitializeComponent();
-        // 0.45 keeps the artwork far enough back that the flag table and row
-        // text stay readable; the hub shows the same image at full strength.
-        Skin.Bind(SkinImage, scale: 0.45);
         Instance = this;
+
+        // The manager shows the image at the user's chosen strength; a scrim in
+        // the XAML keeps cards and text readable over it. Pure mode collapses
+        // the image and decodes nothing.
+        // Mini mode calls Skin.Release() to drop the decoded artwork from the
+        // process, and nothing re-decodes it — so a manager reopened after the
+        // handoff used to come back with the image collapsed and STAY that way
+        // for the rest of the session (Bind only points at whatever is cached).
+        // Release()'s own comment promises "opening the manager again calls
+        // Load()"; this is the line that makes that true.
+        if (Skin.Background is null
+            && BackgroundResolver.ResolveMode(App.Settings)
+                == ZoxSettings.AppearanceModes.Image)
+            Skin.Load(App.Settings);
+
+        Skin.Bind(SkinImage);
+
+        // The page surface follows the appearance: pure black by default, a
+        // near-black scrim over the artwork in image mode. It cannot just stay
+        // transparent - WPF-UI's NavigationView paints #4C3A3A3A behind the
+        // content, which is the grey film every page was sitting on.
+        Skin.Changed += UpdateContentFill;
+        UpdateContentFill();
+
+        // WPF-UI's TitleBar closes the window IT captured when its own Loaded
+        // ran — in Zox that is the launcher hub, already gone by the time the
+        // manager is up, so the caption button would close a dead window and
+        // nothing would happen. Handle the click here instead. The compact
+        // window does the same at the end of the handoff chain.
+        ShellTitleBar.CloseClicked += (_, _) => Close();
 
         // Fires on the watcher's thread — hop to the UI thread before touching
         // any element, or this is a cross-thread InvalidOperationException.
@@ -84,9 +126,40 @@ public partial class MainWindow : FluentWindow
         Loaded += OnLoaded;
         Closed += (_, _) =>
         {
+            Skin.Changed -= UpdateContentFill;
+
             if (ReferenceEquals(Instance, this))
                 Instance = null;
         };
+    }
+
+    /// <summary>
+    /// The content panel's fill: opaque pure black in the default appearance,
+    /// CLEAR in image mode so the artwork is actually visible.
+    ///
+    /// This used to be #E6 black "so the artwork still reads faintly", stacked on
+    /// top of the 40% image scrim. The two dimmers multiplied: a 100% image
+    /// setting rendered at ~6% and the owner read the mode as broken. One scrim
+    /// (ZoxImageScrim) is the only dimmer now, which is also what the hub does,
+    /// so both windows show the same picture at the same strength.
+    /// </summary>
+    private void UpdateContentFill()
+    {
+        Brush? fill = Skin.Enabled ? null : (Brush)FindResource("SurfaceBase");
+
+        ContentPanel.Background = fill;
+        // One fill for the rail and the page in every mode. A clear plate let the
+        // raw artwork sit beside the page's scrim, which read as a border; the
+        // plate sits above the artwork, so the same brush composites the same
+        // way on both sides of the pane edge.
+        RailSurface.Background = fill;
+        // Same fill behind the WHOLE navigation area. The pane itself is
+        // transparent (verified in the visual tree), but the template leaves an
+        // 8px gutter inside its content presenter; without this the gutter fell
+        // through to the window's own black while the page sat on the scrim,
+        // which is the vertical band the owner read as a stray border after the
+        // sidebar.
+        Nav.Background = fill;
     }
 
     /// <summary>Bring the manager forward on a given page. Called by the hub.</summary>
@@ -109,29 +182,46 @@ public partial class MainWindow : FluentWindow
         DwmCorner.SetRound(new WindowInteropHelper(this).Handle);
 
         // Every sidebar entry drives navigation itself — see the class remarks
-        // for why SelectionChanged is unusable here.
+        // for why SelectionChanged is unusable here. Items without a tag are
+        // not destinations and get no handler.
         foreach (var entry in Nav.MenuItems)
         {
             if (entry is not NavigationViewItem item)
                 continue;                       // NavigationViewItemHeader
 
-            string tag = item.TargetPageTag ?? "Home";
+            if (item.TargetPageTag is not { } tag)
+                continue;
+
             item.Click += (_, _) => GoToPage(tag);
         }
 
         RoundNavItemFills();
 
-        // the whole shell resolves from blurred to sharp
-        Motion.Enter(Nav, delayMs: 0, blurRadius: 10, rise: 0);
+        // The rail builds itself item by item. Animating the whole Nav instead
+        // read as one slow fade; a 22ms cascade on the rows makes the sidebar
+        // feel assembled rather than switched on, and leaves the page's own
+        // entrance as the only large fade on screen.
+        var navRows = Nav.MenuItems
+            .OfType<NavigationViewItem>()
+            .Cast<FrameworkElement?>()
+            .ToList();
+        Motion.EnterStaggered(navRows, firstDelayMs: 40, stepMs: 22, blurRadius: 4, rise: 6);
 
-        // land on Home — unless the hub already asked for a specific page
-        // before we finished loading.
-        if (_currentTag.Length == 0
-            && Nav.MenuItems.Count > 0 && Nav.MenuItems[0] is NavigationViewItem first)
+        // Land on the first page (Overview) — unless the hub already asked for
+        // a specific page before we finished loading.
+        var first = Nav.MenuItems
+            .OfType<NavigationViewItem>()
+            .FirstOrDefault(i => i.TargetPageTag is not null);
+
+        if (_currentTag.Length == 0 && first?.TargetPageTag is { } landing)
         {
             first.IsActive = true;
-            Navigate("Home");
+            Navigate(landing);
         }
+        // The channel picker is the real installs on this machine, not a
+        // hardcoded "Roblox" — same pattern as the hub's source picker.
+        LoadChannels();
+
         UpdateStatusChip();
         App.Log.Info($"main: shell opened (v{AppVersion})");
     }
@@ -153,31 +243,6 @@ public partial class MainWindow : FluentWindow
         App.Log.Info($"main: nav -> {tag}");
     }
 
-    /// <summary>Go to a page by tag; used by Home's quick actions.</summary>
-    private void SelectByTag(string tag)
-    {
-        bool known = false;
-        foreach (var entry in Nav.MenuItems)
-        {
-            if (entry is NavigationViewItem item && item.TargetPageTag == tag)
-            {
-                known = true;
-                break;
-            }
-        }
-
-        // A quick action is allowed to name a page that has no sidebar entry
-        // yet — fall back to plain frame navigation rather than silently doing
-        // nothing, which is exactly how this bug stayed invisible for so long.
-        if (known)
-            GoToPage(tag);
-        else
-        {
-            Navigate(tag);
-            App.Log.Info($"main: nav -> {tag} (no sidebar entry)");
-        }
-    }
-
     private void Navigate(string tag)
     {
         // "Already showing this page" check. It has to be done against
@@ -193,12 +258,16 @@ public partial class MainWindow : FluentWindow
 
         _pendingPage = tag switch
         {
-            "Home" => PageUri("HomePage"),
+            "Overview" => PageUri("OverviewPage"),
             "FastFlags" => PageUri("FastFlagsPage"),
+            "Blacklist" => PageUri("BlacklistPage"),
             "Settings" => PageUri("SettingsPage"),
             "About" => PageUri("AboutPage"),
             "Presets" => PageUri("PresetsPage"),
             "FlagEditor" => PageUri("FlagEditorPage"),
+            "Logs" => PageUri("LogsPage"),
+            "Device" => PageUri("DevicePage"),
+            "Tweaks" => PageUri("TweaksPage"),
             _ => PageUri("PlaceholderPage"),
         };
 
@@ -268,21 +337,72 @@ public partial class MainWindow : FluentWindow
 
         // every page resolves from blurred to sharp as it arrives
         if (e.Content is FrameworkElement arriving)
-            Motion.Enter(arriving, delayMs: 0, blurRadius: 8, rise: 10);
+            Motion.Enter(arriving, delayMs: 0, blurRadius: 8, rise: 12);
 
         switch (e.Content)
         {
             case PlaceholderPage placeholder:
                 placeholder.Configure(_currentTag);
                 break;
-            case HomePage home:
-                // Frame caches pages, so re-navigating to Home hands back the
-                // same instance. Unsubscribe first or every visit stacks
-                // another handler and a quick action fires N times.
-                home.NavigateRequested -= SelectByTag;
-                home.NavigateRequested += SelectByTag;
-                break;
         }
+        UpdateStatusChip();
+    }
+
+    // ------------------------------------------------------------ channel
+
+    /// <summary>
+    /// Fill the channel picker with the installs found on this machine and
+    /// restore the saved choice. The hub runs the same pattern for its source
+    /// picker; the label carries the version so two installs of the same
+    /// channel stay told apart.
+    /// </summary>
+    private void LoadChannels()
+    {
+        var all = _scanner.Scan();
+        var items = new List<ChannelItem>();
+        foreach (var install in all)
+            items.Add(new ChannelItem(install, install.DisplayName));
+
+        _suppressChannelEvents = true;
+        try
+        {
+            ChannelCombo.ItemsSource = items;
+
+            int index = 0;
+            int found = items.FindIndex(i =>
+                string.Equals(i.Install.Id, App.Settings.LaunchSource, StringComparison.OrdinalIgnoreCase));
+            if (found >= 0)
+                index = found;
+
+            ChannelCombo.SelectedIndex = items.Count > 0 ? index : -1;
+        }
+        finally
+        {
+            _suppressChannelEvents = false;
+        }
+    }
+
+    /// <summary>
+    /// The channel is which install LaunchConfiguredRoblox starts. Saved the
+    /// moment it changes so the next launch — and the hub, which reads the same
+    /// setting — already agree; the offsets cache is dropped because a different
+    /// client build means different offsets.
+    /// </summary>
+    private void OnChannelChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressChannelEvents)
+            return;
+
+        if (ChannelCombo.SelectedItem is ChannelItem item
+            && !string.Equals(App.Settings.LaunchSource, item.Install.Id, StringComparison.OrdinalIgnoreCase))
+        {
+            App.Settings.LaunchSource = item.Install.Id;
+            new SettingsStore().Save(App.Settings);
+            App.Log.Info($"main: channel -> {item.Install.Id}");
+
+            InjectionHost.InvalidateClientVersion();
+        }
+
         UpdateStatusChip();
     }
 
@@ -324,18 +444,62 @@ public partial class MainWindow : FluentWindow
         if (!LaunchConfiguredRoblox(out string message))
         {
             StatusChip.Text = message;
+            ToastHost.Show(message, ToastKind.Error);
             return;
         }
 
         StatusChip.Text = message;
         UpdateStatusChip();
+
+        // On-launch inject: apply the saved flags to the client we just
+        // started, even when *Inject automatically* is off. Fire-and-forget;
+        // failures land in the log, never on this click.
+        _ = FirePostLaunchInjectAsync();
+    }
+
+    /// <summary>
+    /// What "Save and Launch" does after the client is on its way: wait for
+    /// Roblox to appear, then push every pending flag through the shared gate.
+    ///
+    /// The gate is what makes this safe — it serialises this run against the
+    /// watcher's auto-inject and any manual Inject click, so the same flag
+    /// list can never be written twice at once. A second run that arrives
+    /// after the first finds every flag already Ok and writes nothing.
+    /// </summary>
+    private static async Task FirePostLaunchInjectAsync()
+    {
+        try
+        {
+            // Give the client a moment to become visible to the process table.
+            for (int i = 0; i < 25 && !InjectionHost.IsRunning; i++)
+                await Task.Delay(200);
+
+            var store = new FlagStore();
+            store.Load();
+            if (store.Flags.Count == 0)
+            {
+                App.Log.Info("launch: flag list is empty, nothing to inject");
+                return;
+            }
+
+            var result = await InjectionHost.InjectAsync(store.Flags);
+            App.Log.Ok($"launch: injected {result.Completed}/{store.Flags.Count} flag(s)");
+        }
+        catch (Exception ex)
+        {
+            App.Log.Error($"launch: post-launch inject failed — {ex.Message}");
+        }
     }
 
     private void OnSave(object sender, RoutedEventArgs e)
     {
-        StatusChip.Text = SaveEverything()
+        bool saved = SaveEverything();
+
+        StatusChip.Text = saved
             ? "Saved."
             : "Could not write settings.json or flags.json — check permissions on the Zox data folder.";
+
+        ToastHost.Show(StatusChip.Text, saved ? ToastKind.Ok : ToastKind.Error);
     }
 
     /// <summary>
@@ -423,6 +587,20 @@ public partial class MainWindow : FluentWindow
             return false;
         }
 
+        // Launch-time flags, written BEFORE the process starts: the client
+        // reads ClientAppSettings.json during startup, so a write afterwards
+        // is a file edit the running game never looks at. A failure here does
+        // not block the launch — the game still starts, just without these.
+        if (App.Settings.LaunchFlagsEnabled)
+        {
+            var store = new FlagStore();
+            store.Load();
+            if (ClientAppSettings.Write(install, store.Flags, out string flagsMessage))
+                App.Log.Ok($"main: {flagsMessage}");
+            else
+                App.Log.Warn($"main: {flagsMessage}");
+        }
+
         try
         {
             Process.Start(new ProcessStartInfo(install.ExecutablePath, "--app")
@@ -447,6 +625,32 @@ public partial class MainWindow : FluentWindow
         // Navigating away mid-transition would leave _transitioning latched
         // forever if the outgoing page were still animating.
         _transitioning = false;
+        Close();
+    }
+
+    // ------------------------------------------------------------ mini mode
+
+    /// <summary>The bottom bar's Mini mode button: hand the screen to the
+    /// light background window from anywhere, not just after a launch.</summary>
+    private void OnMiniMode(object sender, RoutedEventArgs e) => HandOffToMini();
+
+    /// <summary>
+    /// Show the compact window and close this shell.
+    ///
+    /// The management itself never lived in a window, so nothing moves except
+    /// what is drawn. The skin is a static decoded bitmap held process-wide;
+    /// the compact window draws none, so release it on the way out — reopening
+    /// the manager loads it again. CompactWindow shows itself BEFORE this
+    /// returns, so the swap cannot leave the process window-less.
+    /// </summary>
+    private void HandOffToMini()
+    {
+        App.Log.Info("main: handing off to mini mode");
+
+        Skin.Release();
+
+        var compact = new CompactWindow();
+        compact.Show();
         Close();
     }
 
@@ -484,7 +688,7 @@ public partial class MainWindow : FluentWindow
     private static void RoundItemFill(NavigationViewItem item)
     {
         if (FindByName(item, "MainBorder") is Border border)
-            border.CornerRadius = new CornerRadius(7);
+            border.CornerRadius = new CornerRadius(6);
     }
 
     /// <summary>Depth-first search for a named element in the visual tree.</summary>
@@ -504,6 +708,23 @@ public partial class MainWindow : FluentWindow
     }
 
     // ------------------------------------------------------------ chrome
+
+    /// <summary>
+    /// Skip link: jump past the rail straight to the page. It is the first
+    /// focusable element in the window, so keyboard users do not have to tab
+    /// through the whole sidebar to reach the content.
+    /// </summary>
+    private void OnSkipToContent(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            ContentFrame.Focus();
+        }
+        catch (InvalidOperationException)
+        {
+            // Frame not laid out yet — best effort, same as the hub's link.
+        }
+    }
 
     /// <summary>
     /// Keep the page content inside the content panel's rounded corners.

@@ -122,6 +122,64 @@ public class BackgroundResolverTests : IDisposable
                      BackgroundResolver.ResolveOpacity(settings));
     }
 
+    [Theory]
+    [InlineData(null, "pure")]
+    [InlineData("", "pure")]
+    [InlineData("IMAGE", "pure")]
+    [InlineData("pure", "pure")]
+    [InlineData("image", "image")]
+    public void Mode_is_closed_vocabulary_and_unknown_values_mean_pure(
+        string? stored, string expected)
+    {
+        var settings = new ZoxSettings { AppearanceMode = stored! };
+
+        Assert.Equal(expected, BackgroundResolver.ResolveMode(settings));
+    }
+
+    [Fact]
+    public void Normalize_forces_an_unknown_mode_back_to_pure()
+    {
+        var settings = new ZoxSettings { AppearanceMode = "transparent" };
+
+        settings.Normalize();
+
+        Assert.Equal(ZoxSettings.AppearanceModes.Pure, settings.AppearanceMode);
+    }
+
+    [Theory]
+    [InlineData(-8.0, 0.0)]
+    [InlineData(0.0, 0.0)]
+    [InlineData(20.0, 20.0)]
+    [InlineData(40.0, 40.0)]
+    [InlineData(120.0, 40.0)]
+    public void Blur_is_clamped_to_the_supported_range(double input, double expected)
+    {
+        var settings = new ZoxSettings { BackgroundBlur = input };
+
+        Assert.Equal(expected, BackgroundResolver.ResolveBlur(settings), 5);
+    }
+
+    [Theory]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
+    public void Non_finite_blur_falls_back_instead_of_reaching_an_effect(double input)
+    {
+        var settings = new ZoxSettings { BackgroundBlur = input };
+
+        Assert.Equal(BackgroundResolver.FallbackBlur,
+                     BackgroundResolver.ResolveBlur(settings));
+    }
+
+    [Fact]
+    public void Appearance_defaults_to_pure_black_with_blur()
+    {
+        var settings = new ZoxSettings();
+
+        Assert.Equal(ZoxSettings.AppearanceModes.Pure, settings.AppearanceMode);
+        Assert.Equal(20.0, settings.BackgroundBlur);
+    }
+
     [Fact]
     public void Normalize_repairs_a_nan_opacity_and_a_null_path()
     {
@@ -148,14 +206,18 @@ public class BackgroundResolverTests : IDisposable
         var store = new SettingsStore(file);
         Assert.True(store.Save(new ZoxSettings
         {
+            AppearanceMode = ZoxSettings.AppearanceModes.Image,
             BackgroundImagePath = skin,
             BackgroundOpacity = 0.18,
+            BackgroundBlur = 12,
         }));
 
         var loaded = new SettingsStore(file).Load();
 
+        Assert.Equal(ZoxSettings.AppearanceModes.Image, loaded.AppearanceMode);
         Assert.Equal(skin, loaded.BackgroundImagePath);
         Assert.Equal(0.18, loaded.BackgroundOpacity, 5);
+        Assert.Equal(12.0, loaded.BackgroundBlur, 5);
     }
 
     [Fact]
@@ -164,5 +226,7 @@ public class BackgroundResolverTests : IDisposable
         Assert.Throws<ArgumentNullException>(() => BackgroundResolver.Resolve(null!));
         Assert.Throws<ArgumentNullException>(() => BackgroundResolver.ResolveUserImage(null!));
         Assert.Throws<ArgumentNullException>(() => BackgroundResolver.ResolveOpacity(null!));
+        Assert.Throws<ArgumentNullException>(() => BackgroundResolver.ResolveMode(null!));
+        Assert.Throws<ArgumentNullException>(() => BackgroundResolver.ResolveBlur(null!));
     }
 }

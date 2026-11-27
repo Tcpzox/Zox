@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
+using System.Windows.Navigation;
 using System.Windows;
 using System.Windows.Controls;
 using Zox.Core.Storage;
@@ -20,7 +21,7 @@ public partial class AboutPage : UserControl
         VersionText.Text = AppVersion();
         RuntimeText.Text = Environment.Version.ToString();
         DataPathText.Text = AppPaths.Instance.Root;
-        StatusText.Text = $"Log file: {Path.Combine(AppPaths.Instance.LogsDir, "today")}.log";
+        StatusText.Text = $"Log file: {AppPaths.Instance.ActiveLogFile}";
     }
 
     private static string AppVersion()
@@ -46,6 +47,37 @@ public partial class AboutPage : UserControl
     {
         AppPaths.Instance.EnsureDirectories();
         OpenFolder(AppPaths.Instance.LogsDir);
+    }
+
+    /// <summary>
+    /// Open a Hyperlink's URI in the user's browser.
+    ///
+    /// <see cref="System.Windows.Controls.Hyperlink.NavigateUri"/> alone does
+    /// NOT do this for a <c>NavigateUri</c> that is an http URI — WPF's own
+    /// handling covers file:// and a few schemes and silently does nothing for
+    /// the rest, which is why a link can look perfect and do nothing.
+    /// </summary>
+    private void OnLinkNavigate(object sender, RequestNavigateEventArgs e)
+    {
+        e.Handled = true;
+
+        if (e.Uri is null)
+            return;
+
+        try
+        {
+            Process.Start(new ProcessStartInfo(e.Uri.AbsoluteUri)
+            {
+                UseShellExecute = true,
+            });
+        }
+        catch (Exception ex)
+        {
+            // No browser, a policy block, a shell that refuses: say so instead
+            // of leaving a link that silently does nothing.
+            App.Log.Error($"about: could not open {e.Uri} — {ex.Message}");
+            StatusText.Text = $"Could not open the link: {ex.Message}";
+        }
     }
 
     private void OpenFolder(string path)

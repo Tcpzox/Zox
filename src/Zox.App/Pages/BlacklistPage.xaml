@@ -1,0 +1,116 @@
+<UserControl x:Class="Zox.App.Pages.BlacklistPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
+
+  <Grid Margin="{StaticResource PageMargin}">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <!-- Auto, not *: a page-tall card around one blacklisted flag read as an
+           empty panel. The table grows with its rows and scrolls at 420. -->
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
+    </Grid.RowDefinitions>
+
+    <!-- Heading -->
+    <StackPanel Grid.Row="0">
+      <TextBlock Text="Blacklist" Style="{StaticResource ZoxPageHeading}" />
+      <TextBlock Style="{StaticResource ZoxPageSubtitle}"
+                 Text="Flags listed here are never written to Roblox. Blacklist one from its row in the Flag Manager; remove it here to inject it again." />
+    </StackPanel>
+
+    <Border Grid.Row="1" Style="{StaticResource ZoxCard}" Margin="0,24,0,0">
+      <Grid>
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Toolbar -->
+        <!-- Empty is the normal starting state, so the toolbar and table start
+             collapsed and UpdateState reveals them once names are loaded. -->
+        <Grid x:Name="Toolbar" Grid.Row="0" Margin="20,14" Visibility="Collapsed">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+          </Grid.ColumnDefinitions>
+
+          <TextBlock x:Name="CountText" Grid.Column="0" VerticalAlignment="Center"
+                     Style="{StaticResource ZoxBodySmall}" Text="Nothing blacklisted." />
+
+          <ui:Button Grid.Column="1" Content="Copy all" Click="OnCopyAll"
+                     Style="{StaticResource ZoxButtonSecondary}"
+                     ToolTip="Copy every blacklisted flag name, one per line" />
+        </Grid>
+
+        <Border x:Name="ToolbarDivider" Grid.Row="0" Style="{StaticResource ZoxDivider}" Margin="20,0" VerticalAlignment="Bottom" Visibility="Collapsed" />
+
+        <!-- Table -->
+        <DataGrid x:Name="BlackGrid" Grid.Row="1" Margin="8,1,0,0" Visibility="Collapsed"
+                  MaxHeight="420"
+                  AutoGenerateColumns="False" IsReadOnly="True"
+                  CanUserAddRows="False" CanUserDeleteRows="False"
+                  HeadersVisibility="Column" GridLinesVisibility="Horizontal"
+                  RowHeight="40" Background="Transparent" BorderThickness="0"
+                  ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                  SelectionMode="Single" SelectionUnit="FullRow">
+          <DataGrid.Columns>
+            <DataGridTextColumn Header="Flag" Binding="{Binding}" Width="*">
+              <DataGridTextColumn.ElementStyle>
+                <Style TargetType="TextBlock">
+                  <Setter Property="FontFamily" Value="Cascadia Mono, Consolas, Courier New" />
+                  <Setter Property="FontSize" Value="12.5" />
+                  <Setter Property="VerticalAlignment" Value="Center" />
+                  <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                  <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
+                </Style>
+              </DataGridTextColumn.ElementStyle>
+            </DataGridTextColumn>
+
+            <DataGridTemplateColumn Width="90" CanUserResize="False">
+              <DataGridTemplateColumn.CellTemplate>
+                <DataTemplate>
+                  <!-- Plain panel, not ZoxRowActions: this list is short and
+                       removing a row is its only action, so the icons stay
+                       visible instead of appearing on hover. -->
+                  <StackPanel Orientation="Horizontal"
+                              HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <ui:Button Style="{StaticResource ZoxRowIconButton}"
+                               Click="OnCopyRow"
+                               ToolTip="Copy this flag name"
+                               Margin="0,0,4,0">
+                      <ui:SymbolIcon Symbol="DocumentCopy16" FontSize="16" />
+                    </ui:Button>
+                    <ui:Button Style="{StaticResource ZoxRowIconButtonDanger}"
+                               Click="OnRemoveRow"
+                               ToolTip="Remove from the blacklist — it can be injected again"
+                               Margin="4,0,0,0">
+                      <ui:SymbolIcon Symbol="Dismiss16" FontSize="16" />
+                    </ui:Button>
+                  </StackPanel>
+                </DataTemplate>
+              </DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+          </DataGrid.Columns>
+        </DataGrid>
+
+        <!-- Empty state -->
+        <StackPanel x:Name="EmptyState" Grid.Row="1" Visibility="Visible"
+                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                    MaxWidth="420" Margin="24">
+          <ui:SymbolIcon Symbol="Shield20" FontSize="36" HorizontalAlignment="Center"
+                         Foreground="{StaticResource TextTertiary}" />
+          <TextBlock Text="Nothing is blacklisted" FontSize="16" FontWeight="SemiBold"
+                     HorizontalAlignment="Center" Margin="0,8,0,0"
+                     Foreground="{StaticResource TextPrimary}" />
+          <TextBlock Text="Use the block button on a Flag Manager row to stop that flag from ever being injected."
+                     FontSize="13" TextAlignment="Center" TextWrapping="Wrap"
+                     Foreground="{StaticResource TextTertiary}" Margin="0,8,0,0" />
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <TextBlock x:Name="StatusText" Grid.Row="2" Margin="0,16,0,0"
+               TextWrapping="Wrap" Style="{StaticResource ZoxCaption}" />
+  </Grid>
+</UserControl>

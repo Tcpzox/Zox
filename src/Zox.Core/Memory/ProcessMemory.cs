@@ -60,20 +60,26 @@ public class ProcessMemory : IDisposable
     /// <summary>Last Win32 error from a failed write (0 = none).</summary>
     public int LastWin32Error => _lastWin32Error;
 
-    public uint Pid => _pid;
-    public nuint BaseAddress => _base;
-    public uint ModuleSize => _moduleSize;
-    public bool IsAttached => _handle != IntPtr.Zero;
+    public virtual uint Pid => _pid;
+    public virtual nuint BaseAddress => _base;
+    public virtual uint ModuleSize => _moduleSize;
+    public virtual bool IsAttached => _handle != IntPtr.Zero;
 
-    /// <summary>Attach to a PID, resolving the Roblox module base. Retries briefly.</summary>
-    public bool Attach(uint pid, int retries = 3)
+    /// <summary>
+    /// Attach to a PID, resolving the Roblox module base. Retries briefly:
+    /// a freshly launched client appears in the process table before its main
+    /// module is enumerable, and the old three-try window sometimes expired
+    /// inside that gap. Four tries at 600 ms covers the startup stall without
+    /// making a genuinely dead client feel like a hang.
+    /// </summary>
+    public virtual bool Attach(uint pid, int retries = 4)
     {
         for (int attempt = 0; attempt < Math.Max(1, retries); attempt++)
         {
             if (TryAttach(pid))
                 return true;
             if (attempt < retries - 1)
-                Thread.Sleep(700);   // client may still be starting
+                Thread.Sleep(600);   // client may still be starting
         }
         Detach();
         return false;
@@ -102,8 +108,21 @@ public class ProcessMemory : IDisposable
         IntPtr h = NativeMethods.OpenProcess(NativeMethods.PROCESS_ALL_ACCESS, false, pid);
         if (h == IntPtr.Zero)
         {
-            _lastWin32Error = System.Runtime.InteropServices.Marshal.GetLastWin32Error();
-            return false;
+            int allAccessError = System.Runtime.InteropServices.Marshal.GetLastWin32Error();
+
+            // ALL_ACCESS is the convenient mask, not the required one. Some
+            // configurations refuse it while permitting the four rights the
+            // engine actually uses — retry narrow before calling the attach
+            // dead.
+            h = NativeMethods.OpenProcess(NativeMethods.PROCESS_WRITE_RIGHTS, false, pid);
+            if (h == IntPtr.Zero)
+            {
+                _lastWin32Error = System.Runtime.InteropServices.Marshal.GetLastWin32Error();
+                return false;
+            }
+
+            _log?.Info($"attached with limited rights (0x{NativeMethods.PROCESS_WRITE_RIGHTS:X}) " +
+                       $"— PROCESS_ALL_ACCESS was denied (Win32 {allAccessError})");
         }
 
         var (baseAddr, size) = GetModuleInfo(pid, ProcessLocator.RobloxProcessName);

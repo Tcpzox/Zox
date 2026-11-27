@@ -27,9 +27,19 @@ public static class ValueBuffer
     /// address "doesn't look like" a plausible scalar of this type.
     /// </summary>
     public static ValueBufferResult? Build(
-        ProcessMemory mem, nuint address, string value, string ftype, int boolSize)
+        ProcessMemory mem, nuint address, string value, string ftype, int boolSize) =>
+        Build(mem.Read(address, 8), value, ftype, boolSize);
+
+    /// <summary>
+    /// Same guards, from a probe the caller already read. The inject loop
+    /// reads the 8-byte window once and reuses it for both this guard and the
+    /// undo baseline — the old path read the same address twice per flag,
+    /// which on a 500-flag batch was a thousand redundant ReadProcessMemory
+    /// calls into a live game process.
+    /// </summary>
+    public static ValueBufferResult? Build(
+        byte[]? probe, string value, string ftype, int boolSize)
     {
-        byte[]? probe = mem.Read(address, 8);
         if (probe is null || probe.Length < 8)
             return null;
 

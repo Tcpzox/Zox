@@ -35,6 +35,17 @@ public static class Motion
     /// mid-session from Settings, and a cached flag would keep animating until
     /// the next launch.
     /// </summary>
+    /// Zox's own switch is the authority, NOT
+    /// <see cref="SystemParameters.ClientAreaAnimation"/>.
+    ///
+    /// This used to AND the two, which made the Animations toggle a no-op on
+    /// any machine with Windows' "Animation effects" switched off - a very
+    /// common setting on gaming PCs, and false on the owner's machine
+    /// (measured: ClientAreaAnimation=False). Nothing moved anywhere in the
+    /// app and the switch in Settings looked broken. The OS flag is a
+    /// window-chrome preference; the app has its own explicit control, and
+    /// that control has to be the thing that decides. "Reduce motion" is
+    /// still available - it is the toggle.
     public static bool Enabled => App.Settings.AnimationsEnabled;
 
     /// <summary>How long one element takes to resolve, from settings.</summary>
@@ -110,6 +121,19 @@ public static class Motion
             fade.Completed += (_, _) => element.Effect = null;
         }
 
+        // Same for the rise transform: after the animation it sits at 0, which
+        // is invisible but still costs a transform layer on every future
+        // render. Only cleared when it is still OUR transform, so a second
+        // Enter that replaced it is not undone by a stale callback.
+        if (element.RenderTransform is TranslateTransform moving)
+        {
+            fade.Completed += (_, _) =>
+            {
+                if (ReferenceEquals(element.RenderTransform, moving))
+                    element.RenderTransform = null;
+            };
+        }
+
         element.BeginAnimation(UIElement.OpacityProperty, fade);
     }
 
@@ -150,10 +174,16 @@ public static class Motion
         // callback is the one that matters.
         element.BeginAnimation(UIElement.OpacityProperty, null);
 
-        var blur = new BlurEffect { Radius = 0 };
-        element.Effect = blur;
-        blur.BeginAnimation(BlurEffect.RadiusProperty,
-            new DoubleAnimation(blurRadius, duration) { EasingFunction = ease });
+        // A caller that asks for blurRadius 0 (a toast, say) gets a plain fade:
+        // attaching a zero-radius BlurEffect still puts the subtree on the
+        // software render path for the length of the animation.
+        if (blurRadius > 0)
+        {
+            var blur = new BlurEffect { Radius = 0 };
+            element.Effect = blur;
+            blur.BeginAnimation(BlurEffect.RadiusProperty,
+                new DoubleAnimation(blurRadius, duration) { EasingFunction = ease });
+        }
 
         var shift = element.RenderTransform as TranslateTransform ?? new TranslateTransform();
         element.RenderTransform = shift;

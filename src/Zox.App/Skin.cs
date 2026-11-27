@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
 using Zox.Core.Storage;
 
@@ -26,7 +27,17 @@ public static class Skin
     /// <summary>How opaque the background is, per <see cref="ZoxSettings.BackgroundOpacity"/>.</summary>
     public static double Opacity { get; private set; } = BackgroundResolver.FallbackOpacity;
 
-    /// <summary>Raised after <see cref="Background"/> changes, so open windows can restyle.</summary>
+    /// <summary>Blur radius applied to the artwork only, per <see cref="ZoxSettings.BackgroundBlur"/>.</summary>
+    public static double Blur { get; private set; } = BackgroundResolver.FallbackBlur;
+
+    /// <summary>"pure" or "image", per <see cref="ZoxSettings.AppearanceMode"/>.</summary>
+    public static string Mode { get; private set; } = ZoxSettings.AppearanceModes.Pure;
+
+    /// <summary>True when the artwork layer should be visible.</summary>
+    public static bool Enabled =>
+        Mode == ZoxSettings.AppearanceModes.Image && Background is not null;
+
+    /// <summary>Raised after the appearance changes, so open windows can restyle.</summary>
     public static event Action? Changed;
 
     /// <summary>
@@ -35,8 +46,23 @@ public static class Skin
     /// </summary>
     public static void Load(ZoxSettings settings)
     {
-        var (sourceUri, opacity) = BackgroundResolver.Resolve(settings);
-        Opacity = opacity;
+        Mode = BackgroundResolver.ResolveMode(settings);
+        Opacity = BackgroundResolver.ResolveOpacity(settings);
+        Blur = BackgroundResolver.ResolveBlur(settings);
+
+        if (Mode != ZoxSettings.AppearanceModes.Image)
+        {
+            // Pure mode must not decode the artwork at all: the whole point is
+            // a flat pure black window at no image cost.
+            bool had = Background is not null;
+            Background = null;
+            App.Log.Info("skin: pure black appearance");
+            if (had)
+                Changed?.Invoke();
+            return;
+        }
+
+        var (sourceUri, _) = BackgroundResolver.Resolve(settings);
 
         var image = TryLoad(sourceUri);
         if (image is null && sourceUri != BackgroundResolver.DefaultPackUri)
@@ -48,6 +74,7 @@ public static class Skin
         }
 
         Background = image;
+        App.Log.Info($"skin: image appearance at {Opacity:P0}, blur {Blur:F0}px");
         Changed?.Invoke();
     }
 
@@ -79,31 +106,60 @@ public static class Skin
     }
 
     /// <summary>
+    /// Drop the decoded skin from memory.
+    ///
+    /// <see cref="Background"/> is a static frozen bitmap, which is the right
+    /// choice while windows are up — one decoded frame shared by all of them —
+    /// and the wrong one once none are: in mini mode it sat in the process for
+    /// nothing, and that whole-HD (or whole-4K) frame is most of why the
+    /// compact window's footprint was larger than its content warranted.
+    /// Handing off to mini mode calls this; opening the manager again calls
+    /// <see cref="Load"/>, so the picture comes back at full strength.
+    /// </summary>
+    public static void Release()
+    {
+        if (Background is null)
+            return;
+
+        string size = Background is BitmapSource b
+            ? $", {b.PixelWidth}x{b.PixelHeight}" : "";
+        App.Log.Info($"skin: released ({Opacity:P0} strength{size})");
+        Background = null;
+        Changed?.Invoke();   // any still-open bound window collapses its Image
+    }
+
+    /// <summary>
     /// Point a window's background <see cref="Image"/> at the skin, now and for
     /// any later change. Call from the window constructor.
     /// </summary>
     /// <param name="image">The window's full-bleed background image.</param>
     /// <param name="scale">
-    /// Per-window multiplier on the user's chosen strength. The hub shows the
-    /// artwork at full setting strength; the manager shell, which is dense with
-    /// small text, pushes it much further back.
+    /// Per-window multiplier on the user's chosen strength. The hub runs the
+    /// image at the setting's own strength; the manager shell, which is dense
+    /// with small text, pushes it further back.
     /// </param>
     public static void Bind(Image image, double scale = 1.0)
     {
         ArgumentNullException.ThrowIfNull(image);
 
-        double effective = Math.Clamp(Opacity * scale, 0.0, 1.0);
-
         void Apply()
         {
-            image.Source = Background;
+            double effective = Math.Clamp(Opacity * scale, 0.0, 1.0);
+            bool show = Enabled && effective > 0.001;
+
+            image.Source = show ? Background : null;
             image.Opacity = effective;
             // A skin the user deliberately switched off should cost nothing to
             // draw — Visibility beats Opacity here because it skips rendering
             // the bitmap entirely.
-            image.Visibility = effective <= 0.001 || Background is null
-                ? Visibility.Collapsed
-                : Visibility.Visible;
+            image.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+
+            // Blur the artwork, never the UI on top of it. A zero-radius effect
+            // is detached rather than left attached: an attached BlurEffect
+            // keeps the subtree on the software render path forever.
+            image.Effect = show && Blur >= 0.5
+                ? new BlurEffect { Radius = Blur, KernelType = KernelType.Gaussian }
+                : null;
         }
 
         Apply();
@@ -162,8 +218,8 @@ public static class Skin
     /// chroma, not of brightness — the blend is luminance-preserving.
     ///
     /// The manager shell is not disturbed in practice: it draws these same
-    /// pixels at 0.45x opacity under a 55% scrim, so a more saturated skin there
-    /// is still a whisper.
+    /// pixels under the one 40% image scrim, and its cards carry the text, so a
+    /// more saturated skin stays a background rather than a wash.
     /// </summary>
     private const double Saturation = 0.45;
 

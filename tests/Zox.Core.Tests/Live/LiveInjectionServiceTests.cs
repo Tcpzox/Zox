@@ -128,4 +128,156 @@ public class InjectionStatusLadderTests
         Assert.Equal(FlagStatus.Pending, flags[0].Status);
         Assert.False(svc.HasUndo);
     }
+
+    /// <summary>
+    /// A table dumped for a different build can hold addresses past the end of
+    /// THIS client's module. The guard refuses them before any write — without
+    /// it a stale dump reads as forty "unsafe address" reports that say nothing.
+    /// </summary>
+    [Fact]
+    public async Task An_offset_past_the_module_is_reported_stale_not_written()
+    {
+        using var offsets = new Core.Offsets.OffsetManager(
+            cachePath: Path.Combine(Path.GetTempPath(),
+                "zox-stale-" + Guid.NewGuid() + ".json"));
+        Assert.True(offsets.ImportText(
+            "uintptr_t FFlagStale = 0xDEADBEEF;", out _));
+
+        var mem = new FakeMemory(@base: (nuint)0x140000000, size: 0x1000);
+        using var svc = new InjectionService(offsets, mem, null, () => 4242);
+        var flags = FlagsImporter.Parse("""{"FFlagStale":"true"}""");
+
+        var last = await svc.InjectAsync(flags);
+
+        Assert.Equal(FlagStatus.NoOffset, flags[0].Status);
+        Assert.Contains("stale", flags[0].Detail ?? "");
+        Assert.False(mem.Wrote.Count > 0, "a stale offset must never be written");
+        Assert.False(svc.HasUndo);
+    }
+
+    /// <summary>
+    /// Fuzzy resolution is a user setting, not a given: with it off, a name
+    /// that only the rescue ladder would find reports NO OFFSET instead of
+    /// guessing a match. "fflagknown" is not an exact key — only the
+    /// case-insensitive step of the ladder finds FFlagKnown.
+    /// </summary>
+    [Fact]
+    public async Task Fuzzy_off_makes_a_ladder_only_name_report_no_offset()
+    {
+        using var offsets = new Core.Offsets.OffsetManager(
+            cachePath: Path.Combine(Path.GetTempPath(),
+                "zox-fuzzy-" + Guid.NewGuid() + ".json"));
+        Assert.True(offsets.ImportText(
+            "uintptr_t FFlagKnown = 0x1;", out _));
+
+        // With fuzzy OFF: case-insensitive name should NOT resolve
+        var mem1 = new FakeMemory(@base: (nuint)0x140000000, size: 0x10000);
+        using var svc1 = new InjectionService(offsets, mem1, null, () => 4242);
+        svc1.ApplySettings(new Core.Storage.ZoxSettings { FuzzyOffsets = false });
+        var flags1 = FlagsImporter.Parse("""{"fflagknown":"true"}""");
+
+        var last = await svc1.InjectAsync(flags1);
+
+        Assert.Equal(FlagStatus.NoOffset, flags1[0].Status);
+        Assert.Empty(mem1.Wrote);
+
+        // With fuzzy ON: the same name should resolve and write. The offset is
+        // 0x1, so the guard reads 8 bytes at base + 0x1 — seed a plausible
+        // bool (0) there so the guard passes and the write lands.
+        var mem2 = new FakeMemory(@base: (nuint)0x140000000, size: 0x10000)
+            .With(0x1, new byte[] { 0, 0, 0, 0, 0, 0, 0, 0 });
+        using var svc2 = new InjectionService(offsets, mem2, null, () => 4242);
+        svc2.ApplySettings(new Core.Storage.ZoxSettings { FuzzyOffsets = true });
+        var flags2 = FlagsImporter.Parse("""{"fflagknown":"true"}""");
+
+        last = await svc2.InjectAsync(flags2);
+
+        Assert.Equal(FlagStatus.Ok, flags2[0].Status);
+        Assert.Single(mem2.Wrote);
+    }
+
+    /// <summary>
+    /// A flag already holding the requested value is reported OK without a
+    /// pointless write — fewer writes is the whole point of the guard ladder.
+    /// </summary>
+    [Fact]
+    public async Task An_already_set_flag_is_reported_ok_without_writing()
+    {
+        using var offsets = new Core.Offsets.OffsetManager(
+            cachePath: Path.Combine(Path.GetTempPath(),
+                "zox-set-" + Guid.NewGuid() + ".json"));
+        Assert.True(offsets.ImportText(
+            "uintptr_t FFlagSet = 0x1;", out _));
+
+        // The guard reads 8 bytes at the address; the live byte is already 1,
+        // so the value is exactly what the user asked for.
+        var mem = new FakeMemory(@base: (nuint)0x140000000, size: 0x10000)
+            .With(0x1, new byte[] { 1, 0, 0, 0, 0, 0, 0, 0 });
+        using var svc = new InjectionService(offsets, mem, null, () => 4242);
+        var flags = FlagsImporter.Parse("""{"FFlagSet":"true"}""");
+
+        var last = await svc.InjectAsync(flags);
+
+        Assert.Equal(FlagStatus.Ok, flags[0].Status);
+        Assert.Equal(0, mem.Wrote.Count);
+        Assert.False(svc.HasUndo);
+    }
+
+    /// <summary>
+    /// A fake ProcessMemory so the service's attach/guard/write ladder runs
+    /// without a real Roblox under test.
+    /// </summary>
+    private sealed class FakeMemory : Core.Memory.ProcessMemory
+    {
+        private readonly nuint _base;
+        private readonly uint _size;
+        private readonly Dictionary<nuint, byte[]> _mem = new();
+        private bool _attached;
+
+        public List<(nuint addr, byte[] data)> Wrote { get; } = new();
+
+        public FakeMemory(nuint @base, uint size)
+        {
+            _base = @base;
+            _size = size;
+        }
+
+        public FakeMemory With(nuint offset, byte[] bytes)
+        {
+            _mem[_base + offset] = bytes;
+            return this;
+        }
+
+        public override bool Attach(uint pid, int retries = 3)
+        {
+            _attached = true;
+            return true;
+        }
+
+        public override nuint BaseAddress => _base;
+
+        public override uint ModuleSize => _size;
+
+        public override bool IsAttached => _attached;
+
+        public override bool IsAlive() => true;
+
+        public override uint Pid => 1;
+
+        public override byte[]? Read(nuint address, int size)
+        {
+            if (!_mem.TryGetValue(address, out byte[]? b))
+                return null;
+            var slice = new byte[Math.Min(b.Length, size)];
+            Array.Copy(b, slice, slice.Length);
+            return slice;
+        }
+
+        public override bool Write(nuint address, ReadOnlySpan<byte> data)
+        {
+            Wrote.Add((address, data.ToArray()));
+            _mem[address] = data.ToArray();
+            return true;
+        }
+    }
 }

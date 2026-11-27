@@ -9,6 +9,10 @@
     <AssemblyName>NavProbe</AssemblyName>
     <RootNamespace>NavProbe</RootNamespace>
     <EnableDefaultApplicationDefinition>false</EnableDefaultApplicationDefinition>
+    <!-- Same reason as Zox.App: this machine has the .NET 10 runtime without the
+         net8 Desktop runtime, and a dev tool that refuses to start cannot guard
+         anything. The probe uses nothing version-specific. -->
+    <RollForward>LatestMajor</RollForward>
   </PropertyGroup>
 
   <ItemGroup>

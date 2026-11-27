@@ -1,529 +1,220 @@
 <ui:FluentWindow x:Class="Zox.App.Windows.LauncherWindow"
                  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-                 xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+                 xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml" xmlns:app="clr-namespace:Zox.App"
                  Title="Zox"
-                 Width="640" Height="400"
+                 Width="520" Height="440"
                  ResizeMode="NoResize"
                  WindowStartupLocation="CenterScreen"
                  ExtendsContentIntoTitleBar="True"
-                 WindowBackdropType="Mica"
-                 FontFamily="Inter, SF Pro Display, Segoe UI Variable Display, Segoe UI"
+                 WindowBackdropType="None"
+                 FontFamily="{StaticResource ZoxFontUi}"
+                 UseLayoutRounding="True"
+                 SnapsToDevicePixels="True"
+                 TextOptions.TextFormattingMode="Ideal"
+                 TextOptions.TextRenderingMode="ClearType"
                  Loaded="OnLoaded">
 
-  <!-- The launcher hub.
-
-       LAYOUT. Apple-style, top to bottom:
-         * a quiet top strip - drag area, then About / Donate links, then the
-           caption buttons. No logo and no title text in the chrome.
-         * the HERO LOCK-UP: a large ZOX wordmark filled with a top-lit metal
-           gradient (white -> grey -> black) so the mark reads as a material
-           rather than flat ink, the version under it, and a short accent rule
-           that draws itself outward on open (Motion.RevealAcross). One
-           monochrome radial light sits behind it - light, not a glow, and the
-           only depth cue the hero gets, because a drop shadow on near-black
-           reads as a smudge.
-         * ONE primary action: Launch, as a centred violet pill - then FastFlags
-           and Settings as quiet links beneath it, split by a hairline. No
-           tiles, no boxes after the primary. Hierarchy is the single coloured
-           surface, never opacity and never a second shape competing with it.
-         * a hairline-separated FOOTER holding the always-visible Source picker
-           with Rescan and Browse. Both carry a MinWidth so neither truncates;
-           that is what fixes the clipped "Browse..." this screen used to ship.
-         * the STATUS line: accent dot, state in body ink, then the build
-           detail stepped down into the quiet ink.
-
-       ONE ACCENT, BUDGETED. ZoxHubAccent (#9C8CFF) is the only chroma here and
-       it appears in three roles: the primary edge, the hero rule, the status
-       dot. The pill edge is the same violet, deeper at rest so the CTA reads as one system. NavProbe enforces the budget (CheckAccentDiscipline),
-       because "keep it restrained" is not a thing the XAML parser enforces.
-
-       NO FAVICON on this screen. The wordmark is the brand here; the glyph
-       belongs to the window chrome elsewhere.
-
-       Sizing is fixed 640x400 - a launcher you glance at, not a canvas.
-
-       Typography: Inter first, then SF Pro Display (not bundled - not
-       redistributable), then Segoe UI Variable Display and Segoe UI. The
-       comma-separated family list IS WPF's fallback mechanism.
-
-       Symbol names are verified against the Wpf.Ui.dll SymbolRegular enum by
-       reflection. An unknown member is a hard XamlParseException at window
-       load while the build stays green. -->
-
-  <ui:FluentWindow.Resources>
-
-    <!-- ============ ink ============
-         A ladder of white ALPHAS rather than two grey steps. The spacing
-         between the levels is most of what makes small text look expensive, and
-         an alpha ladder also survives any skin underneath it. -->
-    <SolidColorBrush x:Key="ZoxInk" Color="#FFFFFFFF" />       <!-- 100% -->
-    <SolidColorBrush x:Key="ZoxInkBody" Color="#D1FFFFFF" />   <!--  82% -->
-    <SolidColorBrush x:Key="ZoxInkSoft" Color="#A3FFFFFF" />   <!--  64% -->
-    <SolidColorBrush x:Key="ZoxInkQuiet" Color="#75FFFFFF" />  <!--  46% -->
-
-    <!-- ============ the ONE accent ============
-         #9C8CFF is the brand violet this design was drawn against (DESIGN.md,
-         Window Z), and it is the only chroma on the whole screen. It appears in
-         exactly two roles at rest: the primary action's glyph, the hairline under the
-         version line and the status dot, plus a violet focus edge on the
-         primary that exists only while it holds keyboard focus.
-
-         This is the correction to the monochrome pass. DESIGN.md's own lesson
-         two sections up says "Colour says it: violet glyph for the primary,
-         soft near-white for the rest" - and then the monochrome rebuild shipped
-         with no accent anywhere, which is why hierarchy had to be carried by
-         empty black boxes. Restraint is two appearances at rest, not zero.
-
-         NavProbe asserts this budget (CheckAccentDiscipline) because "keep it
-         restrained" is not a thing any compiler enforces. -->
-    <SolidColorBrush x:Key="ZoxHubAccent" Color="#FF9C8CFF" />
-    <SolidColorBrush x:Key="ZoxHubAccentEdge" Color="#4A6C5CE7" />
-    <SolidColorBrush x:Key="ZoxHubAccentEdgeHot" Color="#8C9C8CFF" />
-
-    <!-- ============ card surfaces ============
-         SOLID, never a translucent film: a card floating over an arbitrary
-         user-picked skin is the "ugly half-transparent" look this replaces.
-         The fill is a two-stop vertical gradient rather than a flat grey - a
-         flat fill reads as a box, and the gradient is what makes it read as a
-         surface catching light from above. -->
-    <LinearGradientBrush x:Key="ZoxCardFill" StartPoint="0,0" EndPoint="0,1">
-      <GradientStop Color="#FF23232B" Offset="0" />
-      <GradientStop Color="#FF1A1A20" Offset="1" />
-    </LinearGradientBrush>
-    <LinearGradientBrush x:Key="ZoxCardFillHover" StartPoint="0,0" EndPoint="0,1">
-      <GradientStop Color="#FF2E2E38" Offset="0" />
-      <GradientStop Color="#FF212129" Offset="1" />
-    </LinearGradientBrush>
-    <LinearGradientBrush x:Key="ZoxCardFillPressed" StartPoint="0,0" EndPoint="0,1">
-      <GradientStop Color="#FF15151A" Offset="0" />
-      <GradientStop Color="#FF121217" Offset="1" />
-    </LinearGradientBrush>
-
-    <!-- Neutral hairline, for chrome that must not compete -->
-    <SolidColorBrush x:Key="ZoxCardEdge" Color="#26FFFFFF" />
-    <SolidColorBrush x:Key="ZoxCardEdgeHover" Color="#3DFFFFFF" />
-
-    <!-- ============ the PRIMARY action ============
-         Launch is the one thing this window is for, so it is the one thing on
-         it that is filled: a deep, desaturated violet gradient with a violet
-         edge - not a saturated gradient tile and not a glow stack (pass 3
-         rejected both as slop). Same footprint as anything it replaced: the
-         hierarchy comes from the fill, not from a second shape. -->
-    <LinearGradientBrush x:Key="ZoxPrimaryFill" StartPoint="0,0" EndPoint="0,1">
-      <GradientStop Color="#FF2C2342" Offset="0" />
-      <GradientStop Color="#FF222230" Offset="1" />
-    </LinearGradientBrush>
-    <LinearGradientBrush x:Key="ZoxPrimaryFillHover" StartPoint="0,0" EndPoint="0,1">
-      <GradientStop Color="#FF382E54" Offset="0" />
-      <GradientStop Color="#FF2A2C3C" Offset="1" />
-    </LinearGradientBrush>
-    <LinearGradientBrush x:Key="ZoxPrimaryFillPressed" StartPoint="0,0" EndPoint="0,1">
-      <GradientStop Color="#FF201A32" Offset="0" />
-      <GradientStop Color="#FF1A1B28" Offset="1" />
-    </LinearGradientBrush>
-    <SolidColorBrush x:Key="ZoxPrimaryEdge" Color="#996C5CE7" />
-    <SolidColorBrush x:Key="ZoxPrimaryEdgeHover" Color="#CC9C8CFF" />
-
-    <!-- The lit inner top edge: 1px of white at 9% along the top of a card.
-         This and the fill step are what replace a drop shadow. -->
-    <SolidColorBrush x:Key="ZoxSheenLine" Color="#17FFFFFF" />
-
-    <!-- Ambient light behind the wordmark. Monochrome, 7% at its centre: it is
-         a light, not a glow, and light is what stops the hero reading as a
-         logo pasted onto black. -->
-    <RadialGradientBrush x:Key="ZoxHeroGlow" GradientOrigin="0.5,0.5"
-                         Center="0.5,0.5" RadiusX="0.5" RadiusY="0.5">
-      <GradientStop Color="#12FFFFFF" Offset="0" />
-      <GradientStop Color="#00FFFFFF" Offset="1" />
-    </RadialGradientBrush>
-
-    <!-- The scrim over the artwork.
-         This was a FLAT #59000000, which is the single change that made the
-         skin read as haze: a flat scrim dims every part of the frame by the
-         same amount, so the artwork never has anywhere to be bright. It is a
-         gradient now, shaped by where things are read:
-           top strip and hero  ->  20-32%, so the violet actually shows
-           the open band       ->  20%: this is the artwork's moment
-           content bar         ->  44% then 86%, then near-solid under the
-                                   status line
-         Text contrast still wins over artwork; the ramp is shaped so that
-         nothing which has to be read sits where it is thin. -->
-    <LinearGradientBrush x:Key="ZoxSplashScrim" StartPoint="0,0" EndPoint="0,1">
-      <GradientStop Color="#52000000" Offset="0" />
-      <GradientStop Color="#45000000" Offset="0.26" />
-      <GradientStop Color="#33000000" Offset="0.44" />
-      <GradientStop Color="#70000000" Offset="0.58" />
-      <GradientStop Color="#DB000000" Offset="0.80" />
-      <GradientStop Color="#F2000000" Offset="1" />
-    </LinearGradientBrush>
-
-    <!-- ============ the wordmark gradient ============
-         Top-lit metal: white at the cap line, grey through the middle, black
-         at the base. Purely greyscale, so it keeps the hub monochrome. -->
-    <LinearGradientBrush x:Key="ZoxWordmarkGradient" StartPoint="0,0" EndPoint="0,1">
-      <GradientStop Color="#FFFFFFFF" Offset="0" />
-      <GradientStop Color="#FFD2D2D8" Offset="0.34" />
-      <GradientStop Color="#FF8E8E96" Offset="0.68" />
-      <GradientStop Color="#FF101013" Offset="1" />
-    </LinearGradientBrush>
-
-        <!-- ============ footer button (Rescan / Browse) ============
-         GHOST chrome, not a second set of tiles: transparent fill with a
-         neutral hairline, so the primary pill stays the only filled
-         control on the screen. Hover is a faint film, press a touch
-         deeper - the button never becomes a solid. MinWidth keeps the
-         label from being clipped by the star-sized picker beside it. -->
-    <Style x:Key="HubSecondaryButtonStyle" TargetType="ui:Button">
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="BorderThickness" Value="0" />
-      <Setter Property="Height" Value="34" />
-      <Setter Property="MinWidth" Value="72" />
-      <Setter Property="Cursor" Value="Hand" />
-      <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-      <Setter Property="Foreground" Value="{StaticResource ZoxInkSoft}" />
-      <Setter Property="FontSize" Value="12" />
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="ui:Button">
-            <Grid Background="Transparent">
-              <Border x:Name="Fill" CornerRadius="10" BorderThickness="1"
-                      Background="Transparent"
-                      BorderBrush="{StaticResource ZoxCardEdge}" />
-              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
-                                Margin="12,0" />
-            </Grid>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsEnabled" Value="False">
-                <Setter Property="Opacity" Value="0.4" />
-              </Trigger>
-              <Trigger Property="IsMouseOver" Value="True">
-                <Setter Property="Foreground" Value="{StaticResource ZoxInk}" />
-                <Setter TargetName="Fill" Property="Background" Value="#14FFFFFF" />
-                <Setter TargetName="Fill" Property="BorderBrush"
-                        Value="{StaticResource ZoxCardEdgeHover}" />
-              </Trigger>
-              <Trigger Property="IsPressed" Value="True">
-                <Setter TargetName="Fill" Property="Background" Value="#1EFFFFFF" />
-              </Trigger>
-              <Trigger Property="IsKeyboardFocused" Value="True">
-                <Setter Property="Foreground" Value="{StaticResource ZoxInk}" />
-                <Setter TargetName="Fill" Property="BorderBrush"
-                        Value="{StaticResource ZoxCardEdgeHover}" />
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-
-<!-- ============ primary action (Launch) ============
-         The ONLY filled control on the screen: a violet pill, darker and
-         deeper than any tile it replaced - not a saturated gradient, not
-         a glow stack (pass 3 rejected both as slop). The eye lands on one
-         coloured surface; everything else is ink. Hover lifts the fill a
-         step and brightens the edge, press darkens and scales a hair, Tab
-         focus lights the edge so keyboard users see where they are. -->
-    <Style x:Key="HubPrimaryStyle" TargetType="ui:Button">
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="BorderThickness" Value="0" />
-      <Setter Property="Height" Value="48" />
-      <Setter Property="Cursor" Value="Hand" />
-      <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-      <Setter Property="Foreground" Value="{StaticResource ZoxInk}" />
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="ui:Button">
-            <Grid x:Name="Root" Background="Transparent" RenderTransformOrigin="0.5,0.5">
-              <Border x:Name="Fill" CornerRadius="24" BorderThickness="1"
-                      Background="{StaticResource ZoxPrimaryFill}"
-                      BorderBrush="{StaticResource ZoxPrimaryEdge}" />
-              <Border CornerRadius="23,23,0,0" Height="1" Margin="1,1,1,0"
-                      VerticalAlignment="Top" IsHitTestVisible="False"
-                      Background="#22FFFFFF" />
-              <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-                <ui:SymbolIcon x:Name="Glyph" Symbol="PlayCircle20" FontSize="18"
-                               VerticalAlignment="Center"
-                               Foreground="{StaticResource ZoxInk}" />
-                <TextBlock Text="Launch Roblox" Margin="9,0,0,0" FontSize="14.5" FontWeight="SemiBold"
-                           VerticalAlignment="Center"
-                           Foreground="{StaticResource ZoxInk}" />
-              </StackPanel>
-            </Grid>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsEnabled" Value="False">
-                <Setter TargetName="Root" Property="Opacity" Value="0.4" />
-              </Trigger>
-              <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="Fill" Property="Background"
-                        Value="{StaticResource ZoxPrimaryFillHover}" />
-                <Setter TargetName="Fill" Property="BorderBrush"
-                        Value="{StaticResource ZoxPrimaryEdgeHover}" />
-              </Trigger>
-              <Trigger Property="IsPressed" Value="True">
-                <Setter TargetName="Fill" Property="Background"
-                        Value="{StaticResource ZoxPrimaryFillPressed}" />
-                <Setter TargetName="Root" Property="RenderTransform">
-                  <Setter.Value>
-                    <ScaleTransform ScaleX="0.98" ScaleY="0.98" />
-                  </Setter.Value>
-                </Setter>
-              </Trigger>
-              <Trigger Property="IsKeyboardFocused" Value="True">
-                <Setter TargetName="Fill" Property="BorderBrush"
-                        Value="{StaticResource ZoxPrimaryEdgeHover}" />
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-<!-- ============ secondary destinations (FastFlags / Settings) ============
-         Borderless centred links, not boxes. The Button's Foreground is the
-         only ink here (rest/hover/pressed), so both text and the icon inherit
-         it; Tab focus gets a faint film instead of a ring. -->
-    <Style x:Key="HubSecondaryLinkStyle" TargetType="ui:Button">
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="BorderThickness" Value="0" />
-      <Setter Property="Height" Value="30" />
-      <Setter Property="MinWidth" Value="120" />
-      <Setter Property="Cursor" Value="Hand" />
-      <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-      <Setter Property="Foreground" Value="{StaticResource ZoxInkSoft}" />
-      <Setter Property="FontSize" Value="12.5" />
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="ui:Button">
-            <Border x:Name="Bg" CornerRadius="8" Background="Transparent" Padding="10,3">
-              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsEnabled" Value="False">
-                <Setter Property="Opacity" Value="0.4" />
-              </Trigger>
-              <Trigger Property="IsMouseOver" Value="True">
-                <Setter Property="Foreground" Value="{StaticResource ZoxInk}" />
-                <Setter TargetName="Bg" Property="Background" Value="#14FFFFFF" />
-              </Trigger>
-              <Trigger Property="IsPressed" Value="True">
-                <Setter Property="Foreground" Value="{StaticResource ZoxInk}" />
-                <Setter TargetName="Bg" Property="Background" Value="#1EFFFFFF" />
-              </Trigger>
-              <Trigger Property="IsKeyboardFocused" Value="True">
-                <Setter Property="Foreground" Value="{StaticResource ZoxInk}" />
-                <Setter TargetName="Bg" Property="Background" Value="#14FFFFFF" />
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-
-    <!-- ============ quiet link (About / Donate) ============
-         No box at rest, a faint film on hover. -->
-    <Style x:Key="HubLinkStyle" TargetType="ui:Button">
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="BorderThickness" Value="0" />
-      <Setter Property="Padding" Value="9,5" />
-      <Setter Property="Cursor" Value="Hand" />
-      <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-      <Setter Property="Foreground" Value="{StaticResource ZoxInkBody}" />
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="ui:Button">
-            <Border x:Name="Bg" CornerRadius="8" Background="Transparent"
-                    Padding="{TemplateBinding Padding}">
-              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="Bg" Property="Background" Value="#14FFFFFF" />
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-  </ui:FluentWindow.Resources>
-
-  <Grid Background="#000000">
+  <Grid Background="{StaticResource SurfaceBase}">
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto" />
       <RowDefinition Height="*" />
     </Grid.RowDefinitions>
 
-    <!-- ============ skin (the visual event) ============
-         Artwork-forward: the skin runs hot (SkinStrength, in the code-behind)
-         and the scrim is a gradient, not the flat 35% this used to carry. -->
+    <!-- Toasts: same surface as in the manager. Top-right on the hub - the
+         footer already carries the launch buttons and the status line, and a
+         toast that covered either would be a toast in the way. -->
+    <app:ToastHost Grid.RowSpan="2" Panel.ZIndex="40"
+                   HorizontalAlignment="Right" VerticalAlignment="Top"
+                   Margin="0,56,16,0" />
+
+    <!-- Skip link for accessibility -->
+    <Button x:Name="SkipLink" Grid.Row="0" Content="Skip to content"
+            Style="{StaticResource ZoxSkipLink}"
+            Click="OnSkipToContent" HorizontalAlignment="Left" />
+
+    <!-- Optional artwork; Skin collapses it entirely in pure mode. -->
     <Image x:Name="SkinImage" Grid.Row="0" Grid.RowSpan="2"
-           Stretch="UniformToFill" SnapsToDevicePixels="True" />
-    <Rectangle Grid.Row="0" Grid.RowSpan="2"
+           Stretch="UniformToFill" SnapsToDevicePixels="True"
+           IsHitTestVisible="False" Opacity="0" />
+    <Rectangle Grid.Row="0" Grid.RowSpan="2" IsHitTestVisible="False"
                Fill="{StaticResource ZoxSplashScrim}" />
 
-    <!-- ============ top strip ============ -->
-    <Grid Grid.Row="0">
+    <!-- Top strip: drag area + titlebar. About/Donate live under the version
+         line in the body now - they are content links, not chrome, and the
+         right-hand edge next to the caption buttons read as a toolbar. -->
+    <Grid Grid.Row="0" Height="48">
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="*" />
-        <ColumnDefinition Width="Auto" />
         <ColumnDefinition Width="Auto" />
       </Grid.ColumnDefinitions>
 
       <Border x:Name="DragStrip" Grid.Column="0" Background="Transparent"
               MouseLeftButtonDown="OnDragStripMouseDown" />
 
-      <StackPanel x:Name="TopLinks" Grid.Column="1" Orientation="Horizontal"
-                  VerticalAlignment="Center" Margin="0,2,4,0">
-        <ui:Button Style="{StaticResource HubLinkStyle}" Click="OnAbout"
-                   ToolTip="About Zox">
-          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-            <ui:SymbolIcon Symbol="Info20" FontSize="13"
-                           Foreground="{StaticResource ZoxInkSoft}"
-                           VerticalAlignment="Center" />
-            <TextBlock Text="About" Margin="6,0,0,0" FontSize="12.5"
-                       VerticalAlignment="Center"
-                       Foreground="{StaticResource ZoxInkBody}" />
-          </StackPanel>
-        </ui:Button>
-        <ui:Button Style="{StaticResource HubLinkStyle}" Click="OnDonate"
-                   Margin="2,0,0,0" ToolTip="Support Zox">
-          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-            <ui:SymbolIcon Symbol="Heart20" FontSize="13"
-                           Foreground="{StaticResource ZoxInkSoft}"
-                           VerticalAlignment="Center" />
-            <TextBlock Text="Donate" Margin="6,0,0,0" FontSize="12.5"
-                       VerticalAlignment="Center"
-                       Foreground="{StaticResource ZoxInkBody}" />
-          </StackPanel>
-        </ui:Button>
-      </StackPanel>
-
-      <ui:TitleBar Grid.Column="2" Title=""
+      <!-- WPF-UI draws its caption buttons 30px tall and TOP-ALIGNED inside
+           the titlebar. A 30px bar centred in the 48px strip keeps the
+           captions on the same centre line as the rest of the header. -->
+      <ui:TitleBar Grid.Column="1" Title="" Height="30" VerticalAlignment="Center"
                    ShowMinimize="True" ShowMaximize="False" ShowClose="True" />
     </Grid>
-<!-- ============ body ============ -->
-    <!-- ============ body ============
-         The hero is pinned to the TOP and the content bar to the BOTTOM, with
-         an empty star row between them. That empty row is the point of the whole
-         layout: it is where the artwork gets to be the visual event with
-         nothing on top of it. Centring the hero, as this screen used to, splits
-         the difference and leaves no clear band of anything. -->
-    <Grid Grid.Row="1">
-      <Grid.RowDefinitions>
-        <RowDefinition Height="Auto" />
-        <RowDefinition Height="*" />
-        <RowDefinition Height="Auto" />
-        <RowDefinition Height="Auto" />
-        <RowDefinition Height="Auto" />
-      </Grid.RowDefinitions>
 
-      <!-- ============ hero ============
-           The brand lock-up: wordmark, version, and a short accent rule that
-           draws itself in on open (Motion.RevealAcross). One soft monochrome
-           light sits behind it - light, not a glow, and the only depth cue the
-           hero gets, because a shadow on near-black reads as a smudge. -->
-      <Grid Grid.Row="0" Margin="0,8,0,0">
-        <Ellipse x:Name="HeroGlow" Width="392" Height="176" IsHitTestVisible="False"
-                 HorizontalAlignment="Center" VerticalAlignment="Center"
-                 Fill="{StaticResource ZoxHeroGlow}" />
+    <!-- Body: ONE vertically centred stack.
+         The old grid put a flexible spacer between the hero and the actions,
+         which is what punched a hole through the middle of the launcher and
+         pushed the footer into the bottom margin. Fixed rhythm, centred as a
+         block: mark, rule, action, links, footer. -->
+    <StackPanel Grid.Row="1" VerticalAlignment="Center"
+                Margin="{StaticResource PageMargin}">
+
+      <!-- ============ HERO ============ -->
+      <Grid>
+        <!-- The 380x180 "ambient glow" ellipse used to live here. Its fill is
+             Transparent (Precision Dark has no glow), but it still reserved
+             180px of layout height and vertically centred the wordmark inside
+             that empty box - which is where the dead space above the hero came
+             from. Deleting it hands the slack to the flexible spacer. -->
         <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+          <!-- Wordmark with metal gradient -->
           <Path x:Name="WordMarkPath"
                 Data="{StaticResource ZoxWordmarkGeometry}"
                 Fill="{StaticResource ZoxWordmarkGradient}"
-                Width="204" Height="70"
+                Width="176" Height="60"
                 Stretch="Uniform"
                 HorizontalAlignment="Center" />
+
+          <!-- Version: machine-facing, so mono. No rule under it: a 40px
+               hairline that matched nothing read as a stray underline on the
+               version text (the owner flagged it as a rendering glitch). -->
           <TextBlock x:Name="VersionText" Text="Version 0.0.0"
-                     HorizontalAlignment="Center" Margin="0,15,0,0"
-                     FontSize="11.5"
-                     Foreground="{StaticResource ZoxInkSoft}" />
-          <Rectangle x:Name="HeroRule" Width="34" Height="2" Margin="0,13,0,0"
-                     RadiusX="1" RadiusY="1"
-                     HorizontalAlignment="Center"
-                     Fill="{StaticResource ZoxHubAccent}" />
+                     HorizontalAlignment="Center" Margin="0,12,0,0"
+                     Style="{StaticResource ZoxMonoSmall}" />
+
+          <!-- The links moved here, centred under the version line. In the
+               top strip they were pinned to the right edge beside the caption
+               buttons, which read as window chrome instead of as content. -->
+          <StackPanel x:Name="TopLinks" Orientation="Horizontal"
+                      HorizontalAlignment="Center" Margin="0,12,0,0">
+            <ui:Button Style="{StaticResource ZoxButtonGhost}" Click="OnAbout"
+                       ToolTip="About Zox" Padding="10,0" MinWidth="0" Height="28">
+              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <ui:SymbolIcon Symbol="Info16" FontSize="14" VerticalAlignment="Center" />
+                <TextBlock Text="About" FontSize="12" VerticalAlignment="Center" Margin="6,0,0,0" />
+              </StackPanel>
+            </ui:Button>
+            <ui:Button Style="{StaticResource ZoxButtonGhost}" Click="OnDonate"
+                       ToolTip="Support Zox" Padding="10,0" MinWidth="0" Height="28">
+              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <ui:SymbolIcon Symbol="Heart16" FontSize="14" VerticalAlignment="Center" />
+                <TextBlock Text="Donate" FontSize="12" VerticalAlignment="Center" Margin="6,0,0,0" />
+              </StackPanel>
+            </ui:Button>
+          </StackPanel>
         </StackPanel>
       </Grid>
 
-      <!-- ============ the action ============
-           One primary CTA, centred, with the two secondary destinations as
-           quiet links beneath it, split by a hairline. No tiles, no boxes
-           after the primary: the hierarchy is the single light surface, and
-           everything else is ink. Sits against a scrim already 80%+ opaque
-           here, so the artwork shows in the gutters without fighting labels. -->
-      <StackPanel Grid.Row="2" Margin="20,2,20,4">
-        <ui:Button x:Name="CardLaunch" Style="{StaticResource HubPrimaryStyle}"
-                   Width="300" HorizontalAlignment="Center"
-                   Click="OnLaunch" ToolTip="Start Roblox from the selected source" />
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,6,0,0">
-          <ui:Button x:Name="CardFlags" Style="{StaticResource HubSecondaryLinkStyle}"
-                     Click="OnOpenFlags" ToolTip="Open the FastFlag manager">
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-              <ui:SymbolIcon Symbol="Flag24" FontSize="14" VerticalAlignment="Center" />
-              <TextBlock Text="FastFlags" Margin="7,0,0,0" VerticalAlignment="Center" />
-            </StackPanel>
-          </ui:Button>
-          <Rectangle Width="1" Height="12" VerticalAlignment="Center" Margin="10,0"
-                     Fill="#2EFFFFFF" />
-          <ui:Button x:Name="CardSettings" Style="{StaticResource HubSecondaryLinkStyle}"
-                     Click="OnOpenSettings" ToolTip="Open settings">
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-              <ui:SymbolIcon Symbol="Settings20" FontSize="14" VerticalAlignment="Center" />
-              <TextBlock Text="Settings" Margin="7,0,0,0" VerticalAlignment="Center" />
-            </StackPanel>
-          </ui:Button>
+      <!-- ============ PRIMARY ACTION ============ -->
+      <StackPanel HorizontalAlignment="Center" Margin="0,20,0,0">
+        <ui:Button x:Name="CardLaunch" Style="{StaticResource ZoxButtonPrimary}"
+                   Width="240" Height="44"
+                   Click="OnLaunch" ToolTip="Start Roblox from the selected source">
+          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <ui:SymbolIcon Symbol="PlayCircle20" FontSize="20" VerticalAlignment="Center"
+                           Foreground="{StaticResource ZoxPrimaryActionTextBrush}" />
+            <TextBlock Text="Launch Roblox" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"
+                       Margin="10,0,0,0"
+                       Foreground="{StaticResource ZoxPrimaryActionTextBrush}" />
+          </StackPanel>
+        </ui:Button>
+      </StackPanel>
+
+      <!-- ============ SECONDARY LINKS ============ -->
+      <StackPanel HorizontalAlignment="Center" Margin="0,6,0,0" Orientation="Horizontal">
+        <ui:Button x:Name="CardFlags" Style="{StaticResource ZoxButtonGhost}"
+                   Click="OnOpenFlags" ToolTip="Open the Flag Manager" Padding="12,6" MinWidth="0">
+          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <ui:SymbolIcon Symbol="Flag24" FontSize="16" VerticalAlignment="Center" />
+            <TextBlock Text="Flag Manager" FontSize="12.5" VerticalAlignment="Center" Margin="6,0,0,0" />
+          </StackPanel>
+        </ui:Button>
+
+        <Rectangle Width="1" Height="16" VerticalAlignment="Center" Margin="12,0"
+                   Fill="{StaticResource DividerBrush}" />
+
+        <ui:Button x:Name="CardSettings" Style="{StaticResource ZoxButtonGhost}"
+                   Click="OnOpenSettings" ToolTip="Open settings" Padding="12,6" MinWidth="0">
+          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <ui:SymbolIcon Symbol="Settings16" FontSize="16" VerticalAlignment="Center" />
+            <TextBlock Text="Settings" FontSize="12.5" VerticalAlignment="Center" Margin="6,0,0,0" />
+          </StackPanel>
+        </ui:Button>
+
+        <Rectangle Width="1" Height="16" VerticalAlignment="Center" Margin="12,0"
+                   Fill="{StaticResource DividerBrush}" />
+
+        <ui:Button x:Name="CardQuickInject" Style="{StaticResource ZoxButtonGhost}"
+                   Click="OnQuickInject" ToolTip="Inject your saved flags into the Roblox that is already running" Padding="12,6" MinWidth="0">
+          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <ui:SymbolIcon Symbol="Rocket16" FontSize="16" VerticalAlignment="Center" />
+            <TextBlock Text="Quick inject" FontSize="12.5" VerticalAlignment="Center" Margin="6,0,0,0" />
+          </StackPanel>
+        </ui:Button>
+      </StackPanel>
+
+      <!-- ============ FOOTER: source picker + status ============
+           The status line lives INSIDE this block on purpose. As a sixth grid
+           row it pushed the hub ~24px over budget and landed in the window's
+           bottom page margin (measured: bottom 452 of 460), so the one line
+           that explains what happened hugged the window edge. Inside the
+           footer it simply shortens the flexible spacer above it. -->
+      <Border Margin="0,22,0,0" Padding="0,14,0,0"
+              BorderThickness="0,1,0,0" BorderBrush="{StaticResource DividerBrush}">
+        <StackPanel>
+          <Grid x:Name="SourceRow">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <TextBlock Grid.Column="0" Text="Source"
+                       FontSize="12" Foreground="{StaticResource TextSecondary}"
+                       VerticalAlignment="Center" Margin="0,0,12,0" />
+
+            <ComboBox x:Name="SourceCombo" Grid.Column="1" Margin="0,0,12,0"
+                      Height="36" VerticalContentAlignment="Center"
+                      Style="{StaticResource ZoxComboBox}"
+                      SelectionChanged="OnSourceChanged"
+                      ToolTip="Which Roblox installation to launch" />
+
+            <ui:Button Grid.Column="2" Content="Rescan"
+                       Style="{StaticResource ZoxButtonSecondary}"
+                       Height="36" MinWidth="76"
+                       Click="OnRescan" ToolTip="Look for installs again" />
+
+            <ui:Button Grid.Column="3" Content="Browse"
+                       Style="{StaticResource ZoxButtonSecondary}"
+                       Height="36" MinWidth="76"
+                       Margin="12,0,0,0"
+                       Click="OnBrowse" ToolTip="Use a RobloxPlayerBeta.exe elsewhere" />
+          </Grid>
+
+          <!-- One TextBlock, not a dot shape beside a label: a 6px Ellipse
+               centred against a 17px line box drifts up to a device pixel at
+               fractional DPI (the owner saw it sitting low). Runs share one
+               baseline, so the dot is centred by the font itself on every
+               display. -->
+          <TextBlock x:Name="StatusRow" Margin="0,10,0,0"
+                     Style="{StaticResource ZoxBodySmall}"
+                     VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
+            <Run x:Name="StatusDotRun" Text="•" FontSize="14"
+                 Foreground="{StaticResource TextTertiary}" /><Run Text="&#160;&#160;" /><Run x:Name="StatusLabelRun" Text="Ready"
+                 Foreground="{StaticResource TextSecondary}" /><Run x:Name="DetailRun" FontSize="11.5"
+                 Foreground="{StaticResource TextTertiary}" />
+          </TextBlock>
         </StackPanel>
-      </StackPanel>
-<!-- ============ footer ============
-           A hairline separates content from chrome, the way a real app footer
-           does. The install picker is ALWAYS visible here: it used to appear on
-           click, which grew this row, starved the centre row and sheared the top
-           off the wordmark - NavProbe still asserts that it cannot happen again.
-
-           Rescan / Browse keep their text labels rather than becoming glyphs,
-           which is what fixes the truncated "Browse..." in the old build: the
-           picker is star-sized and the buttons carry a MinWidth. -->
-      <Border Grid.Row="3" Margin="20,0,20,0" Padding="0,11,0,0"
-              BorderThickness="0,1,0,0" BorderBrush="#26FFFFFF">
-        <Grid x:Name="SourceRow">
-          <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="Auto" />
-            <ColumnDefinition Width="*" />
-            <ColumnDefinition Width="Auto" />
-            <ColumnDefinition Width="Auto" />
-          </Grid.ColumnDefinitions>
-
-          <TextBlock Grid.Column="0" Text="Source" FontSize="11.5"
-                     VerticalAlignment="Center"
-                     Foreground="{StaticResource ZoxInkQuiet}" />
-          <ComboBox x:Name="SourceCombo" Grid.Column="1" Margin="10,0,0,0"
-                    Height="34" VerticalContentAlignment="Center" FontSize="12.5"
-                    Background="Transparent"
-                    BorderBrush="{StaticResource ZoxCardEdge}"
-                    SelectionChanged="OnSourceChanged"
-                    ToolTip="Which Roblox installation to launch" />
-          <ui:Button Grid.Column="2" Content="Rescan" Margin="8,0,0,0"
-                     Style="{StaticResource HubSecondaryButtonStyle}"
-                     Click="OnRescan" ToolTip="Look for installs again" />
-          <ui:Button Grid.Column="3" Content="Browse" Margin="8,0,0,0"
-                     Style="{StaticResource HubSecondaryButtonStyle}"
-                     Click="OnBrowse" ToolTip="Use a RobloxPlayerBeta.exe elsewhere" />
-        </Grid>
       </Border>
-
-      <!-- ============ status ============
-           Left-aligned against the footer margin, with the state in body ink and
-           the build detail stepped down behind it. "Ready." centred in the middle
-           of the window was a label with nothing to attach to. -->
-      <StackPanel x:Name="StatusRow" Grid.Row="4" Orientation="Horizontal"
-                  Margin="20,9,20,14">
-        <Ellipse Width="6" Height="6" VerticalAlignment="Center" Margin="0,0,0,0"
-                 Fill="{StaticResource ZoxHubAccent}" />
-        <TextBlock x:Name="StatusText" Margin="8,0,0,0" FontSize="11.5"
-                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
-                   Foreground="{StaticResource ZoxInkBody}" />
-        <TextBlock x:Name="DetailText" Margin="7,0,0,0" FontSize="11.5"
-                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
-                   Foreground="{StaticResource ZoxInkQuiet}" />
-      </StackPanel>
-    </Grid>
+    </StackPanel>
   </Grid>
 </ui:FluentWindow>

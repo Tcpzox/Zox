@@ -2,41 +2,37 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
-  <Grid Margin="34,24,34,20">
+
+  <Grid Margin="{StaticResource PageMargin}">
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto" />
       <RowDefinition Height="*" />
       <RowDefinition Height="Auto" />
     </Grid.RowDefinitions>
 
-    <!-- header -->
+    <!-- Header -->
     <Grid Grid.Row="0">
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="*" />
         <ColumnDefinition Width="Auto" />
       </Grid.ColumnDefinitions>
       <StackPanel Grid.Column="0">
-        <TextBlock Style="{StaticResource ZoxPageHeading}" Text="+ Presets" />
+        <TextBlock Style="{StaticResource ZoxPageHeading}" Text="Presets" />
         <TextBlock Style="{StaticResource ZoxPageSubtitle}"
                    Text="Save a flag set, load it back later." />
       </StackPanel>
       <ui:Button Grid.Column="1" Content="Refresh" VerticalAlignment="Center"
-                 Click="OnRefresh" />
+                 Style="{StaticResource ZoxButtonSecondary}"
+                 Click="OnRefresh" Height="36" MinWidth="110" />
     </Grid>
 
-    <!--
-         Everything below scrolls as one stack. The previous layout used a
-         hardcoded Margin to push the list card clear of the save card, which
-         left a large empty box once the list collapsed — the margin did not
-         know the card above it was shorter than it assumed.
-      -->
-    <ScrollViewer Grid.Row="1" Margin="0,20,0,0" Padding="0,0,26,0"
+    <ScrollViewer Grid.Row="1" Margin="0,24,0,0" Padding="0,0,8,24"
                   VerticalScrollBarVisibility="Auto">
       <StackPanel>
 
-        <!-- save -->
-        <Border Style="{StaticResource ZoxCard}" Padding="20,16">
-          <Grid>
+        <!-- Save current flags as a preset -->
+        <Border Style="{StaticResource ZoxCard}" Margin="0,0,0,16">
+          <Grid Margin="20,16">
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="*" />
               <ColumnDefinition Width="Auto" />
@@ -45,50 +41,56 @@
               <TextBlock Style="{StaticResource ZoxRowTitle}"
                          Text="Save current flags as a preset" />
               <TextBlock x:Name="CurrentCountText" Style="{StaticResource ZoxRowDescription}"
-                         Text="Saves every flag in the FastFlags list." />
+                         Text="Saves every flag in your Flag Manager list." />
             </StackPanel>
             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-              <!-- WPF-UI 3.0.5's TextBox has NO Watermark property, so the hint is a
-                 TextBlock layered underneath and hidden as soon as there is text. -->
-              <Grid Width="180" VerticalAlignment="Center">
-                <TextBlock x:Name="NameHint" Text="Preset name" Margin="10,0,0,0"
+              <Grid Width="200" VerticalAlignment="Center">
+                <TextBlock x:Name="NameHint" Text="Preset name" Margin="14,0,0,0"
                            VerticalAlignment="Center" IsHitTestVisible="False"
-                           FontSize="13"
-                           Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
-                <TextBox x:Name="NewPresetName" Padding="9,7" FontSize="13"
+                           Style="{StaticResource ZoxCaption}" />
+                <!-- Transparent fill: the name hint sits under this box. -->
+                <TextBox x:Name="NewPresetName" Padding="12,7" FontSize="13.5"
+                         Background="Transparent"
+                         Style="{StaticResource ZoxTextBox}"
                          TextChanged="OnNameChanged"
                          ToolTip="Letters, numbers, spaces, - _ ( ) and ." />
               </Grid>
-              <ui:Button Content="Save" Margin="8,0,0,0" Appearance="Primary"
-                         VerticalAlignment="Center" Click="OnSave" />
+              <ui:Button Content="Save" VerticalAlignment="Center"
+                         Style="{StaticResource ZoxButtonPrimary}"
+                         Click="OnSave" Height="36" MinWidth="100" Margin="12,0,0,0" />
             </StackPanel>
           </Grid>
         </Border>
 
-        <!-- saved presets -->
-        <Border Style="{StaticResource ZoxCard}" Margin="0,16,0,0" Padding="0">
+        <!-- Saved presets list -->
+        <Border Style="{StaticResource ZoxCard}" Margin="0,0,0,16">
           <StackPanel>
-            <Border Padding="20,14" BorderThickness="0,0,0,1"
-                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+            <Border Margin="20,14,20,0" Padding="0,0,0,14" BorderThickness="0,0,0,1"
+                    BorderBrush="{StaticResource CardBorder}">
               <Grid>
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition Width="*" />
                   <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <TextBlock Grid.Column="0" Style="{StaticResource ZoxSectionLabel}"
-                           Text="SAVED PRESETS" />
+                           Text="Saved presets" />
                 <TextBlock x:Name="ListCountText" Grid.Column="1"
                            Style="{StaticResource ZoxSectionLabel}" />
               </Grid>
             </Border>
 
-            <ListBox x:Name="PresetList" Background="Transparent" BorderThickness="0"
-                     MaxHeight="300"
-                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                     Visibility="Collapsed">
-              <ListBox.ItemTemplate>
+            <!-- An ItemsControl, not a ListBox: the row itself is not a control
+                 here. A preset is acted on through its three buttons, so a
+                 hover/selection wash on the row promised a click that did
+                 nothing. The ScrollViewer keeps long lists bounded. -->
+            <ScrollViewer x:Name="PresetScroller" MaxHeight="400"
+                          VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled"
+                          Visibility="Collapsed">
+              <ItemsControl x:Name="PresetList" Background="Transparent" Margin="0,0,0,4">
+              <ItemsControl.ItemTemplate>
                 <DataTemplate>
-                  <Grid Margin="4,8">
+                  <Grid Margin="20,12" Height="64">
                     <Grid.ColumnDefinitions>
                       <ColumnDefinition Width="*" />
                       <ColumnDefinition Width="Auto" />
@@ -98,47 +100,52 @@
 
                     <StackPanel Grid.Column="0" VerticalAlignment="Center">
                       <TextBlock Text="{Binding Name}" FontSize="13.5" FontWeight="SemiBold"
-                                 Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                 Foreground="{StaticResource TextPrimary}" />
                       <TextBlock Text="{Binding Detail}" FontSize="11.5" Margin="0,2,0,0"
-                                 Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                 Foreground="{StaticResource TextTertiary}" />
                     </StackPanel>
 
-                    <ui:Button Grid.Column="1" Content="Replace" Margin="8,0,0,0"
+                    <!-- Three actions on one row, one style. They used to be
+                         filled / ghost / outline with three text colours, which
+                         read as three different kinds of control. -->
+                    <ui:Button Grid.Column="1" Content="Replace" Margin="12,0,0,0"
                                VerticalAlignment="Center" Tag="{Binding}"
+                               Style="{StaticResource ZoxButtonSecondary}"
                                Click="OnLoadReplace"
-                               ToolTip="Make this preset your whole flag list" />
-                    <ui:Button Grid.Column="2" Content="Merge" Margin="6,0,0,0"
+                               ToolTip="Make this preset your whole flag list" Height="32" MinWidth="84" />
+                    <ui:Button Grid.Column="2" Content="Merge" Margin="8,0,0,0"
                                VerticalAlignment="Center" Tag="{Binding}"
+                               Style="{StaticResource ZoxButtonSecondary}"
                                Click="OnLoadMerge"
-                               ToolTip="Add these to your list, keeping what is already there" />
-                    <ui:Button Grid.Column="3" Content="Delete" Margin="6,0,0,0"
+                               ToolTip="Add these to your list, keeping what is already there" Height="32" MinWidth="84" />
+                    <ui:Button Grid.Column="3" Content="Delete" Margin="8,0,0,0"
                                VerticalAlignment="Center" Tag="{Binding}"
+                               Style="{StaticResource ZoxButtonSecondary}"
                                Click="OnDelete"
-                               ToolTip="Delete this preset" />
+                               ToolTip="Delete this preset" Height="32" MinWidth="84" />
                   </Grid>
                 </DataTemplate>
-              </ListBox.ItemTemplate>
-            </ListBox>
+              </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
 
-            <!-- empty state. Without this the card is a 300px void. -->
-            <StackPanel x:Name="EmptyState" Margin="24,28,24,30">
-              <ui:SymbolIcon Symbol="Bookmark20" FontSize="26" HorizontalAlignment="Center"
-                             Foreground="{StaticResource ZoxAccentBrush}" />
-              <TextBlock Text="No presets saved yet" Margin="0,12,0,0"
-                         FontSize="13.5" FontWeight="SemiBold"
+            <!-- Empty state -->
+            <StackPanel x:Name="EmptyState" Margin="24,32,24,36">
+              <ui:SymbolIcon Symbol="Bookmark20" FontSize="32" HorizontalAlignment="Center"
+                             Foreground="{StaticResource TextTertiary}" />
+              <TextBlock Text="No presets saved yet" FontSize="18" FontWeight="SemiBold"
                          HorizontalAlignment="Center"
-                         Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-              <TextBlock Margin="0,6,0,0" MaxWidth="380" TextAlignment="Center"
-                         TextWrapping="Wrap" FontSize="12"
-                         Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                         Text="Save your FastFlags list under a name above, and it will show up here." />
+                         Foreground="{StaticResource TextPrimary}" Margin="0,16,0,0" />
+              <TextBlock MaxWidth="380" TextAlignment="Center" TextWrapping="Wrap"
+                         Style="{StaticResource ZoxRowDescription}"
+                         Text="Save your Flag Manager list under a name above, and it will show up here." />
             </StackPanel>
           </StackPanel>
         </Border>
 
-        <!-- vanta import -->
-        <Border Style="{StaticResource ZoxCard}" Margin="0,16,0,0" Padding="20,16">
-          <Grid>
+        <!-- Import from Python injector (Vanta) -->
+        <Border Style="{StaticResource ZoxCard}" Margin="0,0,0,16">
+          <Grid Margin="20,16">
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="*" />
               <ColumnDefinition Width="Auto" />
@@ -150,14 +157,15 @@
                          Text="One-time migration of flags, presets, offsets and settings." />
             </StackPanel>
             <ui:Button Grid.Column="1" Content="Import…" VerticalAlignment="Center"
-                       Click="OnImportVanta" />
+                       Style="{StaticResource ZoxButtonSecondary}"
+                       Click="OnImportVanta" Height="36" MinWidth="100" />
           </Grid>
         </Border>
+
       </StackPanel>
     </ScrollViewer>
 
-    <TextBlock x:Name="StatusText" Grid.Row="2" Margin="2,14,0,0"
-               TextWrapping="Wrap" FontSize="12"
-               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+    <TextBlock x:Name="StatusText" Grid.Row="2" Margin="0,16,0,0"
+               TextWrapping="Wrap" Style="{StaticResource ZoxCaption}" />
   </Grid>
 </UserControl>
