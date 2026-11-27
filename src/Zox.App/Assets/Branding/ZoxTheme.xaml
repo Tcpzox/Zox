@@ -1,0 +1,1308 @@
+﻿<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"><!-- ==================================================================
+     Zox Design System — Precision Dark v2.0 (2026-11-23)
+
+     This file is the single source of truth for all visual tokens and base styles.
+     Merged AFTER WPF-UI's ThemesDictionary in App.xaml so these definitions win.
+
+     Design Principles:
+     - PURE BLACK CANVAS: #000000 default; tonal surfaces carry depth, not shadows
+     - HAIRLINE STRUCTURE: 1px white 8% edges; no resting-card shadow or gradient
+     - WHITE PRIMARY ACTION: #F4F4F5 fill with a near-black label
+     - ONE BLUE: #6AA6FF for links, focus and selection, #2563EB for solid fills
+     - RADII 6/8/12/16; Geist when bundled, Segoe UI Variable otherwise
+     ================================================================== -->
+
+  <!-- ==================================================================
+       BRAND ACCENT — Precision Dark: one blue, and nothing else
+       #6AA6FF links/focus/selection, #7DB2FF inline links,
+       #2563EB solid fill with white text. White is the primary action.
+       ================================================================== -->
+  <Color x:Key="ZoxAccentColor">#6AA6FF</Color>
+  <Color x:Key="ZoxAccentLightColor">#7DB2FF</Color>
+  <Color x:Key="ZoxAccentDimColor">#246AA6FF</Color>
+
+  <SolidColorBrush x:Key="ZoxAccentBrush" Color="{StaticResource ZoxAccentColor}" />
+  <SolidColorBrush x:Key="ZoxAccentLightBrush" Color="{StaticResource ZoxAccentLightColor}" />
+  <SolidColorBrush x:Key="ZoxAccentDimBrush" Color="{StaticResource ZoxAccentDimColor}" />
+
+  <!-- Solid accent fill (white label) and the soft selection wash. -->
+  <SolidColorBrush x:Key="ZoxAccentStrongBrush" Color="#2563EB" />
+  <SolidColorBrush x:Key="ZoxAccentStrongHoverBrush" Color="#1D4ED8" />
+  <SolidColorBrush x:Key="ZoxAccentSoftBrush" Color="#246AA6FF" />
+
+  <!-- Primary action: white fill, near-black label. No blue button bodies. -->
+  <SolidColorBrush x:Key="ZoxPrimaryActionBrush" Color="#F4F4F5" />
+  <SolidColorBrush x:Key="ZoxPrimaryActionHoverBrush" Color="#E4E4E7" />
+  <SolidColorBrush x:Key="ZoxPrimaryActionActiveBrush" Color="#D4D4D8" />
+  <SolidColorBrush x:Key="ZoxPrimaryActionTextBrush" Color="#0A0A0B" />
+
+  <!-- WPF-UI Accent Override (the part that actually matters) -->
+  <Color x:Key="SystemAccentColor">#6AA6FF</Color>
+  <Color x:Key="SystemAccentColorPrimary">#7DB2FF</Color>
+  <Color x:Key="SystemAccentColorSecondary">#6AA6FF</Color>
+  <Color x:Key="SystemAccentColorTertiary">#2563EB</Color>
+
+  <SolidColorBrush x:Key="SystemAccentColorBrush" Color="#6AA6FF" />
+  <SolidColorBrush x:Key="SystemAccentColorPrimaryBrush" Color="#7DB2FF" />
+  <SolidColorBrush x:Key="SystemAccentColorSecondaryBrush" Color="#6AA6FF" />
+  <SolidColorBrush x:Key="SystemAccentColorTertiaryBrush" Color="#2563EB" />
+
+  <SolidColorBrush x:Key="AccentFillColorDefaultBrush" Color="#2563EB" />
+  <SolidColorBrush x:Key="AccentFillColorSecondaryBrush" Color="#1D4ED8" />
+  <SolidColorBrush x:Key="AccentFillColorTertiaryBrush" Color="#0B5FD6" />
+  <SolidColorBrush x:Key="AccentFillColorDisabledBrush" Color="#3A3A40" />
+  <SolidColorBrush x:Key="AccentTextFillColorPrimaryBrush" Color="#FFFFFF" />
+  <SolidColorBrush x:Key="AccentTextFillColorSecondaryBrush" Color="#EDEDEF" />
+  <SolidColorBrush x:Key="AccentTextFillColorTertiaryBrush" Color="#C9C9D0" />
+  <SolidColorBrush x:Key="AccentFillColorSelectedTextBackgroundBrush" Color="#2563EB" />
+
+  <!-- NavigationView selected state: MONOCHROME. One near-black fill and a
+       white label, no indicator bar. The blue bar was the loudest "Windows app"
+       tell on the whole shell: a developer-tool rail points at the current page
+       with contrast, not with a coloured stripe. Blue is now reserved for
+       focus and links (see the ground rules at the top of this file). -->
+  <SolidColorBrush x:Key="NavigationViewSelectionIndicatorForeground" Color="#00000000" />
+  <SolidColorBrush x:Key="NavigationViewItemBackgroundSelected" Color="#141416" />
+  <SolidColorBrush x:Key="NavigationViewItemBackgroundSelectedLeftFluent" Color="#141416" />
+  <SolidColorBrush x:Key="NavigationViewItemBackgroundPointerOver" Color="#0D0D0F" />
+  <SolidColorBrush x:Key="NavigationViewItemForegroundSelected" Color="#EDEDEF" />
+  <SolidColorBrush x:Key="NavigationViewItemForegroundPointerOver" Color="#EDEDEF" />
+
+  <!-- ==================================================================
+       SPACING TOKENS — 8px base unit
+       ================================================================== -->
+  <!-- Standard page margin: 32px all sides -->
+  <Thickness x:Key="PageMargin">32</Thickness>
+  <!-- Card padding: 16px -->
+  <Thickness x:Key="CardPadding">20</Thickness>
+
+  <!-- ==================================================================
+       CORNER RADIUS SYSTEM
+       ================================================================== -->
+  <!-- Precision Dark radii: 6 / 8 / 12 / 16, full only for badges/avatars.
+       RadiusFull is kept as a key because older markup still names it, but it
+       resolves to the 6px control radius so status chips read as labels. -->
+  <CornerRadius x:Key="Radius1">6</CornerRadius>    <!-- badges, small inputs -->
+  <CornerRadius x:Key="Radius2">6</CornerRadius>    <!-- buttons, inputs (default) -->
+  <CornerRadius x:Key="Radius3">8</CornerRadius>    <!-- cards, dropdowns -->
+  <CornerRadius x:Key="Radius4">12</CornerRadius>   <!-- content panels, windows -->
+  <CornerRadius x:Key="Radius5">16</CornerRadius>   <!-- launcher hero card -->
+  <CornerRadius x:Key="RadiusFull">6</CornerRadius> <!-- legacy key: rectangle, not pill -->
+
+  <!-- Zox-branded radii for consistency -->
+  <CornerRadius x:Key="ZoxRadiusSmall">6</CornerRadius>
+  <CornerRadius x:Key="ZoxRadiusMedium">8</CornerRadius>
+  <CornerRadius x:Key="ZoxRadiusLarge">12</CornerRadius>
+
+  <!-- ==================================================================
+       SHADOW / ELEVATION SYSTEM
+       ================================================================== -->
+  <!-- Kept as keys because older styles reference them; every one is neutral.
+       Precision Dark uses tonal depth and hairlines, not resting shadows. -->
+  <DropShadowEffect x:Key="ShadowLevel1" Color="#FF000000" BlurRadius="0" ShadowDepth="0" Opacity="0" Direction="270" />
+  <DropShadowEffect x:Key="ShadowLevel2" Color="#FF000000" BlurRadius="0" ShadowDepth="0" Opacity="0" Direction="270" />
+  <DropShadowEffect x:Key="ShadowLevel3" Color="#FF000000" BlurRadius="0" ShadowDepth="0" Opacity="0" Direction="270" />
+  <DropShadowEffect x:Key="ShadowLevel4" Color="#FF000000" BlurRadius="0" ShadowDepth="0" Opacity="0" Direction="270" />
+
+  <!-- ==================================================================
+       THE GLASS RECIPE — 4-layer stack (from projectreal.gg reference)
+       Layer 1: Base — dark translucent foundation
+       Layer 2: Film — top-lit gradient (brighter at top)
+       Layer 3: Vignette — radial darkening at edges
+       Layer 4: Highlight — 1px inset top highlight
+       Layer 5: Shadow — soft drop shadow (separate effect)
+       ================================================================== -->
+
+  <!-- Flat tonal surfaces. Keys kept from the previous theme so no page markup
+       changes: surface-3 is the input/secondary fill, surface-4 pressed. -->
+  <SolidColorBrush x:Key="GlassBase" Color="#000000" />
+  <SolidColorBrush x:Key="GlassFilm" Color="#161618" />
+
+  <SolidColorBrush x:Key="GlassVignette" Color="Transparent" />
+
+  <!-- Inset highlight: top edge catch -->
+  <SolidColorBrush x:Key="GlassHighlight" Color="#14FFFFFF" />
+
+  <SolidColorBrush x:Key="GlassEdgeTop" Color="#29FFFFFF" />
+  <SolidColorBrush x:Key="GlassEdgeSide" Color="#14FFFFFF" />
+  <SolidColorBrush x:Key="GlassEdgeBottom" Color="#14FFFFFF" />
+
+  <SolidColorBrush x:Key="GlassComposite" Color="#1E1E21" />
+  <SolidColorBrush x:Key="GlassElevated" Color="#28282C" />
+  <SolidColorBrush x:Key="GlassOverlay" Color="#161618" />
+
+  <!-- ==================================================================
+       TYPEFACE — Inter, embedded in the assembly
+
+       Segoe UI Variable was the single biggest thing keeping this from reading
+       like a current product: its wide, humanist letterforms and large x-height
+       give every screen a Windows-settings flavour no amount of colour work
+       can undo. Inter ships with the app (Assets/Fonts, SIL OFL) and is named by
+       its ASSEMBLY-QUALIFIED pack URI, because the plain form resolves against
+       whichever assembly is the entry point and silently falls back inside a
+       host like NavProbe (gotcha 23/37).
+       ================================================================== -->
+  <FontFamily x:Key="ZoxFontUi">pack://application:,,,/Zox;component/Assets/Fonts/#Inter</FontFamily>
+  <FontFamily x:Key="ZoxFontMono">Cascadia Mono, Consolas, Courier New</FontFamily>
+
+  <!-- ==================================================================
+       TYPE LADDER — white alphas (replaces grey steps)
+       100% / 82% / 64% / 46%
+       ================================================================== -->
+  <SolidColorBrush x:Key="TextPrimary" Color="#EDEDEF" />
+  <SolidColorBrush x:Key="TextSecondary" Color="#A8A8B0" />
+  <SolidColorBrush x:Key="TextTertiary" Color="#8B8B94" />
+  <SolidColorBrush x:Key="TextQuaternary" Color="#5E5E66" />
+  <SolidColorBrush x:Key="TextDisabled" Color="#5E5E66" />
+
+  <!-- Semantic text aliases (for migration compatibility) -->
+  <SolidColorBrush x:Key="ZoxTextStrong" Color="#EDEDEF" />
+  <SolidColorBrush x:Key="ZoxTextBody" Color="#A8A8B0" />
+  <SolidColorBrush x:Key="ZoxTextQuiet" Color="#8B8B94" />
+  <SolidColorBrush x:Key="ZoxTextFaint" Color="#8B8B94" />
+
+  <!-- ==================================================================
+       STATUS COLORS — WCAG AA on dark, with semantic backgrounds
+       ================================================================== -->
+  <!-- Success -->
+  <Color x:Key="StatusSuccessColor">#4ADE9A</Color>
+  <SolidColorBrush x:Key="StatusSuccessBrush" Color="{StaticResource StatusSuccessColor}" />
+  <SolidColorBrush x:Key="StatusSuccessBg" Color="#244ADE9A" />
+  <SolidColorBrush x:Key="StatusSuccessBorder" Color="#334ADE9A" />
+
+  <!-- Warning -->
+  <Color x:Key="StatusWarningColor">#F5B03D</Color>
+  <SolidColorBrush x:Key="StatusWarningBrush" Color="{StaticResource StatusWarningColor}" />
+  <SolidColorBrush x:Key="StatusWarningBg" Color="#24F5B03D" />
+  <SolidColorBrush x:Key="StatusWarningBorder" Color="#33F5B03D" />
+
+  <!-- Error -->
+  <Color x:Key="StatusErrorColor">#FF6B6B</Color>
+  <SolidColorBrush x:Key="StatusErrorBrush" Color="{StaticResource StatusErrorColor}" />
+  <SolidColorBrush x:Key="StatusErrorBg" Color="#24FF6B6B" />
+  <SolidColorBrush x:Key="StatusErrorBorder" Color="#33FF6B6B" />
+  <SolidColorBrush x:Key="StatusDangerStrongBrush" Color="#D12F36" />
+
+  <!-- Info (the one blue) -->
+  <Color x:Key="StatusInfoColor">#6AA6FF</Color>
+  <SolidColorBrush x:Key="StatusInfoBrush" Color="{StaticResource StatusInfoColor}" />
+  <SolidColorBrush x:Key="StatusInfoBg" Color="#246AA6FF" />
+  <SolidColorBrush x:Key="StatusInfoBorder" Color="#336AA6FF" />
+
+  <!-- Pending: the accent, because it is waiting on selection, not a warning -->
+  <Color x:Key="StatusPendingColor">#6AA6FF</Color>
+  <SolidColorBrush x:Key="StatusPendingBrush" Color="{StaticResource StatusPendingColor}" />
+  <SolidColorBrush x:Key="StatusPendingBg" Color="#246AA6FF" />
+  <SolidColorBrush x:Key="StatusPendingBorder" Color="#336AA6FF" />
+
+  <!-- Neutral -->
+  <Color x:Key="StatusNeutralColor">#94A3B8</Color>
+  <SolidColorBrush x:Key="StatusNeutralBrush" Color="{StaticResource StatusNeutralColor}" />
+  <SolidColorBrush x:Key="StatusNeutralBg" Color="#1A94A3B8" />
+  <SolidColorBrush x:Key="StatusNeutralBorder" Color="#3394A3B8" />
+
+  <!-- ==================================================================
+       TOGGLE SWITCH — the one blue when on, surface-3 when off
+
+       WPF-UI 3.0.5 resolves these from its own theme dictionary; overriding
+       SystemAccentColor alone did NOT reach them. Every key below exists in
+       Wpf.Ui 3.0.5 (verified in the package).
+       ================================================================== -->
+  <!-- ON is WHITE with a near-black knob, not blue. A blue track was the last
+       saturated thing left in a monochrome product, and it pulled the eye onto
+       the switches instead of the rows they belong to. This is the same "white
+       is the filled state" rule the primary button already follows. -->
+  <SolidColorBrush x:Key="ToggleSwitchFillOn" Color="#EDEDEF" />
+  <SolidColorBrush x:Key="ToggleSwitchFillOnPointerOver" Color="#FFFFFF" />
+  <SolidColorBrush x:Key="ToggleSwitchFillOnDisabled" Color="#3A3A40" />
+  <SolidColorBrush x:Key="ToggleSwitchStrokeOn" Color="#EDEDEF" />
+  <SolidColorBrush x:Key="ToggleSwitchStrokeOnPointerOver" Color="#FFFFFF" />
+  <SolidColorBrush x:Key="ToggleSwitchStrokeOnDisabled" Color="#3A3A40" />
+  <SolidColorBrush x:Key="ToggleSwitchKnobFillOn" Color="#0A0A0B" />
+  <SolidColorBrush x:Key="ToggleSwitchKnobFillOnPointerOver" Color="#0A0A0B" />
+  <SolidColorBrush x:Key="ToggleSwitchKnobFillOnPressed" Color="#17171A" />
+  <SolidColorBrush x:Key="ToggleSwitchKnobFillOnDisabled" Color="#C9C9D0" />
+
+  <SolidColorBrush x:Key="ToggleSwitchFillOff" Color="#1E1E21" />
+  <SolidColorBrush x:Key="ToggleSwitchFillOffPointerOver" Color="#28282C" />
+  <SolidColorBrush x:Key="ToggleSwitchFillOffDisabled" Color="#161618" />
+  <SolidColorBrush x:Key="ToggleSwitchStrokeOff" Color="#76767F" />
+  <SolidColorBrush x:Key="ToggleSwitchStrokeOffPointerOver" Color="#8A8A94" />
+  <SolidColorBrush x:Key="ToggleSwitchStrokeOffDisabled" Color="#3A3A40" />
+  <SolidColorBrush x:Key="ToggleSwitchKnobFillOff" Color="#C9C9D0" />
+  <SolidColorBrush x:Key="ToggleSwitchKnobFillOffPointerOver" Color="#E6E6EA" />
+  <SolidColorBrush x:Key="ToggleSwitchKnobFillOffPressed" Color="#FFFFFF" />
+  <SolidColorBrush x:Key="ToggleSwitchKnobFillOffDisabled" Color="#8A8A94" />
+  <!-- Literal alphas, not Color={StaticResource TextSecondary}: TextSecondary is
+       a BRUSH, and passing a Brush to Color throws only when this key is first
+       requested — i.e. when the first ToggleSwitch lays out, which is Settings
+       or Tweaks. The build stays green. -->
+  <SolidColorBrush x:Key="ToggleSwitchContentForeground" Color="#EDEDEF" />
+  <SolidColorBrush x:Key="ToggleSwitchContentForegroundDisabled" Color="#5E5E66" />
+
+  <!-- ==================================================================
+       SURFACE TOKENS — semantic aliases for clarity
+       ================================================================== -->
+  <!-- The content field stays translucent so image mode shows through the
+       gutters; over the black canvas in pure mode it still reads black. -->
+  <SolidColorBrush x:Key="ZoxContentFill" Color="#00000000" />
+  <SolidColorBrush x:Key="SurfaceBase" Color="#000000" />
+  <SolidColorBrush x:Key="SurfaceRail" Color="#101012" />
+  <SolidColorBrush x:Key="SurfaceHover" Color="#101012" />
+  <SolidColorBrush x:Key="Surface1" Color="#101012" />
+  <SolidColorBrush x:Key="Surface2" Color="#161618" />
+  <SolidColorBrush x:Key="Surface3" Color="#101013" />
+  <SolidColorBrush x:Key="Surface4" Color="#17171A" />
+  <SolidColorBrush x:Key="BorderStrong" Color="#24FFFFFF" />
+  <!-- Input edges were #76767F, a mid grey that drew a bright box around every
+       field on a black page ("why are the borders so harsh"). A control edge
+       only has to be findable, not loud: fill + focus ring carry the rest. -->
+  <SolidColorBrush x:Key="BorderControl" Color="#2F2F35" />
+  <SolidColorBrush x:Key="AccentMuted" Color="#246AA6FF" />
+  <SolidColorBrush x:Key="AccentText" Color="#7DB2FF" />
+
+  <!-- WPF-UI theme compatibility - needed for DynamicResource lookups -->
+  <SolidColorBrush x:Key="TextFillColorPrimaryBrush" Color="#EDEDEF" />
+
+  <!-- Launcher hero glow: removed. Precision Dark has no resting glow and no
+       gradient UI fills; the key stays so the existing animation still runs. -->
+  <SolidColorBrush x:Key="ZoxHeroGlow" Color="Transparent" />
+
+  <!-- Wordmark fill: neutral white in pure mode. The key keeps its old name so
+       the launcher markup does not change; a gradient would read as brand
+       colour, which this system does not allow. -->
+  <SolidColorBrush x:Key="ZoxWordmarkGradient" Color="#EDEDEF" />
+  <SolidColorBrush x:Key="TextFillColorSecondaryBrush" Color="#A8A8B0" />
+  <SolidColorBrush x:Key="TextFillColorTertiaryBrush" Color="#8B8B94" />
+  <SolidColorBrush x:Key="ZoxSplashScrim" Color="#66000000" />
+  <!-- Panels sit a hair above black, not a step above it. Vercel/Linear panels
+       are almost the canvas with a 1px rule doing the separation; #161618 read
+       as three grey boxes on white, which is what made the shell look like a
+       settings dialog rather than a product. -->
+  <SolidColorBrush x:Key="SurfaceCard" Color="#000000" />
+  <SolidColorBrush x:Key="SurfaceCardHover" Color="#111113" />
+  <SolidColorBrush x:Key="SurfaceElevated" Color="#101012" />
+  <SolidColorBrush x:Key="SurfaceOverlay" Color="#17171A" />
+  <!-- Fields sit a hair above the canvas, not a step above it: the search box
+       and the combos are the same object type, so they share one fill. -->
+  <SolidColorBrush x:Key="SurfaceInput" Color="#0C0C0E" />
+
+  <!-- Hairline structure: a 1px edge, never a drop shadow. -->
+  <!-- Edges are the only structure a flat black card has, so they are set at
+       10% white - visible on any panel, still quieter than text at 8%. -->
+  <SolidColorBrush x:Key="CardBorder" Color="#1AFFFFFF" />
+  <SolidColorBrush x:Key="CardBorderHover" Color="#2EFFFFFF" />
+  <SolidColorBrush x:Key="CardBorderFocus" Color="#6AA6FF" />
+  <SolidColorBrush x:Key="ZoxSurfaceEdge" Color="#1AFFFFFF" />
+  <SolidColorBrush x:Key="DividerBrush" Color="#12FFFFFF" />
+
+  <!-- Manager image layer: artwork sits under this scrim so page text stays
+       crisp and cards stay readable. -->
+  <SolidColorBrush x:Key="ZoxImageScrim" Color="#66000000" />
+
+  <!-- ==================================================================
+       INPUT / CONTROL BASE STYLES
+       ================================================================== -->
+
+  <!-- Focus ring: 1px accent outline inset 2px. FocusVisualStyle is applied
+       to the adorner layer, so this stays a bare ControlTemplate for
+       Control.Template and names no target type - the adorner hosts it, not
+       the styled control. -->
+  <Style x:Key="ZoxFocusRing" TargetType="Control">
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate>
+          <Border Margin="2" BorderBrush="{StaticResource ZoxAccentBrush}"
+                  BorderThickness="1" CornerRadius="6"
+                  SnapsToDevicePixels="True" />
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- Base TextBox style: glass surface, subtle border, focus = accent -->
+  <Style x:Key="ZoxTextBox" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+    <Setter Property="Background" Value="{StaticResource SurfaceInput}" />
+    <Setter Property="BorderBrush" Value="{StaticResource BorderControl}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
+    <Setter Property="CaretBrush" Value="{StaticResource ZoxAccentBrush}" />
+    <Setter Property="SelectionBrush" Value="{StaticResource ZoxAccentDimBrush}" />
+    <Setter Property="Padding" Value="10,7" />
+    <!-- 36px is the control height. Without an explicit Height the inherited
+         WPF-UI TextBox template measures ~52px, which made every search box and
+         composer field tower over the 36px buttons beside it. -->
+    <Setter Property="Height" Value="36" />
+    <Setter Property="MinHeight" Value="36" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="FontFamily" Value="{StaticResource ZoxFontUi}" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="TextBox">
+          <!-- No Padding here on purpose: TextBox already applies its own
+               Padding inside the content host, so binding it onto this Border
+               too applied the inset twice. With Height=36 the single line was
+               clipped to a sliver and the field looked empty. -->
+          <Border x:Name="Border" Background="{TemplateBinding Background}"
+                  BorderBrush="{TemplateBinding BorderBrush}"
+                  BorderThickness="{TemplateBinding BorderThickness}"
+                  CornerRadius="{StaticResource Radius2}"
+                  SnapsToDevicePixels="True">
+            <ScrollViewer x:Name="PART_ContentHost" />
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Border" Property="BorderBrush" Value="{StaticResource CardBorderHover}" />
+            </Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+              <Setter TargetName="Border" Property="BorderBrush" Value="{StaticResource CardBorderFocus}" />
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter Property="Opacity" Value="0.45" />
+              <Setter TargetName="Border" Property="Background" Value="#161618" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- Search box: TextBox with leading icon and hint -->
+  <Style x:Key="ZoxSearchBox" TargetType="TextBox" BasedOn="{StaticResource ZoxTextBox}">
+    <Setter Property="Padding" Value="10,7" />
+  </Style>
+
+  <!-- In-cell editor: a TextBox that is just text. No fill, no border, no focus
+       underline - inside a table row the row's own rule is the only line that
+       should show. Zeroing BorderThickness was not enough: the inherited
+       template still hosts the content in a Border, and the value column read
+       as a field with its own underline two pixels above the row rule ("2 lines
+       in the value box"). This template has no Border at all, so there is
+       nothing left that can draw a second line. -->
+  <Style x:Key="ZoxCellEditor" TargetType="TextBox">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
+    <Setter Property="CaretBrush" Value="{StaticResource ZoxAccentBrush}" />
+    <Setter Property="SelectionBrush" Value="{StaticResource ZoxAccentDimBrush}" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="16,4" />
+    <Setter Property="FontSize" Value="12.5" />
+    <Setter Property="FontFamily" Value="{StaticResource ZoxFontMono}" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="TextBox">
+          <ScrollViewer x:Name="PART_ContentHost" Focusable="False"
+                        HorizontalScrollBarVisibility="Hidden"
+                        VerticalScrollBarVisibility="Hidden" />
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- Number box: TextBox tuned for numeric input (Settings page uses it
+       on the NumberBoxes). Same glass surface as ZoxTextBox; kept as its own
+       key so numeric fields can diverge (monospace figures) without touching
+       every text input. -->
+  <Style x:Key="ZoxNumberBox" TargetType="TextBox" BasedOn="{StaticResource ZoxTextBox}">
+    <Setter Property="FontFamily" Value="{StaticResource ZoxFontMono}" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="HorizontalContentAlignment" Value="Right" />
+  </Style>
+
+  <!-- Base Button style -->
+  <Style x:Key="ZoxButtonBase" TargetType="ui:Button">
+    <Setter Property="Height" Value="36" />
+    <Setter Property="Padding" Value="14,0" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="FocusVisualStyle" Value="{StaticResource ZoxFocusRing}" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ui:Button">
+          <Border x:Name="Root" Background="{TemplateBinding Background}"
+                  BorderBrush="{TemplateBinding BorderBrush}"
+                  BorderThickness="{TemplateBinding BorderThickness}"
+                  CornerRadius="{StaticResource Radius2}"
+                  SnapsToDevicePixels="True"
+                  RenderTransformOrigin="0.5,0.5">
+            <Border.RenderTransform>
+              <ScaleTransform ScaleX="1" ScaleY="1" />
+            </Border.RenderTransform>
+            <Grid>
+              <!-- Hover feedback is a WHITE WASH over whatever surface the
+                   variant set, not a replacement fill. An earlier revision
+                   derived the hover colour through a converter that was never
+                   defined, so every window using this template died at load
+                   with "Cannot find resource named 'HoverBackgroundConverter'"
+                   — the launcher showed no window at all. An overlay needs no
+                   converter and cannot wash a filled primary button back to
+                   grey. -->
+              <Border x:Name="HoverOverlay" CornerRadius="{StaticResource Radius2}"
+                      Background="#14FFFFFF" Opacity="0" />
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                Margin="{TemplateBinding Padding}" RecognizesAccessKey="True" />
+            </Grid>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="HoverOverlay" Property="Opacity" Value="1" />
+            </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+              <Setter TargetName="Root" Property="RenderTransform">
+                <Setter.Value>
+                  <ScaleTransform ScaleX="0.98" ScaleY="0.98" />
+                </Setter.Value>
+              </Setter>
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter Property="Opacity" Value="0.4" />
+            </Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+              <Setter TargetName="Root" Property="BorderBrush" Value="{StaticResource CardBorderFocus}" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- Primary Button: WHITE fill, near-black label (Precision Dark) -->
+  <Style x:Key="ZoxButtonPrimary" TargetType="ui:Button" BasedOn="{StaticResource ZoxButtonBase}">
+    <Setter Property="Background" Value="{StaticResource ZoxPrimaryActionBrush}" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="Foreground" Value="{StaticResource ZoxPrimaryActionTextBrush}" />
+    <Setter Property="MinWidth" Value="120" />
+    <Style.Triggers>
+      <Trigger Property="IsMouseOver" Value="True">
+        <Setter Property="Background" Value="{StaticResource ZoxPrimaryActionHoverBrush}" />
+      </Trigger>
+      <Trigger Property="IsPressed" Value="True">
+        <Setter Property="Background" Value="{StaticResource ZoxPrimaryActionActiveBrush}" />
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+
+  <!-- Secondary Button: surface-3 with a control edge -->
+  <!-- Secondary: canvas-black with a hairline, not a grey chip. A filled
+       #101013 button sitting on a pure-black page reads as a lighter object
+       competing with the white primary; Vercel's secondary is the page itself
+       with an edge, and the fill only arrives on hover. -->
+  <Style x:Key="ZoxButtonSecondary" TargetType="ui:Button" BasedOn="{StaticResource ZoxButtonBase}">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="{StaticResource CardBorderHover}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
+    <Setter Property="MinWidth" Value="88" />
+    <Style.Triggers>
+      <Trigger Property="IsMouseOver" Value="True">
+        <Setter Property="Background" Value="{StaticResource Surface2}" />
+        <Setter Property="BorderBrush" Value="{StaticResource BorderStrong}" />
+      </Trigger>
+      <Trigger Property="IsPressed" Value="True">
+        <Setter Property="Background" Value="#28282C" />
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+
+  <!-- Ghost Button: transparent, hover shows glass -->
+  <Style x:Key="ZoxButtonGhost" TargetType="ui:Button" BasedOn="{StaticResource ZoxButtonBase}">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Foreground" Value="{StaticResource TextSecondary}" />
+    <Setter Property="MinWidth" Value="64" />
+    <Setter Property="Padding" Value="12,0" />
+    <Style.Triggers>
+      <Trigger Property="IsMouseOver" Value="True">
+        <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
+        <Setter Property="Background" Value="{StaticResource GlassComposite}" />
+      </Trigger>
+      <Trigger Property="IsPressed" Value="True">
+        <Setter Property="Background" Value="{StaticResource GlassElevated}" />
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+
+  <!-- Outline Button: the ghost fill with a visible hairline. A row of eight
+       borderless actions read as plain text, not as controls (owner: "add border
+       to these buttons"). Kept separate from ZoxButtonSecondary so the toolbar
+       stays flat on the page instead of becoming eight filled cards. -->
+  <Style x:Key="ZoxButtonOutline" TargetType="ui:Button" BasedOn="{StaticResource ZoxButtonGhost}">
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="BorderBrush" Value="{StaticResource CardBorder}" />
+  </Style>
+
+  <!-- Danger Button: QUIET outline that goes red on hover, not a red slab.
+       A filled red block was the only saturated object left in the product and
+       it pulled every eye in the Presets list onto the one action nobody should
+       take by reflex. The destructive read belongs on hover/confirm. -->
+  <Style x:Key="ZoxButtonDanger" TargetType="ui:Button" BasedOn="{StaticResource ZoxButtonBase}">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="{StaticResource CardBorderHover}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Foreground" Value="{StaticResource TextSecondary}" />
+    <Setter Property="MinWidth" Value="88" />
+    <Style.Triggers>
+      <Trigger Property="IsMouseOver" Value="True">
+        <Setter Property="Background" Value="{StaticResource StatusErrorBg}" />
+        <Setter Property="BorderBrush" Value="{StaticResource StatusErrorBorder}" />
+        <Setter Property="Foreground" Value="{StaticResource StatusErrorBrush}" />
+      </Trigger>
+      <Trigger Property="IsPressed" Value="True">
+        <Setter Property="Background" Value="#33FF6B6B" />
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+
+  <!-- Icon Button: 36x36, invisible until hover -->
+  <Style x:Key="ZoxIconButton" TargetType="ui:Button">
+    <Setter Property="Width" Value="32" />
+    <Setter Property="Height" Value="32" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="Foreground" Value="{StaticResource TextSecondary}" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="FocusVisualStyle" Value="{StaticResource ZoxFocusRing}" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ui:Button">
+          <Border x:Name="Bg" CornerRadius="{StaticResource Radius2}" Background="Transparent"
+                  SnapsToDevicePixels="True">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Bg" Property="Background" Value="{StaticResource SurfaceCardHover}" />
+              <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
+            </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+              <Setter TargetName="Bg" Property="Background" Value="{StaticResource GlassElevated}" />
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter Property="Opacity" Value="0.35" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- Danger Icon Button: red on hover -->
+  <Style x:Key="ZoxIconButtonDanger" TargetType="ui:Button" BasedOn="{StaticResource ZoxIconButton}">
+    <Style.Triggers>
+      <Trigger Property="IsMouseOver" Value="True">
+        <Setter Property="Foreground" Value="{StaticResource StatusErrorBrush}" />
+        <Setter Property="Background" Value="{StaticResource StatusErrorBg}" />
+      </Trigger>
+      <Trigger Property="IsPressed" Value="True">
+        <Setter Property="Background" Value="{StaticResource StatusErrorBorder}" />
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+
+  <!-- ==================================================================
+       CARD STYLES
+       ================================================================== -->
+
+  <!-- Standard card: surface-2, 8px radius, hairline edge, no resting shadow.
+       Cards are flat tonal surfaces with a 1px hairline. No padding: each
+       card's own rows own their inset, so a card can be flush with a table or
+       airy with settings rows without fighting a global padding. -->
+  <Style x:Key="ZoxCard" TargetType="Border">
+    <Setter Property="Background" Value="{StaticResource SurfaceCard}" />
+    <Setter Property="BorderBrush" Value="{StaticResource CardBorder}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="{StaticResource Radius3}" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="SnapsToDevicePixels" Value="True" />
+    <!-- The edge is the only affordance a flat card has, so it answers the
+         pointer: one step brighter, no fill change, no shadow. -->
+    <Style.Triggers>
+      <Trigger Property="IsMouseOver" Value="True">
+        <Setter Property="BorderBrush" Value="{StaticResource CardBorderHover}" />
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+
+  <Style x:Key="ZoxCardElevated" TargetType="Border" BasedOn="{StaticResource ZoxCard}">
+    <Setter Property="Background" Value="{StaticResource SurfaceElevated}" />
+  </Style>
+
+  <Style x:Key="ZoxContentPanel" TargetType="Border" BasedOn="{StaticResource ZoxCard}">
+    <Setter Property="Background" Value="{StaticResource ZoxContentFill}" />
+    <Setter Property="CornerRadius" Value="{StaticResource Radius4}" />
+  </Style>
+
+  <Style x:Key="ZoxHeroCard" TargetType="Border" BasedOn="{StaticResource ZoxCard}">
+    <Setter Property="CornerRadius" Value="{StaticResource Radius4}" />
+  </Style>
+
+  <!-- Divider -->
+  <Style x:Key="ZoxDivider" TargetType="Border">
+    <Setter Property="Height" Value="1" />
+    <Setter Property="Background" Value="{StaticResource DividerBrush}" />
+    <Setter Property="Margin" Value="0" />
+  </Style>
+
+  <!-- ==================================================================
+       TYPOGRAPHY STYLES
+       ================================================================== -->
+
+  <!-- Page Heading: 20px, 600. The 24px heading shouted next to 12px table
+       text; product UIs (Vercel, Linear) run a tight 20/13 pair instead, which
+       is most of what makes the page read calm at a glance. -->
+  <Style x:Key="ZoxPageHeading" TargetType="TextBlock">
+    <Setter Property="FontSize" Value="20" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
+    <Setter Property="LineHeight" Value="26" />
+  </Style>
+
+  <Style x:Key="ZoxPageSubtitle" TargetType="TextBlock">
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="FontWeight" Value="Normal" />
+    <Setter Property="Foreground" Value="{StaticResource TextTertiary}" />
+    <Setter Property="Margin" Value="0,4,0,0" />
+    <Setter Property="LineHeight" Value="18" />
+  </Style>
+
+  <Style x:Key="ZoxSectionHeading" TargetType="TextBlock">
+    <Setter Property="FontSize" Value="15" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
+    <Setter Property="LineHeight" Value="18" />
+  </Style>
+
+  <Style x:Key="ZoxBody" TargetType="TextBlock">
+    <Setter Property="FontSize" Value="14" />
+    <Setter Property="FontWeight" Value="Normal" />
+    <Setter Property="Foreground" Value="{StaticResource TextSecondary}" />
+    <Setter Property="LineHeight" Value="19" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+  </Style>
+
+  <Style x:Key="ZoxBodySmall" TargetType="TextBlock">
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="FontWeight" Value="Normal" />
+    <Setter Property="Foreground" Value="{StaticResource TextTertiary}" />
+    <Setter Property="LineHeight" Value="17" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+  </Style>
+
+  <!-- Captions use tertiary, not quaternary: 11px text needs the contrast. -->
+  <Style x:Key="ZoxCaption" TargetType="TextBlock">
+    <Setter Property="FontSize" Value="11.5" />
+    <Setter Property="FontWeight" Value="Normal" />
+    <Setter Property="Foreground" Value="{StaticResource TextTertiary}" />
+    <Setter Property="LineHeight" Value="16" />
+  </Style>
+
+  <!-- Mono Body: 12.5px, Cascadia Mono, 82% -->
+  <Style x:Key="ZoxMonoBody" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{StaticResource ZoxFontMono}" />
+    <Setter Property="FontSize" Value="12.5" />
+    <Setter Property="FontWeight" Value="Normal" />
+    <Setter Property="Foreground" Value="{StaticResource TextSecondary}" />
+    <Setter Property="LineHeight" Value="19" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+  </Style>
+
+  <!-- Mono Small: 11px, Cascadia Mono, 64% -->
+  <Style x:Key="ZoxMonoSmall" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{StaticResource ZoxFontMono}" />
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="FontWeight" Value="Normal" />
+    <Setter Property="Foreground" Value="{StaticResource TextTertiary}" />
+    <Setter Property="LineHeight" Value="15" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+
+  <!-- Row Title: 13px, SemiBold, 100% -->
+  <Style x:Key="ZoxRowTitle" TargetType="TextBlock">
+    <Setter Property="FontSize" Value="14" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+  </Style>
+
+  <!-- Row Description: 12px, Regular, 64% -->
+  <Style x:Key="ZoxRowDescription" TargetType="TextBlock">
+    <Setter Property="FontSize" Value="12.5" />
+    <Setter Property="FontWeight" Value="Normal" />
+    <Setter Property="Foreground" Value="{StaticResource TextTertiary}" />
+    <Setter Property="Margin" Value="0,3,0,0" />
+    <Setter Property="LineHeight" Value="18" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+  </Style>
+
+  <!-- Section Label: 11px, SemiBold, tertiary. Small, quiet and mono-adjacent
+       is the label voice of a developer product; 12px secondary competed with
+       the row titles it was supposed to sit above. -->
+  <Style x:Key="ZoxSectionLabel" TargetType="TextBlock">
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Foreground" Value="{StaticResource TextTertiary}" />
+    <Setter Property="Margin" Value="0,0,0,8" />
+  </Style>
+
+  <!-- Status label, not a capsule: RadiusFull now resolves to 6. -->
+  <Style x:Key="ZoxStatusPill" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="Cascadia Mono, Consolas, Courier New" />
+    <Setter Property="FontSize" Value="10.5" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
+    <Setter Property="LineHeight" Value="14" />
+    <Setter Property="FontFamily" Value="{StaticResource ZoxFontMono}" />
+  </Style>
+
+  <!-- Button Text: 13px, Medium, 100% -->
+  <Style x:Key="ZoxButtonText" TargetType="TextBlock">
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
+    <Setter Property="LineHeight" Value="13" />
+  </Style>
+
+  <!-- ==================================================================
+       GRIDVIEW COLUMN HEADER — restyle the legacy Aero header
+       ================================================================== -->
+  <Style TargetType="{x:Type GridViewColumnHeader}">
+    <Setter Property="Foreground" Value="{StaticResource TextSecondary}" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="{StaticResource DividerBrush}" />
+    <Setter Property="BorderThickness" Value="0,0,1,1" />
+    <Setter Property="Padding" Value="12,8" />
+    <Setter Property="HorizontalContentAlignment" Value="Left" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="FontWeight" Value="Medium" />
+  </Style>
+
+  <!-- ==================================================================
+       DATA GRID ROW CHECKBOX — small, quiet, violet when checked
+       ================================================================== -->
+  <!-- Monochrome, 16px. The old one was a 20px blue-filled square with a 1.5px
+       bright border on every checked row: eight big blue blocks down the column
+       of a black table, which is the loudest thing on the page. Filled now means
+       WHITE (the same rule as the primary button) with a near-black tick, and
+       unchecked is a 1px #3F3F46 square with no fill. -->
+  <Style x:Key="ZoxGridCheck" TargetType="CheckBox">
+    <Setter Property="Width" Value="16" />
+    <Setter Property="Height" Value="16" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="FocusVisualStyle" Value="{StaticResource ZoxFocusRing}" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="CheckBox">
+          <Grid Background="Transparent" Width="16" Height="16">
+            <Border x:Name="Box" CornerRadius="4" BorderThickness="1"
+                    BorderBrush="#3F3F46" Background="Transparent"
+                    SnapsToDevicePixels="True" />
+            <!-- Geometry is authored in the box's own 16x16 coordinates and the
+                 path fills the grid. With Stretch=None + centre alignment, WPF
+                 sizes the element to the geometry's BOUNDS and then draws the
+                 geometry from that offset top-left, which pushed the tick down
+                 and right until it touched the border. -->
+            <Path x:Name="Check" Data="M4,8.3 L6.8,11.1 L12,5.7"
+                  Stroke="#0A0A0B" StrokeThickness="1.8"
+                  StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                  StrokeLineJoin="Round" Opacity="0"
+                  Stretch="None"
+                  HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsChecked" Value="True">
+              <Setter TargetName="Box" Property="Background" Value="#EDEDEF" />
+              <Setter TargetName="Box" Property="BorderBrush" Value="#EDEDEF" />
+              <Setter TargetName="Check" Property="Opacity" Value="1" />
+            </Trigger>
+            <MultiTrigger>
+              <MultiTrigger.Conditions>
+                <Condition Property="IsMouseOver" Value="True" />
+                <Condition Property="IsChecked" Value="False" />
+              </MultiTrigger.Conditions>
+              <Setter TargetName="Box" Property="BorderBrush" Value="#6E6E78" />
+            </MultiTrigger>
+            <Trigger Property="IsPressed" Value="True">
+              <Setter TargetName="Box" Property="Opacity" Value="0.75" />
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter Property="Opacity" Value="0.35" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- ==================================================================
+       RADIO BUTTON — 18px ring, blue dot when selected
+       ExportFlagsDialog styles three RadioButtons with this key; it was
+       referenced without ever being defined (a StaticResource miss kills the
+       dialog when it opens, not at build time).
+       ================================================================== -->
+  <Style x:Key="ZoxRadioButton" TargetType="RadioButton">
+    <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="FocusVisualStyle" Value="{StaticResource ZoxFocusRing}" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="RadioButton">
+          <Border Background="Transparent" Padding="4">
+            <Grid>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+              </Grid.ColumnDefinitions>
+              <Grid Width="18" Height="18" Margin="0,4,12,0" VerticalAlignment="Top">
+                <Ellipse x:Name="Ring" Stroke="#3DFFFFFF" StrokeThickness="1.5"
+                         Fill="#1AFFFFFF" />
+                <Ellipse x:Name="Dot" Width="8" Height="8"
+                         Fill="{StaticResource ZoxAccentLightBrush}" Opacity="0" />
+              </Grid>
+              <ContentPresenter Grid.Column="1" VerticalAlignment="Center" />
+            </Grid>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsChecked" Value="True">
+              <Setter TargetName="Ring" Property="Stroke" Value="{StaticResource ZoxAccentBrush}" />
+              <Setter TargetName="Ring" Property="Fill" Value="{StaticResource ZoxAccentDimBrush}" />
+              <Setter TargetName="Dot" Property="Opacity" Value="1" />
+            </Trigger>
+            <MultiTrigger>
+              <MultiTrigger.Conditions>
+                <Condition Property="IsMouseOver" Value="True" />
+                <Condition Property="IsChecked" Value="False" />
+              </MultiTrigger.Conditions>
+              <Setter TargetName="Ring" Property="Stroke" Value="#66FFFFFF" />
+            </MultiTrigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter Property="Opacity" Value="0.4" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- ==================================================================
+       PER-ROW ICON BUTTONS — invisible until hovered, one at a time
+       ================================================================== -->
+  <Style x:Key="ZoxRowIconButton" TargetType="ui:Button">
+    <Setter Property="Width" Value="32" />
+    <Setter Property="Height" Value="32" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="Foreground" Value="{StaticResource TextSecondary}" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="FocusVisualStyle" Value="{StaticResource ZoxFocusRing}" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ui:Button">
+          <Border x:Name="Bg" CornerRadius="8" Background="Transparent"
+                  SnapsToDevicePixels="True">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Bg" Property="Background" Value="{StaticResource SurfaceCardHover}" />
+              <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
+            </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+              <Setter TargetName="Bg" Property="Background" Value="{StaticResource GlassElevated}" />
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter Property="Opacity" Value="0.35" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- Row actions stay invisible until the row is hovered or focused, so the
+       table reads as data instead of a wall of tiny icons. -->
+  <Style x:Key="ZoxRowActions" TargetType="StackPanel">
+    <Setter Property="Orientation" Value="Horizontal" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Opacity" Value="0" />
+    <Setter Property="IsHitTestVisible" Value="False" />
+    <Style.Triggers>
+      <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=DataGridRow}}" Value="True">
+        <Setter Property="Opacity" Value="1" />
+        <Setter Property="IsHitTestVisible" Value="True" />
+      </DataTrigger>
+      <DataTrigger Binding="{Binding IsKeyboardFocusWithin, RelativeSource={RelativeSource AncestorType=DataGridRow}}" Value="True">
+        <Setter Property="Opacity" Value="1" />
+        <Setter Property="IsHitTestVisible" Value="True" />
+      </DataTrigger>
+    </Style.Triggers>
+  </Style>
+
+  <Style x:Key="ZoxRowIconButtonDanger" TargetType="ui:Button" BasedOn="{StaticResource ZoxRowIconButton}">
+    <Setter Property="Foreground" Value="{StaticResource TextSecondary}" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ui:Button">
+          <Border x:Name="Bg" CornerRadius="8" Background="Transparent"
+                  SnapsToDevicePixels="True">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Bg" Property="Background" Value="{StaticResource StatusErrorBg}" />
+              <Setter Property="Foreground" Value="{StaticResource StatusErrorBrush}" />
+            </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+              <Setter TargetName="Bg" Property="Background" Value="{StaticResource StatusErrorBorder}" />
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter Property="Opacity" Value="0.35" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- ==================================================================
+       SKIP LINK — accessible keyboard navigation
+       ================================================================== -->
+  <Style x:Key="ZoxSkipLink" TargetType="Button">
+    <Setter Property="Opacity" Value="0" />
+    <Setter Property="Height" Value="1" />
+    <Setter Property="Margin" Value="12,8" />
+    <Setter Property="Padding" Value="16,8" />
+    <Setter Property="Background" Value="{StaticResource ZoxAccentBrush}" />
+    <Setter Property="Foreground" Value="White" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="FocusVisualStyle" Value="{StaticResource ZoxFocusRing}" />
+    <Style.Triggers>
+      <Trigger Property="IsKeyboardFocused" Value="True">
+        <Setter Property="Opacity" Value="1" />
+        <Setter Property="Height" Value="Auto" />
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+
+  <!-- ==================================================================
+       COMBOBOX — WPF-UI's own template, Zox tokens
+
+       Round 2 swapped the library template for a hand-drawn one. The field
+       looked right, but the popup stopped opening on click, so the template is
+       gone: the library control is the one with working open/close, capture,
+       keyboard nav and scrolling. Theme the keys its template already reads
+       (all verified present in Wpf.Ui 3.0.5) instead of rewriting it.
+       ================================================================== -->
+  <SolidColorBrush x:Key="ComboBoxBackground" Color="#0C0C0E" />
+  <SolidColorBrush x:Key="ComboBoxBackgroundPointerOver" Color="#161618" />
+  <SolidColorBrush x:Key="ComboBoxBackgroundFocused" Color="#0C0C0E" />
+  <SolidColorBrush x:Key="ComboBoxBackgroundDisabled" Color="#101012" />
+  <SolidColorBrush x:Key="ComboBoxForeground" Color="#EDEDEF" />
+  <SolidColorBrush x:Key="ComboBoxForegroundDisabled" Color="#5E5E66" />
+  <SolidColorBrush x:Key="ComboBoxDropDownBackground" Color="#0C0C0E" />
+  <SolidColorBrush x:Key="ComboBoxDropDownBorderBrush" Color="#232327" />
+  <SolidColorBrush x:Key="ComboBoxDropDownGlyphForeground" Color="#8B8B94" />
+  <SolidColorBrush x:Key="ComboBoxItemForeground" Color="#EDEDEF" />
+  <SolidColorBrush x:Key="ComboBoxItemForegroundSelected" Color="#EDEDEF" />
+  <!-- The dropdown's selected row was a blue wash; monochrome now. -->
+  <SolidColorBrush x:Key="ComboBoxItemBackgroundSelected" Color="#1C1C1F" />
+  <SolidColorBrush x:Key="ComboBoxItemBackgroundPointerOver" Color="#141416" />
+  <SolidColorBrush x:Key="ComboBoxItemPillFillBrush" Color="#1C1C1F" />
+
+  <Style x:Key="ZoxComboBox" TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
+    <Setter Property="Height" Value="36" />
+    <Setter Property="MinHeight" Value="36" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="FontFamily" Value="{StaticResource ZoxFontUi}" />
+    <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+
+  <!-- ==================================================================
+       PROGRESS BAR — thin, accent-colored
+       ================================================================== -->
+  <Style x:Key="ZoxProgressBar" TargetType="ProgressBar">
+    <Setter Property="Height" Value="3" />
+    <Setter Property="Background" Value="#1AFFFFFF" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Foreground" Value="{StaticResource ZoxAccentStrongBrush}" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ProgressBar">
+          <Border Background="{TemplateBinding Background}"
+                  CornerRadius="2"
+                  SnapsToDevicePixels="True">
+            <Grid x:Name="PART_Track">
+              <Border x:Name="PART_Indicator" Background="{TemplateBinding Foreground}"
+                      CornerRadius="2" HorizontalAlignment="Left" />
+            </Grid>
+          </Border>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- ==================================================================
+       TOOLTIP — glass, elevation 3
+       ================================================================== -->
+  <Style x:Key="ZoxToolTip" TargetType="ToolTip">
+    <Setter Property="Background" Value="{StaticResource GlassElevated}" />
+    <Setter Property="BorderBrush" Value="{StaticResource CardBorder}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="Padding" Value="10,6" />
+    <Setter Property="HasDropShadow" Value="True" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ToolTip">
+          <Border Background="{TemplateBinding Background}"
+                  BorderBrush="{TemplateBinding BorderBrush}"
+                  BorderThickness="{TemplateBinding BorderThickness}"
+                  CornerRadius="{StaticResource Radius3}"
+                  Padding="{TemplateBinding Padding}"
+                  Effect="{StaticResource ShadowLevel3}"
+                  SnapsToDevicePixels="True">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- ==================================================================
+       SCROLLBAR — 10px overlay, one flat thumb, no arrow buttons
+       ================================================================== -->
+  <Style x:Key="ZoxScrollPageButton" TargetType="RepeatButton">
+    <Setter Property="Focusable" Value="False" />
+    <Setter Property="IsTabStop" Value="False" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="RepeatButton">
+          <Border Background="Transparent" />
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- Key kept because NavProbe audits the theme's public surface. -->
+  <ControlTemplate x:Key="ZoxScrollThumbTemplate" TargetType="Thumb">
+    <Border x:Name="Thumb" Background="{TemplateBinding Background}"
+            CornerRadius="4" Margin="2" />
+    <ControlTemplate.Triggers>
+      <Trigger Property="IsMouseOver" Value="True">
+        <Setter TargetName="Thumb" Property="Background" Value="#38FFFFFF" />
+      </Trigger>
+      <Trigger Property="IsDragging" Value="True">
+        <Setter TargetName="Thumb" Property="Background" Value="#52FFFFFF" />
+      </Trigger>
+    </ControlTemplate.Triggers>
+  </ControlTemplate>
+
+  <Style x:Key="ZoxScrollThumbStyle" TargetType="Thumb">
+    <Setter Property="Template" Value="{StaticResource ZoxScrollThumbTemplate}" />
+  </Style>
+
+  <ControlTemplate x:Key="ZoxVerticalScrollBarTemplate" TargetType="ScrollBar">
+    <Grid Background="Transparent">
+      <Track x:Name="PART_Track" IsDirectionReversed="True">
+        <Track.DecreaseRepeatButton>
+          <RepeatButton Style="{StaticResource ZoxScrollPageButton}"
+                        Command="{x:Static ScrollBar.PageUpCommand}" />
+        </Track.DecreaseRepeatButton>
+        <Track.IncreaseRepeatButton>
+          <RepeatButton Style="{StaticResource ZoxScrollPageButton}"
+                        Command="{x:Static ScrollBar.PageDownCommand}" />
+        </Track.IncreaseRepeatButton>
+        <Track.Thumb>
+          <Thumb Style="{StaticResource ZoxScrollThumbStyle}" Background="#2AFFFFFF" />
+        </Track.Thumb>
+      </Track>
+    </Grid>
+  </ControlTemplate>
+
+  <ControlTemplate x:Key="ZoxHorizontalScrollBarTemplate" TargetType="ScrollBar">
+    <Grid Background="Transparent">
+      <Track x:Name="PART_Track">
+        <Track.DecreaseRepeatButton>
+          <RepeatButton Style="{StaticResource ZoxScrollPageButton}"
+                        Command="{x:Static ScrollBar.PageLeftCommand}" />
+        </Track.DecreaseRepeatButton>
+        <Track.IncreaseRepeatButton>
+          <RepeatButton Style="{StaticResource ZoxScrollPageButton}"
+                        Command="{x:Static ScrollBar.PageRightCommand}" />
+        </Track.IncreaseRepeatButton>
+        <Track.Thumb>
+          <Thumb Style="{StaticResource ZoxScrollThumbStyle}" Background="#2AFFFFFF" />
+        </Track.Thumb>
+      </Track>
+    </Grid>
+  </ControlTemplate>
+
+  <Style TargetType="ScrollBar">
+    <Setter Property="Width" Value="8" />
+    <Setter Property="MinWidth" Value="8" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Template" Value="{StaticResource ZoxVerticalScrollBarTemplate}" />
+    <Style.Triggers>
+      <Trigger Property="Orientation" Value="Horizontal">
+        <Setter Property="Width" Value="Auto" />
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="Height" Value="8" />
+        <Setter Property="Template" Value="{StaticResource ZoxHorizontalScrollBarTemplate}" />
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+
+  <!-- ==================================================================
+       DATA GRID — flat rows, hairline header, no Aero selection blue
+       ================================================================== -->
+  <Style TargetType="DataGrid">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="RowBackground" Value="Transparent" />
+    <Setter Property="AlternatingRowBackground" Value="Transparent" />
+    <Setter Property="HorizontalGridLinesBrush" Value="{StaticResource DividerBrush}" />
+    <Setter Property="VerticalGridLinesBrush" Value="Transparent" />
+    <Setter Property="GridLinesVisibility" Value="Horizontal" />
+    <Setter Property="HeadersVisibility" Value="Column" />
+    <Setter Property="RowHeight" Value="44" />
+    <Setter Property="ColumnHeaderHeight" Value="40" />
+    <Setter Property="Foreground" Value="{StaticResource TextSecondary}" />
+    <Setter Property="FontSize" Value="12.5" />
+    <Setter Property="EnableRowVirtualization" Value="True" />
+  </Style>
+
+  <Style TargetType="DataGridColumnHeader">
+    <!-- Transparent header on the panel fill: a filled header band was the
+         other half of the "spreadsheet" look. Only the bottom rule separates
+         labels from rows. -->
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="{StaticResource DividerBrush}" />
+
+    <!-- 16px gutter: the same inset the cells use, so header labels and cell
+         content start on one line instead of a few pixels apart. -->
+    <Setter Property="Padding" Value="16,0" />
+    <Setter Property="Height" Value="40" />
+    <Setter Property="HorizontalContentAlignment" Value="Left" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="{StaticResource TextTertiary}" />
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="SeparatorBrush" Value="{StaticResource DividerBrush}" />
+    <!-- One hairline under the header band, the way a table reads in Vercel's
+         dashboard: the label row is separated by a rule, not by a fill. -->
+    <Setter Property="BorderThickness" Value="0,0,0,1" />
+    <!-- Own template: the stock one pads its content inside the cell, which
+         left the header labels a dozen pixels right of the column text. -->
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="DataGridColumnHeader">
+          <Grid>
+            <Border Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}"
+                    Padding="{TemplateBinding Padding}"
+                    SnapsToDevicePixels="True">
+              <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}" />
+            </Border>
+            <!-- The grippers MUST exist and be found BY NAME:
+                 DataGridColumnHeader.OnApplyTemplate wires DragDelta to
+                 PART_LeftHeaderGripper / PART_RightHeaderGripper, and a
+                 template without them silently kills drag-to-resize. They are
+                 transparent - a painted 8px thumb is the white bar that was
+                 showing in every table header. -->
+            <Thumb x:Name="PART_LeftHeaderGripper" Width="8" HorizontalAlignment="Left"
+                   Cursor="SizeWE" Margin="-4,0,0,0">
+              <Thumb.Template>
+                <ControlTemplate TargetType="Thumb">
+                  <Border Background="Transparent" />
+                </ControlTemplate>
+              </Thumb.Template>
+            </Thumb>
+            <Thumb x:Name="PART_RightHeaderGripper" Width="8" HorizontalAlignment="Right"
+                   Cursor="SizeWE" Margin="0,0,-4,0">
+              <Thumb.Template>
+                <ControlTemplate TargetType="Thumb">
+                  <Border Background="Transparent" />
+                </ControlTemplate>
+              </Thumb.Template>
+            </Thumb>
+          </Grid>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style TargetType="DataGridRow">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{StaticResource TextSecondary}" />
+    <Style.Triggers>
+      <Trigger Property="IsMouseOver" Value="True">
+        <Setter Property="Background" Value="{StaticResource SurfaceHover}" />
+      </Trigger>
+      <Trigger Property="IsSelected" Value="True">
+        <!-- Monochrome selection: a tonal row, not a blue wash. -->
+        <Setter Property="Background" Value="#1A1A1D" />
+        <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+
+  <Style TargetType="DataGridCell">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="16,0" />
+    <Setter Property="Foreground" Value="{StaticResource TextSecondary}" />
+    <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+    <!-- Both defaults for a cell are Top/Left; a centred row needs them set,
+         because the template below honours them (the stock one ignored Padding
+         but stretched its presenter, which is where the old centring came from). -->
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="HorizontalContentAlignment" Value="Left" />
+    <!-- The stock cell template never reads Padding, so the 16px gutter above
+         stopped at the cell border: header labels sat 16px right of their
+         column's content and the first column's text hugged the card edge.
+         Binding Padding through here is what makes the gutter real. -->
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="DataGridCell">
+          <Border Background="{TemplateBinding Background}"
+                  BorderBrush="{TemplateBinding BorderBrush}"
+                  BorderThickness="{TemplateBinding BorderThickness}"
+                  Padding="{TemplateBinding Padding}"
+                  SnapsToDevicePixels="True">
+            <ContentPresenter
+                HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}" />
+          </Border>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+    <Style.Triggers>
+      <Trigger Property="IsSelected" Value="True">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
+      </Trigger>
+      <Trigger Property="IsKeyboardFocusWithin" Value="True">
+        <Setter Property="Background" Value="{StaticResource SurfaceCardHover}" />
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+
+</ResourceDictionary>

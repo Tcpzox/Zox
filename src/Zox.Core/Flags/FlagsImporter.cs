@@ -1,0 +1,398 @@
+using System.Text.Json;
+
+namespace Zox.Core.Flags;
+
+/// <summary>
+/// Parses flag lists in the shapes people actually paste: the object form
+/// Roblox trackers publish, our own saved list, and plain text.
+/// Port of the import/merge half of v3.1.
+///
+/// Accepted shapes:
+///   {"FFlagFoo": "true", "DFIntBar": "60"}          <- object, name -> value
+///   [{"name":"FFlagFoo","value":"true","type":"bool"}] <- our own list format
+///   FFlagFoo=true                                   <- plain text, one per line
+///   DFIntBar 60                                     <- space or tab separator
+///   FFlagFoo                                        <- bare name means true
+///
+/// Plain text is tried only when the input is not JSON, and only lines whose
+/// name carries a real Roblox prefix are taken — that is what keeps a random
+/// text file from importing as forty flags with made-up names.
+/// </summary>
+public static class FlagsImporter
+{
+    /// <summary>What a parse produced, plus the repairs that were needed.
+    /// <see cref="Fixes"/> is empty when the input was already valid.</summary>
+    public sealed record ParseReport(List<FlagEntry> Entries, IReadOnlyList<string> Fixes)
+    {
+        public static readonly ParseReport Empty =
+            new([], Array.Empty<string>());
+    }
+
+    /// <summary>Parse a flag list. Returns an empty list for unusable input.</summary>
+    public static List<FlagEntry> Parse(string? json) =>
+        ParseWithReport(json).Entries;
+
+    /// <summary>
+    /// Parse a flag list, healing the half-JSON shapes people actually paste
+    /// (see <see cref="FlagJsonSanitizer"/>). Strict JSON parses as-is; anything
+    /// else is repaired first and every repair is reported so the UI can say
+    /// what it did instead of answering "0 flags".
+    /// </summary>
+    public static ParseReport ParseWithReport(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+            return ParseReport.Empty;
+
+        JsonDocument? doc = TryParse(json);
+        IReadOnlyList<string> fixes = Array.Empty<string>();
+
+        if (doc is null)
+        {
+            // Plain text before the JSON sanitizer: a list of
+            // "FFlagFoo=true" lines has no JSON in it to repair, and the
+            // sanitizer would only mangle it.
+            var plain = ParsePlainText(json);
+            if (plain.Count > 0)
+            {
+                return new ParseReport(plain,
+                    [$"read {plain.Count} line(s) as plain text"]);
+            }
+
+            var repair = FlagJsonSanitizer.Sanitize(json);
+            if (repair.Changed)
+            {
+                doc = TryParse(repair.Text);
+                if (doc is not null)
+                    fixes = repair.Fixes;
+            }
+        }
+
+        if (doc is null)
+            return ParseReport.Empty;      // unrepairable — same answer as before
+
+        using (doc)
+        {
+            var result = new List<FlagEntry>();
+            switch (doc.RootElement.ValueKind)
+            {
+                case JsonValueKind.Object:
+                    foreach (var prop in doc.RootElement.EnumerateObject())
+                        result.Add(new FlagEntry(prop.Name, AsText(prop.Value)));
+                    break;
+
+                case JsonValueKind.Array:
+                    foreach (var item in doc.RootElement.EnumerateArray())
+                    {
+                        if (FromArrayItem(item) is { } parsed)
+                            result.Add(parsed);
+                    }
+                    break;
+            }
+
+            result.RemoveAll(f => string.IsNullOrWhiteSpace(f.Name));
+            return new ParseReport(result, fixes);
+        }
+    }
+
+    private static JsonDocument? TryParse(string text)
+    {
+        try
+        {
+            return JsonDocument.Parse(text);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static FlagEntry? FromArrayItem(JsonElement item)
+    {
+        if (item.ValueKind != JsonValueKind.Object)
+            return null;
+
+        string name = Str(item, "name");
+        if (string.IsNullOrWhiteSpace(name))
+            return null;
+
+        string value = Str(item, "value");
+        string type = Str(item, "type");
+
+        return new FlagEntry(name, value,
+            string.IsNullOrWhiteSpace(type)
+                ? FlagTypes.InferTypeForName(name, value)
+                : type);
+    }
+
+    /// <summary>
+    /// One flag per line: <c>name=value</c>, <c>name: value</c> or
+    /// <c>name value</c>. Comments start with #, ; or // — whole-line or after
+    /// whitespace. A bare name with a known prefix means "true", which is how
+    /// people paste "turn these on" lists.
+    ///
+    /// Lines whose name has no known prefix are skipped, not guessed at.
+    /// </summary>
+    internal static List<FlagEntry> ParsePlainText(string text)
+    {
+        var result = new List<FlagEntry>();
+
+        foreach (string rawLine in text.Split('\n'))
+        {
+            string line = rawLine.Trim().TrimEnd('\r').Trim();
+            if (line.Length == 0)
+                continue;
+            if (line.StartsWith('#') || line.StartsWith(';')
+                || line.StartsWith("//", StringComparison.Ordinal))
+                continue;
+
+            line = StripInlineComment(line).Trim();
+            if (line.Length == 0)
+                continue;
+
+            string name;
+            string value;
+
+            int eq = line.IndexOf('=');
+            int colon = line.IndexOf(':');
+            if (eq > 0)
+            {
+                name = line[..eq].Trim();
+                value = line[(eq + 1)..].Trim();
+            }
+            else if (colon > 0)
+            {
+                name = line[..colon].Trim();
+                value = line[(colon + 1)..].Trim();
+            }
+            else
+            {
+                // whitespace separator, first run
+                int split = -1;
+                for (int i = 0; i < line.Length; i++)
+                {
+                    if (!char.IsWhiteSpace(line[i]))
+                        continue;
+                    split = i;
+                    break;
+                }
+
+                if (split < 0)
+                {
+                    name = line;
+                    value = "";
+                }
+                else
+                {
+                    name = line[..split].Trim();
+                    value = line[(split + 1)..].Trim();
+                }
+            }
+
+            if (!FlagTypes.IsKnownFlagName(name))
+                continue;
+
+            value = Unquote(value);
+            string? declared = FlagTypes.TypeForName(name);
+
+            if (value.Length == 0)
+            {
+                // A bool's only sensible empty form is "on"; int and float
+                // have no default worth inventing, and an empty string is a
+                // real value for the string families.
+                if (declared == "bool")
+                    value = "true";
+                else if (declared != "string")
+                    continue;
+            }
+
+            result.Add(new FlagEntry(name, value, declared));
+        }
+
+        return result;
+    }
+
+    /// <summary>Cut a trailing comment, but only when it is preceded by
+    /// whitespace — a value like <c>https://x</c> keeps its slashes.</summary>
+    private static string StripInlineComment(string line)
+    {
+        for (int i = 1; i < line.Length; i++)
+        {
+            if (!char.IsWhiteSpace(line[i - 1]))
+                continue;
+            if (line[i] is '#' or ';')
+                return line[..i];
+            if (line[i] == '/' && i + 1 < line.Length && line[i + 1] == '/')
+                return line[..i];
+        }
+        return line;
+    }
+
+    /// <summary>Drop one matching pair of surrounding quotes, if present.</summary>
+    private static string Unquote(string value)
+    {
+        if (value.Length >= 2
+            && ((value[0] == '"' && value[^1] == '"')
+                || (value[0] == '\'' && value[^1] == '\'')))
+            return value[1..^1];
+        return value;
+    }
+
+    /// <summary>JSON values are stored as text; booleans and numbers stringify.</summary>
+    private static string AsText(JsonElement el) => el.ValueKind switch
+    {
+        JsonValueKind.String => el.GetString() ?? "",
+        JsonValueKind.True => "true",
+        JsonValueKind.False => "false",
+        JsonValueKind.Null => "",
+        _ => el.GetRawText(),
+    };
+
+    private static string Str(JsonElement el, string name) =>
+        el.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String
+            ? v.GetString() ?? ""
+            : "";
+}
+
+/// <summary>
+/// The user's flag list, held in memory and persisted to flags.json.
+/// Mutable by design: the UI edits entries in place, so change tracking is
+/// handled by explicit Save() rather than per-property events.
+/// </summary>
+public sealed class FlagStore
+{
+    /// <summary>
+    /// The one flag list the whole UI shares.
+    ///
+    /// This was not shared before, and the pages each built their own: the Flag
+    /// Editor page and the Add-flag page then held INDEPENDENT in-memory lists.
+    /// A flag added on one was written to disk but never appeared on the other,
+    /// and the bottom bar's Save re-read the file into a third copy and wrote
+    /// that back — so it silently discarded whatever the user had just edited
+    /// on screen. Three copies of one list is a data-loss bug wearing a
+    /// "looks saved" hat.
+    ///
+    /// One instance, loaded once. Every mutation saves immediately, so
+    /// AutoInjectAsync still reads the same list from disk and sees them.
+    /// Tests construct their own store with an explicit path and never touch
+    /// this.
+    /// </summary>
+    public static FlagStore Shared { get; } = new();
+
+    private static readonly JsonSerializerOptions JsonOpts = new()
+    {
+        WriteIndented = true,
+    };
+
+    private readonly string _path;
+    private readonly object _ioLock = new();
+
+    /// <summary>The file this store reads and writes.</summary>
+    public string Path => _path;
+
+    public FlagStore(string path)
+    {
+        _path = path;
+        Load();
+    }
+
+    public FlagStore() : this(Storage.AppPaths.Instance.FlagsFile)
+    {
+    }
+
+    public List<FlagEntry> Flags { get; private set; } = [];
+
+    /// <summary>Load from disk. Missing or corrupt file yields an empty list.</summary>
+    public void Load()
+    {
+        try
+        {
+            string json;
+            lock (_ioLock)
+            {
+                if (!File.Exists(_path))
+                {
+                    Flags = [];
+                    return;
+                }
+                json = File.ReadAllText(_path);
+            }
+
+            // our own saved format is the array form
+            var loaded = FlagsImporter.Parse(json);
+            Flags = loaded;
+        }
+        catch (Exception)
+        {
+            Flags = [];
+        }
+    }
+
+    /// <summary>Persist atomically. False on failure.</summary>
+    public bool Save()
+    {
+        try
+        {
+            string dir = System.IO.Path.GetDirectoryName(_path) ?? ".";
+            Directory.CreateDirectory(dir);
+            string json = JsonSerializer.Serialize(Flags, JsonOpts);
+            lock (_ioLock)
+            {
+                string tmp = _path + ".tmp";
+                File.WriteAllText(tmp, json);
+                File.Move(tmp, _path, overwrite: true);
+            }
+            return true;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Replace the whole list (an "import"). Returns the count added.</summary>
+    public int Import(IEnumerable<FlagEntry> incoming)
+    {
+        Flags = incoming.ToList();
+        return Flags.Count;
+    }
+
+    /// <summary>Add or update by name, keeping the existing order.
+    /// Returns the number actually changed or added.</summary>
+    public int Merge(IEnumerable<FlagEntry> incoming)
+    {
+        int changed = 0;
+        foreach (var entry in incoming)
+        {
+            var existing = Flags.FirstOrDefault(
+                f => string.Equals(f.Name, entry.Name, StringComparison.OrdinalIgnoreCase));
+
+            if (existing is null)
+            {
+                Flags.Add(entry);
+                changed++;
+                continue;
+            }
+
+            if (existing.Value != entry.Value || existing.Type != entry.Type)
+            {
+                existing.Value = entry.Value;
+                existing.Type = entry.Type;
+                existing.Status = FlagStatus.Pending;   // needs re-injecting
+                changed++;
+            }
+        }
+        return changed;
+    }
+
+    public void Clear() => Flags = [];
+
+    /// <summary>Remove every entry with this name (case-insensitive). True when
+    /// something was actually removed.</summary>
+    public bool Remove(string name)
+    {
+        int before = Flags.Count;
+        Flags.RemoveAll(f =>
+            string.Equals(f.Name, name, StringComparison.OrdinalIgnoreCase));
+        return Flags.Count < before;
+    }
+}

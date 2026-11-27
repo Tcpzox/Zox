@@ -1,0 +1,281 @@
+<ui:FluentWindow x:Class="Zox.Setup.MainWindow"
+                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                 xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+                 Title="Zox Setup"
+                 Width="660" Height="460"
+                 ResizeMode="NoResize"
+                 WindowStartupLocation="CenterScreen"
+                 ExtendsContentIntoTitleBar="True"
+                 WindowBackdropType="Mica"
+                 FontFamily="Inter, SF Pro Display, Segoe UI Variable Display, Segoe UI"
+                 Loaded="OnLoaded">
+
+  <!-- The setup window. Same design language as the launcher hub
+       (LauncherWindow.xaml): near-black canvas, hero wordmark under a soft
+       monochrome light, ONE violet pill as the primary action, everything
+       else ink on hairlines. The words in the hero change per step; the
+       shape of the window never does. -->
+
+  <ui:FluentWindow.Resources>
+    <!-- ink ladder — same alphas as the hub -->
+    <SolidColorBrush x:Key="Ink" Color="#FFFFFFFF" />
+    <SolidColorBrush x:Key="InkBody" Color="#D1FFFFFF" />
+    <SolidColorBrush x:Key="InkSoft" Color="#A3FFFFFF" />
+    <SolidColorBrush x:Key="InkQuiet" Color="#75FFFFFF" />
+
+    <!-- the one accent -->
+    <SolidColorBrush x:Key="Accent" Color="#FF9C8CFF" />
+    <SolidColorBrush x:Key="AccentEdge" Color="#996C5CE7" />
+    <SolidColorBrush x:Key="AccentEdgeHot" Color="#CC9C8CFF" />
+
+    <!-- hero light + wordmark metal, straight from the hub -->
+    <RadialGradientBrush x:Key="HeroGlow" GradientOrigin="0.5,0.5"
+                         Center="0.5,0.5" RadiusX="0.5" RadiusY="0.5">
+      <GradientStop Color="#12FFFFFF" Offset="0" />
+      <GradientStop Color="#00FFFFFF" Offset="1" />
+    </RadialGradientBrush>
+    <LinearGradientBrush x:Key="WordmarkGradient" StartPoint="0,0" EndPoint="0,1">
+      <GradientStop Color="#FFFFFFFF" Offset="0" />
+      <GradientStop Color="#FFD2D2D8" Offset="0.34" />
+      <GradientStop Color="#FF8E8E96" Offset="0.68" />
+      <GradientStop Color="#FF101013" Offset="1" />
+    </LinearGradientBrush>
+
+    <!-- primary pill: the ONLY filled control -->
+    <LinearGradientBrush x:Key="PrimaryFill" StartPoint="0,0" EndPoint="0,1">
+      <GradientStop Color="#FF2C2342" Offset="0" />
+      <GradientStop Color="#FF222230" Offset="1" />
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="PrimaryFillHover" StartPoint="0,0" EndPoint="0,1">
+      <GradientStop Color="#FF382E54" Offset="0" />
+      <GradientStop Color="#FF2A2C3C" Offset="1" />
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="PrimaryFillPressed" StartPoint="0,0" EndPoint="0,1">
+      <GradientStop Color="#FF201A32" Offset="0" />
+      <GradientStop Color="#FF1A1B28" Offset="1" />
+    </LinearGradientBrush>
+
+    <Style x:Key="PrimaryStyle" TargetType="ui:Button">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Height" Value="46" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+      <Setter Property="Foreground" Value="{StaticResource Ink}" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ui:Button">
+            <Grid x:Name="Root" Background="Transparent">
+              <Border x:Name="Fill" CornerRadius="23" BorderThickness="1"
+                      Background="{StaticResource PrimaryFill}"
+                      BorderBrush="{StaticResource AccentEdge}" />
+              <Border CornerRadius="22,22,0,0" Height="1" Margin="1,1,1,0"
+                      VerticalAlignment="Top" IsHitTestVisible="False"
+                      Background="#22FFFFFF" />
+              <ContentPresenter HorizontalAlignment="Center"
+                                VerticalAlignment="Center" />
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="Root" Property="Opacity" Value="0.4" />
+              </Trigger>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Fill" Property="Background"
+                        Value="{StaticResource PrimaryFillHover}" />
+                <Setter TargetName="Fill" Property="BorderBrush"
+                        Value="{StaticResource AccentEdgeHot}" />
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="Fill" Property="Background"
+                        Value="{StaticResource PrimaryFillPressed}" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- ghost: hairline edge, transparent fill, faint film on hover -->
+    <Style x:Key="GhostStyle" TargetType="ui:Button">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Height" Value="34" />
+      <Setter Property="Padding" Value="14,0" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+      <Setter Property="Foreground" Value="{StaticResource InkSoft}" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ui:Button">
+            <Grid Background="Transparent">
+              <Border x:Name="Fill" CornerRadius="10" BorderThickness="1"
+                      Background="Transparent"
+                      BorderBrush="#26FFFFFF" />
+              <ContentPresenter HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                Margin="{TemplateBinding Padding}" />
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="0.4" />
+              </Trigger>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="Foreground" Value="{StaticResource Ink}" />
+                <Setter TargetName="Fill" Property="Background" Value="#14FFFFFF" />
+                <Setter TargetName="Fill" Property="BorderBrush" Value="#3DFFFFFF" />
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="Fill" Property="Background" Value="#1EFFFFFF" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </ui:FluentWindow.Resources>
+
+  <Grid Background="#000000">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="*" />
+    </Grid.RowDefinitions>
+
+    <!-- top strip: drag area + caption buttons -->
+    <Grid Grid.Row="0">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*" />
+        <ColumnDefinition Width="Auto" />
+      </Grid.ColumnDefinitions>
+      <Border Grid.Column="0" Background="Transparent"
+              MouseLeftButtonDown="OnDrag" />
+      <ui:TitleBar Grid.Column="1" Title=""
+                   ShowMinimize="False" ShowMaximize="False" ShowClose="True" />
+    </Grid>
+
+    <!-- body -->
+    <Grid Grid.Row="1">
+      <Grid.RowDefinitions>
+        <RowDefinition Height="Auto" />
+        <RowDefinition Height="*" />
+        <RowDefinition Height="Auto" />
+      </Grid.RowDefinitions>
+
+      <!-- hero: wordmark + words + rule -->
+      <Grid Grid.Row="0" Margin="0,6,0,0">
+        <Ellipse Width="392" Height="168" IsHitTestVisible="False"
+                 HorizontalAlignment="Center" VerticalAlignment="Center"
+                 Fill="{StaticResource HeroGlow}" />
+        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+          <Path Data="{StaticResource ZoxWordmarkGeometry}"
+                Fill="{StaticResource WordmarkGradient}"
+                Width="172" Height="59" Stretch="Uniform"
+                HorizontalAlignment="Center" />
+          <TextBlock x:Name="StepTitle" Text="Install Zox"
+                     HorizontalAlignment="Center" Margin="0,14,0,0"
+                     FontSize="15" FontWeight="SemiBold"
+                     Foreground="{StaticResource Ink}" />
+          <TextBlock x:Name="StepDetail" Text="A launcher and FastFlag manager for Roblox."
+                     HorizontalAlignment="Center" Margin="0,4,0,0"
+                     FontSize="11.5"
+                     Foreground="{StaticResource InkSoft}" />
+          <Rectangle Width="34" Height="2" Margin="0,12,0,0"
+                     RadiusX="1" RadiusY="1" HorizontalAlignment="Center"
+                     Fill="{StaticResource Accent}" />
+        </StackPanel>
+      </Grid>
+
+      <!-- content: the runtime card, then the action -->
+      <StackPanel Grid.Row="1" VerticalAlignment="Center" Margin="0,8,0,0">
+        <Border HorizontalAlignment="Center" Width="430" CornerRadius="14"
+                Background="#0DFFFFFF" BorderBrush="#26FFFFFF"
+                BorderThickness="1" Padding="18,16">
+          <StackPanel>
+            <StackPanel Orientation="Horizontal">
+              <ui:SymbolIcon x:Name="RuntimeIcon" Symbol="ShieldCheckmark20"
+                             FontSize="16" VerticalAlignment="Center"
+                             Foreground="{StaticResource Accent}" />
+              <TextBlock x:Name="RuntimeTitle" Text=".NET Desktop Runtime"
+                         Margin="8,0,0,0" FontSize="13" FontWeight="SemiBold"
+                         VerticalAlignment="Center"
+                         Foreground="{StaticResource Ink}" />
+            </StackPanel>
+            <TextBlock x:Name="RuntimeDesc" Margin="0,8,0,0" FontSize="12"
+                       TextWrapping="Wrap" LineHeight="17"
+                       Foreground="{StaticResource InkBody}" />
+            <ProgressBar x:Name="RuntimeProgress" Height="6" Margin="0,12,0,0"
+                         Minimum="0" Maximum="100" IsIndeterminate="True"
+                         Visibility="Collapsed" />
+            <StackPanel x:Name="RuntimeButtonRow" Orientation="Horizontal"
+                        Margin="0,12,0,0">
+              <ui:Button x:Name="RuntimeButton" Style="{StaticResource PrimaryStyle}"
+                         Width="240" Click="OnRuntimeButton"
+                         ToolTip="Opens the official Microsoft download page" />
+              <ui:Button x:Name="RuntimeSkip" Style="{StaticResource GhostStyle}"
+                         Margin="8,0,0,0" Click="OnRuntimeSkip"
+                         ToolTip="Continue without installing the runtime" />
+            </StackPanel>
+          </StackPanel>
+        </Border>
+
+        <ui:Button x:Name="ActionButton" Style="{StaticResource PrimaryStyle}"
+                   Width="300" Margin="0,14,0,0" Click="OnAction" />
+        <ui:Button x:Name="UninstallLink" Style="{StaticResource GhostStyle}"
+                   Margin="0,10,0,0" HorizontalAlignment="Center"
+                   Click="OnUninstallLink" Visibility="Collapsed" />
+      </StackPanel>
+
+      <!-- status -->
+      <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="20,0,20,14">
+        <Ellipse x:Name="StatusDot" Width="6" Height="6"
+                 VerticalAlignment="Center" Fill="{StaticResource Accent}" />
+        <TextBlock x:Name="StatusText" Margin="8,0,0,0" FontSize="11.5"
+                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                   Foreground="{StaticResource InkBody}" />
+      </StackPanel>
+    </Grid>
+    <!-- ================= in-window sheet =================
+         Every question and every failure is answered HERE, in the ink
+         ladder above. The installer used to pop stock Windows MessageBoxes
+         — grey system chrome over a black Fluent window, which reads as a
+         different program than the launcher it installs. Nothing on this
+         window is a default dialog any more. -->
+    <Grid x:Name="Sheet" Grid.Row="0" Grid.RowSpan="2"
+          Visibility="Collapsed" Panel.ZIndex="10">
+      <Rectangle Fill="#D9000000" />
+
+      <Border HorizontalAlignment="Center" VerticalAlignment="Center"
+              Width="474" CornerRadius="16" Padding="24,22"
+              Background="#0C0C0E" BorderBrush="#26FFFFFF" BorderThickness="1">
+        <Border.Effect>
+          <DropShadowEffect BlurRadius="30" ShadowDepth="10"
+                            Opacity="0.55" Color="#000000" />
+        </Border.Effect>
+        <StackPanel>
+          <TextBlock x:Name="SheetTitle" Text="Uninstall Zox"
+                     FontSize="14" FontWeight="SemiBold"
+                     Foreground="{StaticResource Ink}" />
+          <TextBlock x:Name="SheetBody" Margin="0,9,0,0" FontSize="12"
+                     TextWrapping="Wrap" LineHeight="18"
+                     Foreground="{StaticResource InkBody}" />
+
+          <StackPanel Margin="0,20,0,0">
+            <ui:Button x:Name="SheetPrimary" Width="292"
+                       HorizontalAlignment="Center"
+                       Style="{StaticResource PrimaryStyle}"
+                       Click="OnSheetPrimary" />
+            <ui:Button x:Name="SheetSecondary" Margin="0,9,0,0"
+                       HorizontalAlignment="Center"
+                       Style="{StaticResource GhostStyle}"
+                       Visibility="Collapsed" Click="OnSheetSecondary" />
+            <ui:Button x:Name="SheetGhost" Margin="0,9,0,0"
+                       HorizontalAlignment="Center"
+                       Style="{StaticResource GhostStyle}"
+                       Visibility="Collapsed" Click="OnSheetGhost" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </Grid>
+  </Grid>
+</ui:FluentWindow>

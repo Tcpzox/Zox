@@ -1,0 +1,112 @@
+name: release
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to build (e.g. 0.1.0). Also builds the download artifacts."
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build and test
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # ORDER MATTERS. Zox.slnx is the XML solution format, which only the
+      # .NET 9.0.200+ / 10 SDK can read, so the SDK doing the work must be 10.
+      # The 8.0 SDK/runtime is installed because Zox.App targets net8.0-windows
+      # and its framework-dependent publish needs that runtime pack; the test
+      # project is net10.0-windows. setup-dotnet puts the LAST installed
+      # version on PATH, so 8 goes first and 10 last.
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Resolve version
+        id: version
+        shell: pwsh
+        run: |
+          $ref = "${{ github.ref_name }}"
+          if ("${{ github.event_name }}" -eq "workflow_dispatch" -and "${{ inputs.version }}") {
+            $ref = "${{ inputs.version }}"
+          }
+          $v = $ref -replace '^v', ''
+          if (-not $v) { $v = "0.1.0" }
+          "value=$v" >> $env:GITHUB_OUTPUT
+          Write-Host "Zox $v"
+
+      - name: Test
+        run: dotnet test Zox.slnx -c Release --nologo
+
+      # Everything below only runs for a tag or a manual run: pull requests and
+      # ordinary pushes get the test run and nothing else.
+      - name: Publish app and installer
+        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        run: ./scripts/release.ps1 -NoObfuscate -Version ${{ steps.version.outputs.value }}
+
+      # Writes dist/Zox-standalone.exe and deliberately does not touch
+      # dist/Zox.exe, so the small build stays available to embed in the setup.
+      - name: Publish standalone exe
+        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        run: ./scripts/release.ps1 -NoObfuscate -SkipSetup -SelfContained -Version ${{ steps.version.outputs.value }}
+
+      - name: Checksums
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        run: |
+          Get-FileHash dist/Zox.exe, dist/Zox-standalone.exe, dist/Zox-Setup.exe -Algorithm SHA256 |
+            ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } |
+            Set-Content dist/SHA256SUMS.txt -Encoding ascii
+          Get-Content dist/SHA256SUMS.txt
+
+      - name: Upload artifacts
+        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Zox-${{ steps.version.outputs.value }}
+          path: |
+            dist/Zox.exe
+            dist/Zox-standalone.exe
+            dist/Zox-Setup.exe
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+
+      - name: Publish GitHub release
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $assets = @(
+            "dist/Zox.exe",
+            "dist/Zox-standalone.exe",
+            "dist/Zox-Setup.exe",
+            "dist/SHA256SUMS.txt"
+          )
+          # A re-run of the same tag must not fail on "release already exists".
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag @assets --clobber
+          } else {
+            gh release create $tag @assets `
+              --title "Zox ${{ steps.version.outputs.value }}" `
+              --generate-notes
+          }
+          if ($LASTEXITCODE -ne 0) { throw "gh release failed (exit $LASTEXITCODE)" }

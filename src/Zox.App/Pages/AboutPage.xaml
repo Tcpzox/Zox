@@ -1,0 +1,120 @@
+<UserControl x:Class="Zox.App.Pages.AboutPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
+
+  <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="{StaticResource PageMargin}">
+    <StackPanel MaxWidth="900" HorizontalAlignment="Stretch" Margin="0,0,0,24">
+
+      <!-- Page Heading -->
+      <TextBlock Style="{StaticResource ZoxPageHeading}" Text="About" />
+      <TextBlock x:Name="Subtitle" Style="{StaticResource ZoxPageSubtitle}"
+                 Text="A launcher and FastFlag manager for Roblox." />
+
+      <!-- Version info card: three identical 44px rows, label left, value
+           right, hairline between. Equal row heights and one text size for
+           every value are what make them read as a single right-hand column;
+           the old rows mixed 14px semibold values with a normal-weight path
+           and uneven top/bottom margins. -->
+      <Border Style="{StaticResource ZoxCard}" Margin="0,24,0,0">
+        <StackPanel>
+
+          <Grid Height="44" Margin="20,0">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Grid.Column="0" Style="{StaticResource ZoxRowTitle}" Text="Version"
+                       VerticalAlignment="Center" />
+            <!-- Machine-facing value: mono, not a second use of the accent.
+                 The blue is reserved for links, focus and selection. -->
+            <TextBlock x:Name="VersionText" Grid.Column="1"
+                       Style="{StaticResource ZoxMonoBody}" TextAlignment="Right"
+                       VerticalAlignment="Center" Foreground="{StaticResource TextPrimary}" />
+          </Grid>
+          <Border Style="{StaticResource ZoxDivider}" />
+
+          <Grid Height="44" Margin="20,0">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Grid.Column="0" Style="{StaticResource ZoxRowTitle}" Text="Runtime"
+                       VerticalAlignment="Center" />
+            <TextBlock x:Name="RuntimeText" Grid.Column="1"
+                       Style="{StaticResource ZoxMonoBody}" TextAlignment="Right"
+                       VerticalAlignment="Center" />
+          </Grid>
+          <Border Style="{StaticResource ZoxDivider}" />
+
+          <Grid Height="44" Margin="20,0">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Grid.Column="0" Style="{StaticResource ZoxRowTitle}" Text="Data folder"
+                       VerticalAlignment="Center" />
+            <TextBlock x:Name="DataPathText" Grid.Column="1"
+                       Style="{StaticResource ZoxMonoSmall}" TextAlignment="Right"
+                       TextWrapping="Wrap" MaxWidth="420" VerticalAlignment="Center" />
+          </Grid>
+
+        </StackPanel>
+      </Border>
+
+      <!-- Credits -->
+      <TextBlock Style="{StaticResource ZoxSectionLabel}" Text="Credits"
+                 Margin="0,20,0,10" />
+      <Border Style="{StaticResource ZoxCard}" Margin="0,0,0,0" Padding="20">
+        <StackPanel>
+          <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Developer" />
+          <TextBlock Style="{StaticResource ZoxRowDescription}" Margin="0,6,0,0">
+            <Hyperlink NavigateUri="https://7bt.vercel.app/"
+                       RequestNavigate="OnLinkNavigate">
+              <Run Text="zox"
+                   Foreground="{StaticResource ZoxAccentLightBrush}"
+                   TextDecorations="Underline" />
+            </Hyperlink>
+          </TextBlock>
+
+          <TextBlock Style="{StaticResource ZoxRowTitle}" Text="WPF UI" Margin="0,14,0,0" />
+          <TextBlock Style="{StaticResource ZoxRowDescription}"
+                     Text="The control library behind every window here. MIT licensed." />
+
+          <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Segoe Fluent Icons" Margin="0,14,0,0" />
+          <TextBlock Style="{StaticResource ZoxRowDescription}"
+                     Text="Icon glyphs. Part of Windows." />
+
+          <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Roblox" Margin="0,14,0,0" />
+          <TextBlock Style="{StaticResource ZoxRowDescription}"
+                     Text="Not affiliated with Roblox Corporation. Zox is an independent tool." />
+        </StackPanel>
+      </Border>
+
+      <!-- Status -->
+      <TextBlock x:Name="StatusText" Margin="0,16,0,0"
+                 TextWrapping="Wrap" Style="{StaticResource ZoxCaption}" />
+
+      <!-- Action buttons -->
+      <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+        <ui:Button Content="Open data folder" Click="OnOpenDataFolder"
+                   Style="{StaticResource ZoxButtonSecondary}" Height="36" MinWidth="140" />
+        <ui:Button Content="Open logs" Margin="12,0,0,0" Click="OnOpenLogs"
+                   Style="{StaticResource ZoxButtonSecondary}" Height="36" MinWidth="100" />
+      </StackPanel>
+
+      <!-- Wordmark footer -->
+      <StackPanel Orientation="Horizontal" Margin="0,24,0,0" Opacity="0.75">
+        <Path Data="{StaticResource ZoxFaviconGeometry}"
+              Fill="{StaticResource TextTertiary}"
+              Width="16" Height="18" Stretch="Uniform"
+              VerticalAlignment="Center" />
+        <Path Data="{StaticResource ZoxWordmarkGeometry}"
+              Fill="{StaticResource TextPrimary}"
+              Width="66" Height="22" Margin="9,0,0,0" Stretch="Uniform"
+              VerticalAlignment="Center" />
+      </StackPanel>
+
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

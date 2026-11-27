@@ -1,0 +1,70 @@
+# Build artifacts
+bin/
+obj/
+publish/
+dist/
+
+# IDE
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+
+# OS
+Thumbs.db
+.DS_Store
+
+# Test results
+TestResults/
+*.trx
+*.log
+
+# Signing material — NEVER commit certificates or secrets
+*.pfx
+*.p12
+*.snk
+SHA256SUMS.txt.tmp
+
+# Obfuscation — the symbol map is the DE-OBFUSCATION KEY. Whoever holds it
+# can turn Mapping.txt back into readable names, which defeats the whole
+# point of obfuscating the release. It stays on the owner's disk only.
+# tools/obfuscar/ is the installed Obfuscar.GlobalTool binary.
+artifacts/
+tools/obfuscar/
+tools/NavProbe/out/
+installer/setup-selftest.txt
+dist/setup-selftest.txt
+
+# ---------------------------------------------------------------------------
+# NOT PUBLISHED. Everything below exists on the development machine only.
+# ---------------------------------------------------------------------------
+
+# Local code index (graft) and the ripgrep re-admit file that goes with it.
+graft/
+.ignore
+
+# Agent tooling and private working notes.
+.agents/
+.freebuff/
+.cloud-attachments/
+memory/
+
+# Third-party reference material and a friend's private source code. These
+# are behavioural references for Zox.Core, not part of Zox and not ours to
+# publish. reference/DESIGN.md is Zox's own design spec and is published.
+reference/*
+!reference/DESIGN.md
+!reference/README.md
+
+# The owner's internal backlog / audit notes.
+pickup.md
+TODO.md
+
+# vanta_injector.py is the Python injector being ported to C#; it is the
+# behavioural reference for Zox.Core and is deliberately NOT committed.
+vanta_injector.py
+
+# Python bytecode from the pixel-inspection helper in tools/
+__pycache__/
+*.pyc

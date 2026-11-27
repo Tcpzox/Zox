@@ -1,0 +1,72 @@
+﻿<ui:FluentWindow x:Class="Zox.App.Windows.ConfirmDialog"
+                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                 xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+                 Title="Confirm"
+                 Width="420" SizeToContent="Height"
+                 MinWidth="360" MinHeight="0"
+                 ResizeMode="NoResize"
+                 WindowStartupLocation="CenterOwner"
+                 ExtendsContentIntoTitleBar="True"
+                 WindowBackdropType="None"
+                 FontFamily="{StaticResource ZoxFontUi}"
+                 TextOptions.TextFormattingMode="Ideal"
+                 TextOptions.TextRenderingMode="ClearType">
+
+  <ui:FluentWindow.Resources>
+    <CornerRadius x:Key="ZoxDialogRadius">16</CornerRadius>
+  </ui:FluentWindow.Resources>
+
+  <Grid Background="{StaticResource SurfaceBase}">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
+    </Grid.RowDefinitions>
+
+    <ui:TitleBar Grid.Row="0" x:Name="Bar" Title="" ShowMinimize="False"
+                 ShowMaximize="False" ShowClose="False" />
+
+    <!-- Body: icon, title, message. A Grid (not a horizontal StackPanel) so the
+         message column is width-constrained and wraps inside the window
+         instead of running off the edge. -->
+    <Grid Grid.Row="1" Margin="20,12,20,0">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="Auto" />
+        <ColumnDefinition Width="*" />
+      </Grid.ColumnDefinitions>
+      <ui:SymbolIcon x:Name="IconGlyph" Symbol="Warning24" FontSize="24"
+                     VerticalAlignment="Top" Margin="0,2,12,0"
+                     Foreground="{StaticResource ZoxAccentLightBrush}" />
+      <StackPanel Grid.Column="1" VerticalAlignment="Top">
+        <TextBlock x:Name="HeadingText" FontSize="17" FontWeight="SemiBold"
+                   TextWrapping="Wrap" Text=""
+                   Foreground="{StaticResource TextPrimary}" />
+        <TextBlock x:Name="BodyText" Margin="0,8,0,0" FontSize="13"
+                   TextWrapping="Wrap" LineHeight="20" Text=""
+                   Foreground="{StaticResource TextSecondary}" />
+      </StackPanel>
+    </Grid>
+
+    <!-- Actions: Cancel on the left of Confirm, so the safe answer is the one
+         a stray Enter or a habituated right-arrow does NOT land on. -->
+    <Grid Grid.Row="2" Margin="20,20,20,20">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*" />
+        <ColumnDefinition Width="Auto" />
+        <ColumnDefinition Width="Auto" />
+      </Grid.ColumnDefinitions>
+
+      <StackPanel Grid.Column="0" />
+
+      <ui:Button Grid.Column="1" Content="Cancel" Margin="0,0,12,0"
+                 IsCancel="True" Click="OnCancel"
+                 Style="{StaticResource ZoxButtonSecondary}"
+                 MinWidth="96" Height="36" />
+      <ui:Button x:Name="ConfirmButton" Grid.Column="2" Content="Continue"
+                 IsDefault="True" Click="OnConfirm"
+                 Style="{StaticResource ZoxButtonPrimary}"
+                 MinWidth="110" Height="36" />
+    </Grid>
+  </Grid>
+</ui:FluentWindow>

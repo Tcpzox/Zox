@@ -1,0 +1,233 @@
+using Zox.Core.Logging;
+
+namespace Zox.Core.Memory;
+
+/// <summary>Roblox process discovery — port of find_pid() from v3.1.</summary>
+public static class ProcessLocator
+{
+    public const string RobloxProcessName = "RobloxPlayerBeta.exe";
+
+    /// <summary>First PID whose exe name matches (case-insensitive), or 0.</summary>
+    public static uint FindPid(string processName = RobloxProcessName)
+    {
+        IntPtr snap = NativeMethods.CreateToolhelp32Snapshot(
+            NativeMethods.TH32CS_SNAPPROCESS, 0);
+        if (snap == IntPtr.Zero || snap == new IntPtr(-1))
+            return 0;
+
+        try
+        {
+            var entry = new NativeMethods.PROCESSENTRY32W();
+            entry.dwSize = (uint)System.Runtime.InteropServices.Marshal.SizeOf(
+                typeof(NativeMethods.PROCESSENTRY32W));
+
+            if (!NativeMethods.Process32FirstW(snap, ref entry))
+                return 0;
+
+            do
+            {
+                if (string.Equals(entry.szExeFile, processName, StringComparison.OrdinalIgnoreCase))
+                    return entry.th32ProcessID;
+            } while (NativeMethods.Process32NextW(snap, ref entry));
+
+            return 0;
+        }
+        finally
+        {
+            NativeMethods.CloseHandle(snap);
+        }
+    }
+}
+
+/// <summary>
+/// Handle to a live process + main-module base — port of the Memory class
+/// from vanta_injector.py, including the hot-update guard: after a Roblox
+/// update the same PID can host a NEW module at a different base, so the
+/// cached base is re-verified on every attach. Writing stale-base offsets
+/// would corrupt unrelated memory.
+/// </summary>
+public class ProcessMemory : IDisposable
+{
+    private readonly EventSink? _log;
+    private IntPtr _handle;
+    private uint _pid;
+    private nuint _base;
+    private uint _moduleSize;
+    private int _lastWin32Error;
+
+    public ProcessMemory(EventSink? log = null) => _log = log;
+
+    /// <summary>Last Win32 error from a failed write (0 = none).</summary>
+    public int LastWin32Error => _lastWin32Error;
+
+    public virtual uint Pid => _pid;
+    public virtual nuint BaseAddress => _base;
+    public virtual uint ModuleSize => _moduleSize;
+    public virtual bool IsAttached => _handle != IntPtr.Zero;
+
+    /// <summary>
+    /// Attach to a PID, resolving the Roblox module base. Retries briefly:
+    /// a freshly launched client appears in the process table before its main
+    /// module is enumerable, and the old three-try window sometimes expired
+    /// inside that gap. Four tries at 600 ms covers the startup stall without
+    /// making a genuinely dead client feel like a hang.
+    /// </summary>
+    public virtual bool Attach(uint pid, int retries = 4)
+    {
+        for (int attempt = 0; attempt < Math.Max(1, retries); attempt++)
+        {
+            if (TryAttach(pid))
+                return true;
+            if (attempt < retries - 1)
+                Thread.Sleep(600);   // client may still be starting
+        }
+        Detach();
+        return false;
+    }
+
+    private bool TryAttach(uint pid)
+    {
+        // same PID already attached? re-verify the cached base (hot-update guard)
+        if (_handle != IntPtr.Zero && _pid == pid && _base != 0)
+        {
+            var (b, s) = GetModuleInfo(pid, ProcessLocator.RobloxProcessName);
+            if (b != 0)
+            {
+                if (b == _base)
+                    return true;
+                _log?.Warn($"Roblox module moved (hot-update?): base {_base:X} -> {b:X}");
+                _base = b;
+                _moduleSize = s;
+                return true;
+            }
+            Detach();
+            return false;
+        }
+
+        Detach();
+        IntPtr h = NativeMethods.OpenProcess(NativeMethods.PROCESS_ALL_ACCESS, false, pid);
+        if (h == IntPtr.Zero)
+        {
+            int allAccessError = System.Runtime.InteropServices.Marshal.GetLastWin32Error();
+
+            // ALL_ACCESS is the convenient mask, not the required one. Some
+            // configurations refuse it while permitting the four rights the
+            // engine actually uses — retry narrow before calling the attach
+            // dead.
+            h = NativeMethods.OpenProcess(NativeMethods.PROCESS_WRITE_RIGHTS, false, pid);
+            if (h == IntPtr.Zero)
+            {
+                _lastWin32Error = System.Runtime.InteropServices.Marshal.GetLastWin32Error();
+                return false;
+            }
+
+            _log?.Info($"attached with limited rights (0x{NativeMethods.PROCESS_WRITE_RIGHTS:X}) " +
+                       $"— PROCESS_ALL_ACCESS was denied (Win32 {allAccessError})");
+        }
+
+        var (baseAddr, size) = GetModuleInfo(pid, ProcessLocator.RobloxProcessName);
+        if (baseAddr == 0)
+        {
+            NativeMethods.CloseHandle(h);
+            return false;
+        }
+
+        _handle = h;
+        _pid = pid;
+        _base = baseAddr;
+        _moduleSize = size;
+        return true;
+    }
+
+    /// <summary>(base, size) of the named module inside a process, or (0, 0).</summary>
+    private static (nuint Base, uint Size) GetModuleInfo(uint pid, string moduleName)
+    {
+        IntPtr snap = NativeMethods.CreateToolhelp32Snapshot(
+            NativeMethods.TH32CS_SNAPMODULE, pid);
+        if (snap == IntPtr.Zero || snap == new IntPtr(-1))
+            return (0, 0);
+
+        try
+        {
+            var entry = new NativeMethods.MODULEENTRY32W();
+            entry.dwSize = (uint)System.Runtime.InteropServices.Marshal.SizeOf(
+                typeof(NativeMethods.MODULEENTRY32W));
+
+            if (!NativeMethods.Module32FirstW(snap, ref entry))
+                return (0, 0);
+
+            do
+            {
+                if (string.Equals(entry.szModule, moduleName, StringComparison.OrdinalIgnoreCase))
+                    return ((nuint)entry.modBaseAddr, entry.modBaseSize);
+            } while (NativeMethods.Module32NextW(snap, ref entry));
+
+            return (0, 0);
+        }
+        finally
+        {
+            NativeMethods.CloseHandle(snap);
+        }
+    }
+
+    public void Detach()
+    {
+        if (_handle != IntPtr.Zero)
+        {
+            try { NativeMethods.CloseHandle(_handle); } catch { /* closing a dead handle is fine */ }
+        }
+        _handle = IntPtr.Zero;
+        _pid = 0;
+        _base = 0;
+        _moduleSize = 0;
+    }
+
+    /// <summary>Read size bytes at address, or null on failure/partial read.</summary>
+    public virtual byte[]? Read(nuint address, int size)
+    {
+        if (_handle == IntPtr.Zero || size <= 0)
+            return null;
+        var buf = new byte[size];
+        if (!NativeMethods.ReadProcessMemory(_handle, address, buf, size, out nint got)
+            || got != size)
+            return null;
+        return buf;
+    }
+
+    /// <summary>Plain WriteProcessMemory. Virtual so tests can fake the backend.</summary>
+    public virtual bool Write(nuint address, ReadOnlySpan<byte> data)
+    {
+        if (_handle == IntPtr.Zero)
+            return false;
+        bool ok = NativeMethods.WriteProcessMemory(
+            _handle, address, data.ToArray(), data.Length, out nint written);
+        ok = ok && written == data.Length;
+        if (!ok)
+            _lastWin32Error = System.Runtime.InteropServices.Marshal.GetLastWin32Error();
+        return ok;
+    }
+
+    /// <summary>VirtualProtectEx to RWX, write, restore protection — the fallback path.</summary>
+    public virtual bool WriteWithProtection(nuint address, ReadOnlySpan<byte> data)
+    {
+        if (_handle == IntPtr.Zero)
+            return false;
+        if (!NativeMethods.VirtualProtectEx(_handle, address, data.Length,
+                NativeMethods.PAGE_EXECUTE_READWRITE, out uint oldProt))
+            return false;
+        bool ok = Write(address, data);
+        NativeMethods.VirtualProtectEx(_handle, address, data.Length, oldProt, out _);
+        return ok;
+    }
+
+    /// <summary>Process still alive? (exit code STILL_ACTIVE == 259). Virtual so tests can fake liveness.</summary>
+    public virtual bool IsAlive()
+    {
+        if (_handle == IntPtr.Zero)
+            return false;
+        return NativeMethods.GetExitCodeProcess(_handle, out uint code)
+            && code == NativeMethods.STILL_ACTIVE;
+    }
+
+    public void Dispose() => Detach();
+}

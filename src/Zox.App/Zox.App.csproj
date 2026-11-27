@@ -1,0 +1,90 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>Zox.App</RootNamespace>
+    <AssemblyName>Zox</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+
+    <!-- ============================================================
+         Version + Windows metadata (SINGLE authoritative source).
+         Override on the CLI / CI:  -p:Version=1.2.3
+         ============================================================ -->
+    <Version>0.1.0</Version>
+    <VersionSuffix Condition="'$(VersionSuffix)' == ''"></VersionSuffix>
+    <Product>Zox</Product>
+    <Description>Zox Roblox Launcher and FastFlag Manager</Description>
+    <!-- AssemblyTitle maps to the Explorer "File description" field -->
+    <AssemblyTitle>Zox</AssemblyTitle>
+    <!-- Publisher. The SDK silently defaults Company to $(AssemblyName), so an
+         "empty if unset" conditional here never fires - the old
+         `<Company Condition="'$(Company)' == ''"></Company>` was dead code that
+         still produced "Zox" in Explorer's Details tab. State the value
+         instead. It stays overridable: command-line -p:Company=... is a global
+         property and beats anything written here. -->
+    <Company>Zox</Company>
+    <Copyright>Copyright © Zox contributors</Copyright>
+    <!-- OriginalFilename: the SDK fills this in from $(AssemblyName) inside the
+         apphost task, NOT from the exe name, so Explorer reports "Zox.dll"
+         for Zox.exe. There is no MSBuild property for it — <OriginalFilename>
+         was tried and silently ignored, which is worse than not having it.
+         Cosmetic only; see CODEBASE.md gotcha 33. -->
+
+    <!-- Executable icon: generated from branding/favicon.svg by
+         branding/convert.py. Linked so the master asset lives in branding/. -->
+    <ApplicationIcon>..\..\branding\zox.ico</ApplicationIcon>
+
+    <!-- Framework-dependent by default (like Bloxstrap: small exe, uses the
+         installed .NET Desktop Runtime). The .NET 10 SDK defaults to
+         self-contained whenever a RuntimeIdentifier is set, and the CLI
+         self-contained flag is not reliably honored for net8 targets, so
+         pin it here. Override for an embedded-runtime build with
+         -p:SelfContained=true -->
+    <SelfContained Condition="'$(SelfContained)' == ''">false</SelfContained>
+
+    <!-- Run on .NET 8 OR ANYTHING NEWER. By default a framework-dependent
+         app rolls forward within its major only, so a machine with just .NET 9
+         or .NET 10 installed refuses to start Zox at all — and the user has no
+         way to know why from "You must install .NET". Zox uses nothing
+         version-specific, so accepting a newer major is strictly better than
+         sending somebody to download a runtime they already have a newer
+         version of. -->
+    <RollForward>LatestMajor</RollForward>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="WPF-UI" Version="3.0.5" />
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.3.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Zox.Core\Zox.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Ship the .ico next to the exe as well (shortcuts / installers pick it up). -->
+    <None Include="..\..\branding\zox.ico" Link="Assets\Branding\zox.ico"
+          CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Default skin background. Resource (not Content) so it is EMBEDDED in
+         the assembly: a single-file publish has no loose Assets folder to load
+         from, and a missing background must never take a window down. -->
+    <Resource Include="Assets\Backgrounds\default.png" />
+
+    <!-- UI typeface. Inter (SIL OFL 1.1), embedded as Resource so a single-file
+         publish carries it and the app never depends on what is installed.
+         Three weights only: 400 body, 500 controls, 600 headings. The theme
+         keys ZoxFontUi / ZoxFontMono point at these. -->
+    <Resource Include="Assets\Fonts\Inter-Regular.ttf" />
+    <Resource Include="Assets\Fonts\Inter-Medium.ttf" />
+    <Resource Include="Assets\Fonts\Inter-SemiBold.ttf" />
+  </ItemGroup>
+
+</Project>
