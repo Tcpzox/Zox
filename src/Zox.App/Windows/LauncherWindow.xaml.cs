@@ -186,7 +186,7 @@ public partial class LauncherWindow : FluentWindow
         }
 
         // Persist what we ACTUALLY selected, not whatever the default happened
-        // to be. On a machine with only Voidstrap, the default "roblox" names an
+        // to be. On a machine where the client was installed by another tool, "roblox" names an
         // install that does not exist, which misleads later phases (and the
         // user) about what will be launched. Only writes when it differs, so
         // Rescan does not rewrite the file every time.
@@ -206,7 +206,7 @@ public partial class LauncherWindow : FluentWindow
     /// <summary>
     /// A picker entry. The label is the install's display name and nothing else.
     ///
-    /// It used to carry the version GUID as well ("Voidstrap  ·  version-02c37bc5…"),
+    /// It used to carry the version GUID as well ("Install  ·  version-02c37bc5…"),
     /// which is a support detail rather than a label: it made the one control the
     /// user reads first look like a debug field, and it is what pushed "Browse…"
     /// into a truncation. The GUID now sits in <see cref="UpdateSourceRow"/>'s
@@ -225,7 +225,7 @@ public partial class LauncherWindow : FluentWindow
     ///
     /// Two parts, on purpose: the state in body ink, then the build detail
     /// stepped down behind it. The version GUID used to be appended to the
-    /// picker's own label ("Voidstrap  ·  version-02c37bc5..."), which made the
+    /// picker's own label ("Install  ·  version-02c37bc5..."), which made the
     /// first control anyone reads look like a debug field. The detail still has
     /// to be reachable — it is the first thing you are asked for in a support
     /// message — so it lives here instead, in the quiet ink.
@@ -243,7 +243,7 @@ public partial class LauncherWindow : FluentWindow
         if (item is null)
         {
             SetStatus("No install found",
-                "Roblox, Voidstrap, Bloxstrap and Frostap are scanned under %LOCALAPPDATA%");
+                "Roblox installs are scanned under %LOCALAPPDATA% — official or managed elsewhere");
             return;
         }
 

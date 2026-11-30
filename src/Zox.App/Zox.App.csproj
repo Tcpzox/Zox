@@ -39,7 +39,7 @@
          branding/convert.py. Linked so the master asset lives in branding/. -->
     <ApplicationIcon>..\..\branding\zox.ico</ApplicationIcon>
 
-    <!-- Framework-dependent by default (like Bloxstrap: small exe, uses the
+    <!-- Framework-dependent by default (small exe, uses the
          installed .NET Desktop Runtime). The .NET 10 SDK defaults to
          self-contained whenever a RuntimeIdentifier is set, and the CLI
          self-contained flag is not reliably honored for net8 targets, so

@@ -114,7 +114,7 @@ public class PackageManifestTests
     [Fact]
     public void Parse_handles_sizes_beyond_Int32()
     {
-        // Bloxstrap uses int.Parse and would throw here; we use long
+        // int.Parse would throw here; we use long
         const string data = "v0\nHuge.zip\naaa\n3000000000\n4000000000\n";
 
         var package = PackageManifest.Parse(data)[0];
@@ -147,7 +147,7 @@ public class PackageMapTests
     /// <summary>
     /// Every package that appeared in the live manifest, mapped to where it
     /// actually lands in a real install. Derived 2026-10-02 by opening the
-    /// cached zips in %LOCALAPPDATA%\Voidstrap\Downloads and matching entries
+    /// cached zips in %LOCALAPPDATA%\<launcher>\Downloads and matching entries
     /// against the extracted tree. This test is the regression guard: if
     /// someone "simplifies" the map back to just RobloxApp.zip, it fails.
     /// </summary>

@@ -88,7 +88,7 @@ public static class SnapTapPriorityMode
 /// <summary>
 /// Turns the snap-tap key-groups text box into actual key groups.
 ///
-/// The format is Voidstrap's and is deliberately forgiving: groups separated by
+/// The format is deliberately forgiving: groups separated by
 /// commas, keys separated by whitespace, so "A D, W S" and "a d ,w s" are the
 /// same three-pairs answer. Keys are single characters — the whole feature is
 /// WASD-style movement pairs, and a key name that is longer than one character

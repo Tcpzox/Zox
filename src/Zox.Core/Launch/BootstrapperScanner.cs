@@ -17,35 +17,39 @@ public sealed record RobloxInstall(
 }
 
 /// <summary>
-/// Discovers Roblox installations across the official client and the
-/// Bloxstrap-family launchers.
+/// Discovers Roblox installations under %LOCALAPPDATA%.
 ///
-/// LAYOUTS — verified on this machine 2026-10-02 vs assumed from Bloxstrap:
-///   roblox     %LOCALAPPDATA%\Roblox\Versions\&lt;guid&gt;\          ASSUMED
-///   voidstrap  %LOCALAPPDATA%\Voidstrap\RblxVersions\&lt;guid&gt;\  VERIFIED (note:
-///              "RblxVersions", NOT "Versions" — an earlier scan that assumed
-///              "Versions" reported no Roblox installed, which was wrong)
-///   bloxstrap  %LOCALAPPDATA%\Bloxstrap\Library\Versions\&lt;guid&gt;\  ASSUMED
-///   frostap    %LOCALAPPDATA%\Frostap\Library\Versions\&lt;guid&gt;\    ASSUMED
+/// An install is recognised by the shape of its version folder, not by the
+/// name of the launcher that put it there:
 ///
-/// The unverified entries are listed as candidates rather than asserted, and
-/// a layout change degrades to "not found" instead of a crash. Re-derive them
-/// from a real install if you have one.
+///   &lt;root&gt;\Versions\&lt;version-guid&gt;\RobloxPlayerBeta.exe
+///   &lt;root&gt;\RblxVersions\&lt;version-guid&gt;\RobloxPlayerBeta.exe
+///   &lt;root&gt;\Library\Versions\&lt;version-guid&gt;\RobloxPlayerBeta.exe
+///
+/// The official client is the first shape under "Roblox"; any other root
+/// folder using one of the shapes is a client managed by something else, and
+/// Zox finds it without knowing who manages it. The install id is the root
+/// folder's own name in lower case — stable across runs, so a saved choice
+/// keeps resolving — and the display name is that folder's name as it is on
+/// disk. A layout that does not match simply is not a candidate; nothing here
+/// throws, and no launcher has to be listed by name to be supported.
 /// </summary>
 public sealed class BootstrapperScanner
 {
     public const string ExecutableName = "RobloxPlayerBeta.exe";
 
-    private sealed record KnownLayout(
-        string Id, string DisplayName, string RootFolder, string[] VersionFolders);
+    private const string OfficialRoot = "Roblox";
 
-    private static readonly KnownLayout[] Known =
+    /// <summary>Relative paths, from a root folder, to a folder of version GUIDs.</summary>
+    private static readonly string[][] VersionFolderShapes =
     [
-        new("roblox", "Roblox (official)", "Roblox", ["Versions"]),
-        new("voidstrap", "Voidstrap", "Voidstrap", ["RblxVersions", "Versions"]),
-        new("bloxstrap", "Bloxstrap", "Bloxstrap", ["Library\\Versions", "Versions"]),
-        new("frostap", "Frostap", "Frostap", ["Library\\Versions", "Versions"]),
+        ["Versions"],
+        ["RblxVersions"],
+        ["Library", "Versions"],
     ];
+
+    private const string OfficialId = "roblox";
+    private const string OfficialDisplayName = "Roblox (official)";
 
     private readonly string _localAppData;
     private readonly Func<string, uint> _findPid;
@@ -72,33 +76,45 @@ public sealed class BootstrapperScanner
     {
         var found = new List<RobloxInstall>();
 
-        foreach (var layout in Known)
+        // The official client first: it is the one the Launch button should
+        // mean when the user has never chosen.
+        string official = Path.Combine(_localAppData, OfficialRoot);
+        found.AddRange(ScanRoot(official, OfficialId, OfficialDisplayName));
+
+        foreach (string root in SafeEnumerateDirectories(_localAppData)
+                     .OrderBy(path => path, StringComparer.OrdinalIgnoreCase))
         {
-            string root = Path.Combine(_localAppData, layout.RootFolder);
-            if (!Directory.Exists(root))
+            string name = Path.GetFileName(root);
+            if (name.Length == 0)
                 continue;
 
-            foreach (var install in ScanLayout(layout, root))
-                found.Add(install);
+            // Already covered above, with its official display name.
+            if (string.Equals(name, OfficialRoot, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            found.AddRange(ScanRoot(root, name.ToLowerInvariant(), $"{name} (Roblox)"));
         }
 
         return found;
     }
 
-    private IEnumerable<RobloxInstall> ScanLayout(KnownLayout layout, string root)
+    private IEnumerable<RobloxInstall> ScanRoot(string root, string id, string displayName)
     {
-        foreach (string relative in layout.VersionFolders)
+        if (!Directory.Exists(root))
+            yield break;
+
+        foreach (string[] shape in VersionFolderShapes)
         {
-            string versionsDir = Path.Combine(root, relative);
+            string versionsDir = Path.Combine(root, Path.Combine(shape));
             if (!Directory.Exists(versionsDir))
                 continue;
 
-            foreach (RobloxInstall install in ScanVersionsDir(layout, versionsDir))
+            foreach (RobloxInstall install in ScanVersionsDir(id, displayName, versionsDir))
                 yield return install;
         }
     }
 
-    private IEnumerable<RobloxInstall> ScanVersionsDir(KnownLayout layout, string versionsDir)
+    private IEnumerable<RobloxInstall> ScanVersionsDir(string id, string displayName, string versionsDir)
     {
         // Version folders are opaque GUIDs, so "newest" means most recently
         // written — which for an installer is the most recently installed one.
@@ -124,8 +140,8 @@ public sealed class BootstrapperScanner
         foreach (var c in candidates.OrderByDescending(c => c.Touched))
         {
             yield return new RobloxInstall(
-                layout.Id,
-                layout.DisplayName,
+                id,
+                displayName,
                 c.Exe,
                 LooksLikeGuid(c.Guid) ? c.Guid : null,
                 IsRunning(c.Exe));

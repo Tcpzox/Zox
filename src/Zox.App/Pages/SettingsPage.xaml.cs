@@ -683,8 +683,8 @@ public partial class SettingsPage : UserControl
         if (all.Count == 0)
         {
             InstallDetail.Text =
-                "No installation found under %LOCALAPPDATA%. Roblox, Voidstrap, Bloxstrap " +
-                "and Frostap are scanned — use Browse... to point at a RobloxPlayerBeta.exe.";
+                "No Roblox installation found under %LOCALAPPDATA%. " +
+                "Use Browse... to point at a RobloxPlayerBeta.exe.";
             return;
         }
 

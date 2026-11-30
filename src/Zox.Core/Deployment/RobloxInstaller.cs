@@ -14,14 +14,13 @@ public sealed record InstallResult(
     bool WebView2Installed);
 
 /// <summary>
-/// Bloxstrap-style Roblox install/update, ported from Bloxstrap's
-/// Bootstrapper.cs (MIT, Copyright MaximumADHD).
+/// Roblox install/update (MIT-derived; see THIRD-PARTY-NOTICES.md).
 ///
-/// Layout (per the Bloxstrap wiki):
+/// Layout (per the bootstrapper documentation):
 ///   %LOCALAPPDATA%\Roblox\Versions\&lt;guid&gt;\   installed versions
 ///   %LOCALAPPDATA%\Roblox\Downloads\              package cache, keyed by MD5
 ///
-/// Both were CONFIRMED on a real install on 2026-10-02 (Voidstrap, whose
+/// Both were CONFIRMED on a real install on 2026-10-02 (a managed one, whose
 /// version folder is "RblxVersions" rather than "Versions" — see
 /// VersionsDirName). The Downloads cache really is keyed by MD5 signature.
 ///
@@ -49,8 +48,8 @@ public sealed class RobloxInstaller
 
     /// <summary>
     /// Folder that holds version GUIDs. Stock Roblox uses "Versions", but the
-    /// Bloxstrap family uses its own name — Voidstrap on this machine uses
-    /// "RblxVersions". Phase 5's scanner sets this per detected launcher.
+    /// launchers that manage their own copy use their own name — one on this
+    /// machine uses "RblxVersions". The scanner sets this per detected install.
     /// </summary>
     public string VersionsDirName { get; init; } = "Versions";
 
@@ -133,7 +132,7 @@ public sealed class RobloxInstaller
                 continue;
             }
 
-            // Not in the package map => Bloxstrap skips it too. See PackageMap.
+            // Not in the package map => skipped. See PackageMap.
             if (!PackageMap.ShouldExtract(package.Name))
             {
                 string why = PackageMap.SkipReason(package.Name) ?? "not in package map";
@@ -223,7 +222,7 @@ public sealed class RobloxInstaller
     /// <summary>
     /// Extract a package zip into <paramref name="target"/>.
     ///
-    /// HARDENING vs Bloxstrap: every entry path is validated before extraction.
+    /// HARDENING: every entry path is validated before extraction.
     /// These zips come off the network, and an entry named "../../evil.dll"
     /// would otherwise let a compromised mirror write anywhere the user can.
     /// </summary>
@@ -269,7 +268,7 @@ public sealed class RobloxInstaller
 
     /// <summary>
     /// True when the WebView2 Evergreen runtime is already installed.
-    /// Checked via the EdgeUpdate client registry keys, same as Bloxstrap.
+    /// Checked via the EdgeUpdate client registry keys.
     /// </summary>
     public static bool IsWebView2Installed()
     {

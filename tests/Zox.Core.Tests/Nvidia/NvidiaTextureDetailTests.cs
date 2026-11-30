@@ -6,7 +6,7 @@ namespace Zox.Core.Tests.Nvidia;
 /// <summary>
 /// The LOD bias slider's arithmetic. The driver calls themselves need a real
 /// NVIDIA GPU, but the value the user reads and the range the slider can send
-/// must not drift from Voidstrap's (eighths of a bias, -32..120).
+/// must not drift from the driver's own scale (eighths of a bias, -32..120).
 /// </summary>
 public class NvidiaTextureDetailTests
 {

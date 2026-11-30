@@ -43,39 +43,40 @@ public sealed class BootstrapperScannerTests : IDisposable
     }
 
     [Fact]
-    public void Scan_finds_voidstrap_under_RblxVersions_not_Versions()
+    public void Scan_finds_a_managed_install_under_RblxVersions_not_Versions()
     {
         // the layout that caused the earlier "no Roblox on this machine" error
-        MakeInstall("Voidstrap", "RblxVersions", "version-bbb");
+        MakeInstall("OtherLauncher", "RblxVersions", "version-bbb");
 
         var found = Scanner().Scan();
 
         RobloxInstall install = Assert.Single(found);
-        Assert.Equal("voidstrap", install.Id);
+        Assert.Equal("otherlauncher", install.Id);
+        Assert.Equal("OtherLauncher (Roblox)", install.DisplayName);
         Assert.Equal("version-bbb", install.VersionGuid);
     }
 
     [Fact]
-    public void Scan_finds_bloxstrap_under_Library_Versions()
+    public void Scan_finds_an_install_under_Library_Versions()
     {
-        MakeInstall("Bloxstrap", Path.Combine("Library", "Versions"), "version-ccc");
+        MakeInstall("OtherLauncher", Path.Combine("Library", "Versions"), "version-ccc");
 
         var found = Scanner().Scan();
 
-        Assert.Equal("bloxstrap", Assert.Single(found).Id);
+        Assert.Equal("otherlauncher", Assert.Single(found).Id);
     }
 
     [Fact]
-    public void Scan_collects_every_launcher_in_one_pass()
+    public void Scan_collects_every_install_in_one_pass()
     {
         MakeInstall("Roblox", "Versions", "version-aaa");
-        MakeInstall("Voidstrap", "RblxVersions", "version-bbb");
-        MakeInstall("Frostap", Path.Combine("Library", "Versions"), "version-ccc");
+        MakeInstall("OtherLauncher", "RblxVersions", "version-bbb");
+        MakeInstall("ThirdLauncher", Path.Combine("Library", "Versions"), "version-ccc");
 
         var found = Scanner().Scan();
 
         Assert.Equal(3, found.Count);
-        Assert.Equal(["roblox", "voidstrap", "frostap"], found.Select(f => f.Id));
+        Assert.Equal(["roblox", "otherlauncher", "thirdlauncher"], found.Select(f => f.Id));
     }
 
     [Fact]
@@ -132,12 +133,12 @@ public sealed class BootstrapperScannerTests : IDisposable
     public void Resolve_honours_the_selected_source()
     {
         MakeInstall("Roblox", "Versions", "version-aaa");
-        MakeInstall("Voidstrap", "RblxVersions", "version-bbb");
+        MakeInstall("OtherLauncher", "RblxVersions", "version-bbb");
 
-        var chosen = Scanner().Resolve("voidstrap");
+        var chosen = Scanner().Resolve("otherlauncher");
 
         Assert.NotNull(chosen);
-        Assert.Equal("voidstrap", chosen.Id);
+        Assert.Equal("otherlauncher", chosen.Id);
     }
 
     [Fact]
@@ -145,7 +146,7 @@ public sealed class BootstrapperScannerTests : IDisposable
     {
         MakeInstall("Roblox", "Versions", "version-aaa");
 
-        var chosen = Scanner().Resolve("frostap");     // not installed
+        var chosen = Scanner().Resolve("thirdlauncher");   // not installed
 
         Assert.NotNull(chosen);                        // never leaves Launch dead
         Assert.Equal("roblox", chosen.Id);

@@ -7,8 +7,8 @@ namespace Zox.Core.Nvidia;
 
 /// <summary>
 /// The NVIDIA "texture detail" control: the driver's Texture filtering LOD Bias
-/// for the Roblox profile — what Voidstrap's NVIDIA page slider sets
-/// (<c>NvidiaFastFlagsViewModel.TextureLodBias</c>).
+/// for the Roblox profile — the knob a driver-profile editor exposes for a
+/// single game.
 ///
 /// Positive bias makes the GPU sample lower-resolution mips — textures lose
 /// detail and, at the top of the range, effectively vanish into flat colour.
@@ -21,8 +21,8 @@ namespace Zox.Core.Nvidia;
 ///
 /// The four settings are written together because the driver clamps a LOD bias
 /// unless texture-filtering quality is "High quality", anisotropy is point
-/// sampled and transparency supersampling is off (the same set Voidstrap
-/// writes). The ORIGINAL values are saved before the first write and restored on
+/// sampled and transparency supersampling is off (the set that makes the bias
+/// take effect). The ORIGINAL values are saved before the first write and restored on
 /// reset, so this never wipes a setting somebody chose in the Control Panel.
 ///
 /// Values are stored in eighths (the driver's native unit): 8 = 1.0 bias.

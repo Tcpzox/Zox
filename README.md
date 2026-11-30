@@ -17,8 +17,9 @@ while you play.
 
 ## What it does
 
-- **Launcher hub** — finds Roblox, Voidstrap, Bloxstrap and Frostap installs,
-  remembers which one you picked, and launches the newest one.
+- **Launcher hub** — finds the Roblox installs on your machine, whether the
+official client or one laid down by another launcher, remembers which one you
+picked, and launches the newest one.
 - **Flag Manager** — edit, tick, inject, undo and verify FastFlags with a live
   per-flag status, plus a blacklist for flags you never want written.
 - **Fast Flags** — search the community FFlag tracker (23k+ flags) and add the

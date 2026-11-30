@@ -108,7 +108,7 @@ public sealed class ZoxSettings
     }
 
     // ---- launcher (populated in later phases) ----
-    /// <summary>Selected bootstrapper source id (roblox/voidstrap/frostap/custom).</summary>
+    /// <summary>Selected install id: "roblox", a managed install's folder id, or "custom".</summary>
     public string LaunchSource { get; set; } = "roblox";
 
     /// <summary>Custom RobloxPlayerBeta.exe path when LaunchSource == "custom".</summary>
@@ -204,7 +204,7 @@ public sealed class ZoxSettings
 
     // ---- launch behaviour ----------------------------------------------
     //
-    // Modelled on Voidstrap's launch section, renamed for Zox. These are
+    // Launch options. These are
     // stored now and honoured by the launcher as it is wired up; a setting that
     // is persisted but not read yet is still better than one that is not
     // persisted at all, because Normalize() and the settings page then have
@@ -287,7 +287,7 @@ public sealed class ZoxSettings
 
     // ---- cleaner ---------------------------------------------------------
     //
-    // Voidstrap's disk-cleaning section. The age is a single knob the three
+    // Disk cleaning. The age is a single knob the three
     // "delete older than" toggles share, rather than a per-category number.
 
     /// <summary>

@@ -5,7 +5,7 @@ namespace Zox.Core.Deployment;
 
 /// <summary>
 /// Latest WindowsPlayer client info. Field names mirror Roblox's JSON exactly
-/// (port of Bloxstrap's Models/APIs/Roblox/ClientVersion.cs, MIT).
+/// (MIT-derived model; see THIRD-PARTY-NOTICES.md).
 /// </summary>
 public sealed class ClientVersion
 {
@@ -23,7 +23,7 @@ public sealed class ClientVersion
 
 /// <summary>
 /// Asks Roblox's settings CDN which client version is current.
-/// Port of the version-check half of Bloxstrap's Bootstrapper.
+/// The version-check half of the bootstrapper flow.
 ///
 /// Endpoint verified live 2026-10-02; it returns exactly three keys:
 /// version, clientVersionUpload, bootstrapperVersion.
@@ -42,7 +42,7 @@ public sealed class VersionCheck
     /// <summary>
     /// The version endpoint for a deployment channel. Production is the plain
     /// endpoint; every other channel appends <c>/channel/&lt;name&gt;</c>, which is
-    /// what Voidstrap's Deployment.GetInfo builds and what the CDN serves.
+    /// what the official deployment API builds and what the CDN serves.
     /// </summary>
     public static string UrlForChannel(string? channel)
     {

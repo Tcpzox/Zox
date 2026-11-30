@@ -12,7 +12,7 @@ namespace Zox.Core.Tests;
 /// checks the RESULT against PackageMap.
 ///
 /// SAFETY: installs into a throwaway temp root, never %LOCALAPPDATA%\Roblox and
-/// never your Voidstrap install. WebView2 is present on this machine so the
+/// never your real Roblox install. WebView2 is present on this machine so the
 /// conditional installer is a no-op — if it ever isn't, this test would try to
 /// install a runtime, so it asserts that precondition instead of assuming it.
 ///
@@ -63,7 +63,7 @@ public sealed class LiveInstallTests : IDisposable
         var latest = await installer.LatestVersionAsync();
         _out.WriteLine($"latest version = {latest.VersionGuid}");
         _out.WriteLine($"install root    = {_root}");
-        _out.WriteLine("(your real Roblox/Voidstrap install is NOT touched)");
+        _out.WriteLine("(your real Roblox install is NOT touched)");
 
         var completed = new ConcurrentBag<string>();
         var progress = new Progress<CdnProgress>(p =>
@@ -88,7 +88,7 @@ public sealed class LiveInstallTests : IDisposable
             $"RobloxPlayerBeta.exe missing from {versionDir}");
 
         // --- PackageMap must match reality ------------------------------
-        // These are the exact paths derived from a real Voidstrap install.
+        // These are the exact paths derived from a real install.
         // If a package stops landing where PackageMap says, this fails.
         string[] expected =
         [

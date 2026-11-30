@@ -12,7 +12,7 @@ namespace Zox.Core.Injection;
 /// Roblox reads <int name="FramerateCap"> from this file on startup and
 /// watches it for changes. This replaces the deprecated FastFlag approach.
 ///
-/// Ported from Voidstrap's RobloxFpsCap (MIT, KloBraticc/Voidstrap).
+/// MIT-derived; see THIRD-PARTY-NOTICES.md.
 /// </summary>
 public static class FpsCapManager
 {
@@ -43,7 +43,7 @@ public static class FpsCapManager
     }
 
     /// <summary>
-    /// Path to the Roblox settings file. Matches Voidstrap's resolution logic:
+    /// Path to the Roblox settings file:
     /// %LOCALAPPDATA%\Roblox\GlobalBasicSettings_13.xml on Windows.
     /// </summary>
     public static string SettingsFilePath
@@ -70,7 +70,7 @@ public static class FpsCapManager
 
             Reload();
 
-            // Poll every 5s as fallback (matches Voidstrap)
+            // Poll every 5s as fallback
             _pollTimer = new Timer(OnPoll, null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
 
             // Watch for file changes

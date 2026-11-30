@@ -1,8 +1,8 @@
 namespace Zox.Core.Deployment;
 
 /// <summary>
-/// Roblox's deployment channels, ported from Voidstrap's Channel page
-/// (<c>Deployment.DefaultChannel</c> + the channel/bucket rule).
+/// Roblox's deployment channels (<c>Deployment.DefaultChannel</c> plus the
+/// channel/bucket rule).
 ///
 /// A channel is not a setting Roblox reads from disk — it decides which build
 /// the client-version endpoint names, and therefore which build gets installed.

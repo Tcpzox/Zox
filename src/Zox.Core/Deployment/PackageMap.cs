@@ -2,20 +2,20 @@ namespace Zox.Core.Deployment;
 
 /// <summary>
 /// Where each package's contents are extracted, relative to the version
-/// directory. Concept ported from Bloxstrap (MIT, Copyright MaximumADHD).
+/// directory. (MIT-derived; see THIRD-PARTY-NOTICES.md.)
 ///
 /// HOW THIS TABLE WAS OBTAINED — read before editing:
 ///
-/// Bloxstrap's own RobloxPlayerData.cs declares a map containing exactly ONE
+/// A public implementation declares a map containing exactly ONE
 /// entry, { "RobloxApp.zip", "" }. That was wrong to copy. Checking a real
-/// install (Voidstrap, %LOCALAPPDATA%\Voidstrap\RblxVersions\version-02c37bc5…)
+/// install (%LOCALAPPDATA%\&lt;launcher&gt;\RblxVersions\version-02c37bc5…)
 /// showed RobloxApp.zip holds only FOUR files — RobloxPlayerBeta.exe/.dll,
 /// RobloxCrashHandler.exe, COPYRIGHT.txt — and none of content/, shaders/,
 /// ssl/, ExtraContent/ or PlatformContent/. Installing only that entry yields
 /// an unplayable client.
 ///
 /// So every row below was derived empirically on 2026-10-02 by opening each
-/// cached package zip in Voidstrap's Downloads cache and matching its entries
+/// cached package zip in a launcher's Downloads cache and matching its entries
 /// against the extracted tree. Representative proofs:
 ///   content-avatar.zip      (abilities, animations, character.rbxm)
 ///                         -> content/avatar

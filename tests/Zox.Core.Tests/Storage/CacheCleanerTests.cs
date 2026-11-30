@@ -221,10 +221,10 @@ public sealed class CacheCleanerTests : IDisposable
     [Fact]
     public void CacheIsFoundUnderLibraryForLauncherLayouts()
     {
-        string version = Dir("Voidstrap", "Library", "Versions", "version-abc");
+        string version = Dir("OtherLauncher", "Library", "Versions", "version-abc");
         string exe = Path.Combine(version, "RobloxPlayerBeta.exe");
         System.IO.File.WriteAllText(exe, "");
-        Dir("Voidstrap", "Library", "Cache");
+        Dir("OtherLauncher", "Library", "Cache");
 
         string? found = CacheCleaner.FindRobloxCache(exe);
 

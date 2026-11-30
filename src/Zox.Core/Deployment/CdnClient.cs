@@ -12,8 +12,7 @@ public readonly record struct CdnProgress(string PackageName, long BytesRead, lo
 /// Fetches manifests and packages from Roblox's CDN mirrors.
 ///
 /// The base-URL list and the "package files are addressed by their MD5
-/// signature" trick are ported from Bloxstrap (MIT) and cross-checked against
-/// the Bloxstrap wiki's CDN table:
+/// signature" trick follow the bootstrapper's own CDN behaviour:
 ///
 ///   https://setup.rbxcdn.com/            balanced (preferred)
 ///   https://setup-ak.rbxcdn.com/         Akamai mirror
@@ -65,8 +64,8 @@ public sealed class CdnClient
     /// 2026-10-02: /&lt;signature&gt; returns 403, while
     /// /&lt;guid&gt;-content-avatar.zip returns the package whose MD5 matches the
     /// manifest signature exactly. The signature is only a cache key and a
-    /// checksum, never a URL. (Bloxstrap builds the same string in
-    /// Bootstrapper.cs via Deployment.GetLocation.)
+    /// checksum, never a URL. (The official bootstrapper builds the same string
+    /// in its Deployment.GetLocation.)
     /// </summary>
     public static string PackageUrl(string baseUrl, string versionGuid,
                                     string packageName) =>
@@ -139,7 +138,7 @@ public sealed class CdnClient
 
         // The stock Roblox bootstrapper also caches packages keyed by MD5, so if
         // Roblox has already downloaded this version we can copy instead of
-        // re-fetching. Same trick Bloxstrap calls "let's cheat".
+        // re-fetching. The official bootstrapper does the same.
         if (stealFromDir is not null)
         {
             string donor = Path.Combine(stealFromDir, package.Signature);

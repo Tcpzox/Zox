@@ -8,8 +8,8 @@ namespace Zox.Core.Presence;
 /// Roblox play time, kept per calendar day in
 /// <c>%LOCALAPPDATA%\Zox\playtime.json</c>.
 ///
-/// Voidstrap derives this from Roblox's own join/leave log lines; Zox does not
-/// parse Roblox logs, so it measures what it can actually see: how long the
+/// This is not derived from Roblox's log files; Zox does not parse them, so it
+/// measures what it can actually see: how long the
 /// RobloxPlayerBeta process was up while Zox was running. That misses a client
 /// started while Zox was closed — and says so in the UI rather than pretending.
 ///

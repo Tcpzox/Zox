@@ -19,7 +19,7 @@ param(
     # and deliberately does NOT overwrite dist/Zox.exe, which is the build
     # people actually run day to day.
     #
-    # Default (like Bloxstrap): framework-dependent, ~7 MB, needs the free
+    # Default: framework-dependent, ~7 MB, needs the free
     # .NET 8 Desktop Runtime on the target machine.
     [switch]$SelfContained
 )

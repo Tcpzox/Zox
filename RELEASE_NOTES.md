@@ -461,7 +461,7 @@ The paste dialog shows this live while you type.
 
 **The Channel picker works.** It was a disabled combo holding one hardcoded
 item. It is now filled with the installs actually found on your machine
-(Roblox, Voidstrap, Bloxstrap, Frostap, plus a custom pick made on the hub),
+(every install found on the machine, plus a custom pick made on the hub),
 and the choice persists — so "Save and Launch" launches what you selected.
 
 **Offsets come from more sources, and the newest dump wins.** Both GitHub
@@ -562,8 +562,9 @@ Both were published, launched from a fresh directory, and started clean
 
 ### What's in it
 
-**Launcher hub** — finds Roblox installs (Roblox, Voidstrap, Bloxstrap,
-Frostap) plus any running client, newest first. Launch, or open the manager.
+**Launcher hub** — finds the Roblox installs on your machine (official or
+managed by another launcher) plus any running client, newest first. Launch,
+or open the manager.
 The selected source is remembered between runs.
 
 **FastFlags** — the flag table with per-flag status. Import / Merge / Paste /

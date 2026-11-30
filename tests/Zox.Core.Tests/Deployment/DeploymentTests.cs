@@ -378,9 +378,9 @@ public class RobloxInstallerTests : IDisposable
     [Fact]
     public void VersionsDirName_is_overridable_for_bootstrapper_layouts()
     {
-        // Voidstrap on this machine uses "RblxVersions", stock Roblox "Versions"
+        // A launcher that manages its own copy uses "RblxVersions", the official client "Versions"
         var installer = Installer();
-        var voidstrap = new RobloxInstaller(
+        var managed = new RobloxInstaller(
             new CdnClient(new HttpClient(new FakeHttpHandler())),
             new VersionCheck(new HttpClient(new FakeHttpHandler())))
         {
@@ -390,7 +390,7 @@ public class RobloxInstallerTests : IDisposable
 
         Assert.EndsWith("Versions", installer.VersionsDirName);
         Assert.Equal(Path.Combine(_dir, "RblxVersions", "version-aaa"),
-                     voidstrap.VersionDirectory("version-aaa"));
+                     managed.VersionDirectory("version-aaa"));
     }
 
     [Fact]
@@ -451,7 +451,7 @@ public class RobloxInstallerTests : IDisposable
     [Fact]
     public void ExtractVerified_blocks_a_zip_slip_entry()
     {
-        // hardening Bloxstrap doesn't have: these zips come off the network,
+        // hardening the reference flow does not have: these zips come off the network,
         // so an entry that escapes the target dir must be refused outright
         string zip = MakeZip(Path.Combine(_dir, "evil.zip"),
             ("../../pwned.txt", "nope"));

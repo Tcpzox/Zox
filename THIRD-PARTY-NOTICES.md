@@ -1,41 +1,49 @@
 # Third-party notices
 
-Zox is independent software. Parts of the engine are ports of MIT-licensed
-work by other people, and those licences require their notices to travel with
-the code. This file is that notice. Zox is not affiliated with, endorsed by or
-supported by any project listed here, or by Roblox Corporation.
+Zox was built with inspiration from other Roblox launchers, and some of the
+engine's behaviour was ported from publicly available MIT-licensed code. Those
+licences require their copyright and permission notices to travel with the
+code, so they are reproduced below. Zox is not affiliated with, endorsed by or
+supported by any of the projects behind that code, or by Roblox Corporation.
 
-## Bloxstrap
+## MIT-licensed work used in the engine
 
+```
 Copyright (c) 2022 MaximumADHD
+Copyright (c) 2024 KloBraticc
 
-MIT Licence — https://github.com/bloxstraplabs/bloxstrap
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
 
-Ported behaviour in `src/Zox.Core/Deployment/`: the client-version model, the
-package-manifest parser, the package-name map, the CDN mirror list and
-signature-addressed cache, and the shape of the install/update flow
-(`VersionCheck`, `PackageManifest`, `PackageMap`, `CdnClient`,
-`RobloxInstaller`).
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
 
-## Voidstrap
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
 
-MIT Licence — https://github.com/KloBraticc/Voidstrap
+Behaviour in `src/Zox.Core` that is derived from that work: the deployment
+client/package model and install flow, the driver-settings wrapper behind the
+texture-detail control, and parts of the FPS-cap, cleaner and settings layout.
 
-Ported behaviour: the trimmed NVIDIA driver wrapper in `src/Zox.Core/Nvidia/`
-(NVAPI query ids, struct sizes and the LOD-bias write), plus settings, cleaner
-and launcher-layout behaviour that was re-derived from its source.
+## Libraries
 
-## WPF UI
-
-Copyright (c) lepo.co — MIT Licence — https://github.com/lepoco/wpfui
-
-The control library behind every window in `src/Zox.App`.
-
-## Others
-
-- **CommunityToolkit.Mvvm** — MIT, .NET Foundation.
-- **System.Text.Json** and the .NET runtime — MIT, .NET Foundation.
+- **WPF UI** — Copyright (c) lepo.co, MIT. The control library behind every
+  window in `src/Zox.App`.
+- **CommunityToolkit.Mvvm** — .NET Foundation, MIT.
+- **System.Text.Json** and the .NET runtime — .NET Foundation, MIT.
 - **Segoe Fluent Icons** — part of Windows, Microsoft.
+
+## Roblox
 
 Roblox, RobloxPlayerBeta and related marks belong to Roblox Corporation. Zox
 ships no Roblox code, assets or credentials; it talks to Roblox's own public

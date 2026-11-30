@@ -33,8 +33,8 @@ internal enum NvSettingType
 }
 
 /// <summary>
-/// The handful of NVAPI driver-settings calls Zox needs, ported from Voidstrap
-/// (<c>src/Voidstrap.App/Integrations/Nvidia/NvApi.cs</c>, MIT).
+/// The handful of NVAPI driver-settings calls Zox needs (MIT-derived wrapper;
+/// see THIRD-PARTY-NOTICES.md).
 ///
 /// NVAPI is not a normal exported API: <c>nvapi64.dll</c> exposes one function,
 /// <c>nvapi_QueryInterface</c>, and every call is fetched by a magic id. The

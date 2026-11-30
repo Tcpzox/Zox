@@ -7,14 +7,14 @@ public sealed record RobloxPackage(
     long PackedSize,
     long Size)
 {
-    /// <summary>Filename the .zip is cached under on disk (Bloxstrap uses the
+    /// <summary>Filename the .zip is cached under on disk (keyed by the
     /// signature, so two packages with identical content share one file).</summary>
     public string CacheFileName => Signature;
 }
 
 /// <summary>
-/// Parser for rbxPkgManifest.txt — port of Bloxstrap's
-/// Models/Manifest/PackageManifest.cs (MIT, Copyright MaximumADHD).
+/// Parser for rbxPkgManifest.txt (MIT-derived from a public bootstrapper;
+/// see THIRD-PARTY-NOTICES.md).
 ///
 /// VERIFIED AGAINST THE LIVE CDN 2026-10-02 — it is PLAIN TEXT, not binary:
 ///   v0
@@ -49,7 +49,7 @@ public static class PackageManifest
                 + $"(expected {SupportedVersion}!)");
 
         // A record is four lines; any blank line ends the manifest. This is
-        // verbatim Bloxstrap behaviour and it tolerates trailing newlines.
+        // the format's own behaviour, and it tolerates trailing newlines.
         while (true)
         {
             string? name = reader.ReadLine();
@@ -64,7 +64,7 @@ public static class PackageManifest
             if (name == LauncherSentinel)
                 break;
 
-            // Bloxstrap uses int.Parse here; long.Parse is strictly more
+            // int.Parse would do; long.Parse is strictly more
             // tolerant and RobloxApp is already >100 MB and growing.
             if (!long.TryParse(rawPacked, out long packed)
                 || !long.TryParse(rawSize, out long size))

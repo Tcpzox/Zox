@@ -45,7 +45,7 @@ public sealed record CleanReport(
 /// <summary>
 /// Deletes Roblox's cache and prunes old log files.
 ///
-/// Two different jobs that the Voidstrap "Cleaner" section presents as one
+/// Two different jobs that a "cleaner" section naturally presents as one
 /// group, so they are one type with two entry points:
 ///
 /// 1. <see cref="CleanDirectory"/> wipes a cache directory outright, because
@@ -55,13 +55,13 @@ public sealed record CleanReport(
 /// 2. <see cref="PruneOldFiles"/> deletes only files OLDER than the shared
 ///    retention setting, which is the "after N days" behaviour for logs.
 ///
-/// THREE RULES CAME FROM READING VOIDSTRAP'S OWN CLEANER, and each one exists
+/// THREE RULES CAME FROM WATCHING A CAREFUL CLEANER WORK, and each one exists
 /// because the obvious simpler version deletes something it should not:
 ///
 ///   AGE IS THE OLDER OF created AND lastWrite, not lastWrite alone. A file
 ///   copied in yesterday and written to today is not a day old just because
-///   it was written today. Voidstrap takes the earlier of the two for the
-///   same reason, and it is the difference between a cleaner and a hazard.
+/// it was written today. Taking the earlier of the two is the difference
+/// between a cleaner and a hazard.
 ///   NEVER DELETE THE LOG BEING WRITTEN RIGHT NOW. Today's file is inside the
 ///   logs folder being pruned and is newer than the cutoff, so it usually
 ///   survives by luck — but "usually" is not a property to rely on when the
@@ -227,7 +227,7 @@ public sealed class CacheCleaner
     /// The age of a file: the EARLIER of when it was created and when it was
     /// last written.
     ///
-    /// Voidstrap's cleaner does exactly this, and the reasoning is worth
+    /// This is what a careful cleaner does, and the reasoning is worth
     /// keeping: a file that has sat on disk for a month and was appended to
     /// this morning has still been occupying that month of disk. Using
     /// lastWrite alone would keep it forever, once anything touched it.
