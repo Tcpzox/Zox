@@ -1,3 +1,4 @@
+using Zox.Core.Deployment;
 using Zox.Core.Offsets;
 
 namespace Zox.Core.Storage;
@@ -178,6 +179,15 @@ public sealed class ZoxSettings
     /// </summary>
     public int AnimationDurationMs { get; set; } = 560;
 
+    // ---- stream mode (privacy for streaming/casting) ----
+
+    /// <summary>
+    /// Hide sensitive file paths and internal details when enabled.
+    /// Used when streaming or casting the app to avoid exposing
+    /// internal Windows paths like %LOCALAPPDATA%\Zox.
+    /// </summary>
+    public bool StreamMode { get; set; } = false;
+
     // ---- notifications ----
 
     /// <summary>
@@ -246,6 +256,34 @@ public sealed class ZoxSettings
     /// trying to play — so the list stops at High.
     /// </summary>
     public string RobloxPriority { get; set; } = "High";
+
+    /// <summary>
+    /// Which Roblox deployment channel the installed client tracks:
+    /// "production" (default) or a beta channel such as "zlive". Changing it is
+    /// an install, not a toggle — see Settings → Launch → Roblox channel.
+    /// </summary>
+    public string RobloxChannel { get; set; } = DeploymentChannel.Production;
+
+    /// <summary>
+    /// Check github.com/Tcpzox/Zox at launch and install a newer release in
+    /// place. On by default; the Updates page can turn it off and update by
+    /// hand instead.
+    /// </summary>
+    public bool AutoUpdateEnabled { get; set; } = true;
+
+    // ---- activity / Discord --------------------------------------------
+
+    /// <summary>
+    /// Push Discord Rich Presence. Off by default: it needs a Discord
+    /// application id the user owns, so it cannot work out of the box.
+    /// </summary>
+    public bool DiscordPresenceEnabled { get; set; } = false;
+
+    /// <summary>
+    /// The Discord application whose name appears on the profile. Digits only;
+    /// empty disables presence. Not a secret — a client id is public.
+    /// </summary>
+    public string DiscordClientId { get; set; } = "";
 
     // ---- cleaner ---------------------------------------------------------
     //
@@ -330,6 +368,8 @@ public sealed class ZoxSettings
         SnapTapPriority = SnapTapPriorityMode.IsKnown(SnapTapPriority)
             ? SnapTapPriority
             : SnapTapPriorityMode.DefaultLabel;
+        RobloxChannel = DeploymentChannel.Normalize(RobloxChannel);
+        DiscordClientId = NormalizeClientId(DiscordClientId);
 
         SnapTapKeyGroups ??= "A D, W S";
 
@@ -348,5 +388,20 @@ public sealed class ZoxSettings
         CustomOffsetUrl ??= "";
         CustomOffsetUrl = CustomOffsetUrl.Trim();
         OffsetTableClientVersion ??= "";
+        // StreamMode is a simple bool with no normalization needed.
+    }
+
+    /// <summary>Digits only, at most 32 — a Discord application id, or nothing.</summary>
+    private static string NormalizeClientId(string? value)
+    {
+        string id = value ?? "";
+        var digits = new System.Text.StringBuilder(id.Length);
+        foreach (char c in id)
+        {
+            if (char.IsAsciiDigit(c))
+                digits.Append(c);
+        }
+
+        return digits.Length is > 0 and <= 32 ? digits.ToString() : "";
     }
 }

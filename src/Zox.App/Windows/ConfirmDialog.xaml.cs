@@ -35,6 +35,43 @@ public partial class ConfirmDialog : FluentWindow
         Destructive,
     }
 
+    /// <summary>What the user chose in a three-way merge question.</summary>
+    public enum MergeChoice
+    {
+        /// <summary>Replace the existing values with the incoming ones.</summary>
+        Overwrite,
+
+        /// <summary>Add the new flags, but leave existing values untouched.</summary>
+        Keep,
+
+        /// <summary>Do not merge at all.</summary>
+        Cancel,
+    }
+
+    /// <summary>
+    /// Ask the merge question: Overwrite / Keep existing / Cancel.
+    /// Closing the window counts as Cancel.
+    /// </summary>
+    public static MergeChoice AskOverride(DependencyObject context, string message,
+        string title)
+    {
+        var owner = Window.GetWindow(context);
+
+        var dialog = new ConfirmDialog
+        {
+            Body = message,
+            Heading = title,
+        };
+        dialog.ShowKeepOption();
+
+        if (owner is not null && !owner.IsLoaded)
+            owner = null;
+        if (owner is not null)
+            dialog.Owner = owner;
+
+        return dialog.ShowDialog() == true ? dialog.Choice : MergeChoice.Cancel;
+    }
+
     /// <summary>Ask a yes/no question, themed, over <paramref name="context"/>.</summary>
     public static bool Ask(DependencyObject context, string message, string title,
         Danger danger = Danger.Warning)
@@ -75,10 +112,22 @@ public partial class ConfirmDialog : FluentWindow
 
     private Danger _danger = Danger.Warning;
 
+    private MergeChoice _choice = MergeChoice.Cancel;
+
+    /// <summary>The answer, after <see cref="ShowDialog"/> returned true.</summary>
+    public MergeChoice Choice => _choice;
+
     public ConfirmDialog()
     {
         InitializeComponent();
         Apply();
+    }
+
+    /// <summary>Turn the dialog into the three-way merge question.</summary>
+    private void ShowKeepOption()
+    {
+        KeepButton.Visibility = Visibility.Visible;
+        ConfirmButton.Content = "Overwrite";
     }
 
     private void Apply()
@@ -133,7 +182,21 @@ public partial class ConfirmDialog : FluentWindow
         set => BodyText.Text = value;
     }
 
-    private void OnConfirm(object sender, RoutedEventArgs e) => DialogResult = true;
+    private void OnConfirm(object sender, RoutedEventArgs e)
+    {
+        _choice = MergeChoice.Overwrite;
+        DialogResult = true;
+    }
 
-    private void OnCancel(object sender, RoutedEventArgs e) => DialogResult = false;
+    private void OnKeep(object sender, RoutedEventArgs e)
+    {
+        _choice = MergeChoice.Keep;
+        DialogResult = true;
+    }
+
+    private void OnCancel(object sender, RoutedEventArgs e)
+    {
+        _choice = MergeChoice.Cancel;
+        DialogResult = false;
+    }
 }

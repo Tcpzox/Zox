@@ -331,6 +331,97 @@
                               SpinButtonPlacementMode="Hidden"
                               Style="{StaticResource ZoxNumberBox}" />
               </Grid>
+              <Border Style="{StaticResource ZoxDivider}" Margin="20,0" />
+
+              <!-- Texture detail (NVIDIA LOD bias) -->
+              <Grid Margin="20,14">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Margin="0,0,24,0">
+                  <TextBlock Style="{StaticResource ZoxRowTitle}"
+                             Text="Texture detail (NVIDIA)" />
+                  <TextBlock x:Name="TextureDetailDescription"
+                             Style="{StaticResource ZoxRowDescription}"
+                             Text="Writes the Texture filtering LOD Bias into the NVIDIA profile Roblox uses. Slide right to lose texture detail — max is effectively no texture — and left to sharpen. 0 is the driver default. Applies on the next Roblox launch." />
+                  <TextBlock x:Name="TextureDetailValue"
+                             Style="{StaticResource ZoxCaption}" Margin="0,6,0,0"
+                             Text="Driver default" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Width="260" VerticalAlignment="Center">
+                  <Slider x:Name="TextureDetailSlider" Minimum="-32" Maximum="120"
+                          TickFrequency="1" IsSnapToTickEnabled="True"
+                          ValueChanged="OnTextureDetailChanged"
+                          ToolTip="Left sharpens, right removes texture detail" />
+                  <ui:Button x:Name="TextureDetailApplyButton" Content="Apply" Margin="0,8,0,0"
+                             HorizontalAlignment="Right" Height="32" MinWidth="88"
+                             Click="OnApplyTextureDetail"
+                             Style="{StaticResource ZoxButtonSecondary}"
+                             ToolTip="Write this value into the NVIDIA driver profile" />
+                </StackPanel>
+              </Grid>
+
+            </StackPanel>
+          </Border>
+        </StackPanel>
+
+        <!-- ===================== ACTIVITY ===================== -->
+        <StackPanel>
+          <TextBlock Style="{StaticResource ZoxSectionLabel}" Text="Activity" />
+
+          <Border Style="{StaticResource ZoxCard}" Margin="0,8,0,24">
+            <StackPanel>
+
+              <!-- Discord Rich Presence -->
+              <Grid Margin="20,14">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                  <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Discord Rich Presence" />
+                  <TextBlock Style="{StaticResource ZoxRowDescription}"
+                             Text="Shows Zox and your Roblox play time on your Discord profile. Needs a Discord application id you own — Zox does not ship one." />
+                </StackPanel>
+                <ui:ToggleSwitch Grid.Column="1" x:Name="DiscordPresenceToggle"
+                                 VerticalAlignment="Center" />
+              </Grid>
+              <Border Style="{StaticResource ZoxDivider}" Margin="20,0" />
+
+              <!-- Discord application id -->
+              <Grid Margin="20,14">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                  <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Discord application ID" />
+                  <TextBlock Style="{StaticResource ZoxRowDescription}"
+                             Text="discord.com/developers → New Application → copy its Application ID. Digits only." />
+                </StackPanel>
+                <TextBox Grid.Column="1" x:Name="DiscordClientIdBox" Width="220"
+                         VerticalAlignment="Center" Padding="12,7" FontSize="13"
+                         Background="Transparent" Style="{StaticResource ZoxTextBox}"
+                         ToolTip="The Discord application whose name appears on your profile" />
+              </Grid>
+              <Border Style="{StaticResource ZoxDivider}" Margin="20,0" />
+
+              <!-- Play time -->
+              <Grid Margin="20,14">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                  <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Roblox play time" />
+                  <TextBlock x:Name="PlayTimeText" Style="{StaticResource ZoxRowDescription}"
+                             Text="No sessions recorded yet." />
+                </StackPanel>
+                <ui:Button Grid.Column="1" Content="Refresh" VerticalAlignment="Center"
+                           Click="OnRefreshPlayTime"
+                           Style="{StaticResource ZoxButtonSecondary}" Height="32" MinWidth="88" />
+              </Grid>
 
             </StackPanel>
           </Border>
@@ -433,6 +524,31 @@
                           Style="{StaticResource ZoxComboBox}"
                           SelectionChanged="OnPriorityChanged"
                           ToolTip="Windows scheduling priority for Roblox" />
+              </Grid>
+              <Border Style="{StaticResource ZoxDivider}" Margin="20,0" />
+
+              <!-- Roblox channel -->
+              <Grid Margin="20,14">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="Auto" />
+                  <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                  <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Roblox channel" />
+                  <TextBlock Style="{StaticResource ZoxRowDescription}"
+                             Text="Which Roblox deployment this install tracks. Applying downloads that channel's full client into the same folder and deletes the other versions there. Close Roblox first." />
+                </StackPanel>
+                <ComboBox Grid.Column="1" x:Name="ChannelCombo" Width="190"
+                          VerticalAlignment="Center"
+                          Style="{StaticResource ZoxComboBox}"
+                          SelectionChanged="OnChannelChanged"
+                          ToolTip="Production, or a Roblox beta channel" />
+                <ui:Button Grid.Column="2" Content="Apply" Margin="8,0,0,0"
+                           VerticalAlignment="Center" Click="OnApplyChannel"
+                           Style="{StaticResource ZoxButtonSecondary}"
+                           Height="32" MinWidth="88"
+                           ToolTip="Download this channel's client" />
               </Grid>
 
             </StackPanel>
@@ -773,6 +889,21 @@
                              Text="A small card in the corner after an action — injection results, saves, imports. One at a time, gone in three seconds, with an X." />
                 </StackPanel>
                 <ui:ToggleSwitch Grid.Column="1" x:Name="ToastsToggle"
+                                 VerticalAlignment="Center" />
+              </Grid>
+
+              <!-- Stream mode -->
+              <Grid Margin="20,14">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                  <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Stream mode" />
+                  <TextBlock Style="{StaticResource ZoxRowDescription}"
+                             Text="Hide sensitive file paths and internal details when enabled. Useful when streaming or casting to avoid exposing internal Windows paths like %LOCALAPPDATA%\Zox." />
+                </StackPanel>
+                <ui:ToggleSwitch Grid.Column="1" x:Name="StreamModeToggle"
                                  VerticalAlignment="Center" />
               </Grid>
 

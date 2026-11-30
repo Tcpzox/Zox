@@ -6,7 +6,7 @@ namespace Zox.Core.Injection;
 /// Turns a finished inject into the one line the status bar shows.
 ///
 /// It used to be <c>"{n} attempted · {k} OK"</c> and nothing else, which is
-/// how a friend's machine reported "328 attempted · 0 OK" over and over with
+/// how an affected machine reported "328 attempted · 0 OK" over and over with
 /// no clue whether that meant no offsets, no rights, or Roblox fighting back.
 /// Four different failures produced the same sentence.
 ///

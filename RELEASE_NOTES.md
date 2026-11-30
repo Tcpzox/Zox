@@ -9,6 +9,125 @@ Not affiliated with Roblox Corporation.
 ---
 
 
+## Unreleased — choose the export shape, and a Listfix tab for the crashing flag
+
+**Export asks for a file shape now, not just a scope.** The same dialog offers
+**Zox JSON** — the array of name, value and type Zox already wrote — or **Name
+to value**, the terse `{ "FFlagFoo": "true" }` object most trackers and
+ClientSettings files use. Both shapes are read straight back by Zox's importer;
+the object form simply re-infers the types from the flag names on the way in.
+The object form gets its own `-simple.json` file name, so choosing it cannot
+silently overwrite the typed export from the same list.
+
+**The new Listfix tab finds which flag is breaking the game.** It takes your
+current list and splits it into consecutive parts — 10 flags each by default,
+any size you type. Paginate through the parts, then **Inject this part** writes
+only that part through the normal injection engine, so a crash points inside
+it. Each part can be marked **Passed** or **Crashed** (or cleared), and the
+verdict appears in the page's jump list. Marks are stored per flag in
+`listfix.json`, not per part number: change the part size, edit the list or
+come back tomorrow and they still point at the same flags. Blacklisted flags
+are left out of the split, since they are never written and cannot be the
+cause.
+
+**Bugs found while checking the app end to end are fixed too.** A value typed
+in the Flag Manager is now written to `flags.json` when the box loses focus or
+Enter injects it, and the shell's Save writes that same shared list instead of
+re-reading the old file — so Save, quitting or an import can no longer discard
+the edit. After Roblox restarts, the engine notices that every "OK" belongs to
+the dead process and re-queues the flags, so Inject and auto-inject actually
+write into the new client instead of reporting nothing to do. The shell's Save
+also flushes a Settings change made in the half second before the click,
+Listfix no longer leaves "Injecting…" on screen after a failed run, and the
+Logs page stops following the tail while you are scrolled up reading history.
+A type pass found two prefix bugs: float flags (`FFloat`/`DFFloat`/`SFFloat`)
+were not recognised by the name parser, and log flags (`FLog`/`DFLog`/`SFLog`)
+were treated as text instead of booleans. Both now resolve to the right width
+before any write. Verify also names what it read (`value differs — currently
+250`) instead of only saying the value changed.
+
+---
+
+## Unreleased — Tweaks as one switch per category, plus three latency toggles
+
+**The four Windows performance categories are now one switch each.** The
+Tweaks page has five category switches; four of them change
+Windows, and each is now a single toggle — **Frame rate
+optimizations**, **Latency reduction**, **Process count off-load** and **GPU
+performance profile**. Its custom power plan is deliberately untouched, and no
+power-plan entry is part of a pack.
+
+A pack is not a second catalog. It is a list of IDs pointing at the same
+reviewed rows further down the page, so switching it on writes exactly what
+those rows write, and the switch shows what Windows says about all of them. A
+pack that is half applied says "3 of 7 on" rather than claiming either state,
+and if Windows refuses one member the result names it instead of reporting
+success.
+
+**Three usable latency tweaks are on the Tweaks page.** **Instant window
+focus** (`ForegroundLockTimeout`), **Reduced NTFS bookkeeping** (last-access
+timestamps and legacy 8.3 names) and **DNS resolver cache tuning** each get a
+switch with its registry evidence underneath, alongside everything else.
+Routing is not here: it needs its own relay fleet, an account and
+a signed relay ticket, so Zox does not pretend to offer it.
+
+Sticky keys and Cortana entries are skipped because the performance pack
+already sets them; the Nagle/network-throttling "booster" stays out because
+those are the banned folklore keys, and the service-disabling entries are not
+reversible registry values.
+
+**The catalog is 46 entries** (42 individual tweaks and 4 packs). The batch of
+3 new tweaks is in the usual shape: HKCU unless the value genuinely is
+machine-wide, the stock value or a delete as the undo, and every new HKLM name
+added to the machine-wide allowlist by hand. One read-back detail came out of
+running them on a real machine: NTFS's `0x80000001` — Windows' "user managed,
+disabled" form — now counts as ON instead of reading "half applied" on an
+install that already had last-access updates off.
+
+---
+
+## Unreleased — a bigger Tweaks catalog, and a performance flag pack
+
+**Tweaks went from 20 to 39, all backed by real, reversible Windows state.**
+The new rows cover:
+power-plan and power-setting toggles (core parking, minimum processor state, USB
+selective suspend, disk sleep, global timer resolution, fast startup, power
+throttling, GPU scheduling), plus latency and background-noise entries
+(instant menus, keyboard repeat delay, widgets, startup delay, telemetry policy,
+error reporting, background apps, fullscreen optimisations). Every row still
+shows what Windows actually says, and turning it off restores the Windows
+default — for a value that did not ship by default, that means deleting it.
+
+**Power toggles read back properly now.** The old power-plan row was a command
+with an undo, so it always showed OFF after a re-read even while the
+high-performance plan was active. Power plan and power setting rows are read
+with `powercfg` and show the exact setting or plan Windows reports.
+
+**A filter box.** With 39 rows across eight categories, typing three letters
+beats scrolling; the page reports "x of 39 tweaks shown".
+
+**Presets gained the Performance pack.** 17 flags from a verified
+low-graphics allowlist, merged (never replacing) into your flag list after a
+confirmation that names the overwrite. It is explicitly a LOW-GRAPHICS pack:
+texture detail, grass, CSG level-of-detail and MSAA are turned down to buy
+frame time, so the card says that rather than promising free FPS.
+
+**What was deliberately not ported.** Other tweak lists also carry
+Win32PrioritySeparation, NetworkThrottlingIndex, SystemResponsiveness,
+TcpAckFrequency, service-disabling packs and security-weakening entries. Zox's
+catalog has a written ban on the folklore keys and a machine-wide allowlist;
+those stay out. Routing is not here either: it depends on a
+relay fleet, account auth and signed tickets, which cannot be reproduced from a
+client repository. The client-side latency tweaks and flag allowlist are what
+is portable here.
+
+**Fastflag manager.** FPS uncapping, priority, presets (merge/replace),
+python-injector import and the flag editor were already in Zox. A read-only
+lock on the FPS settings file is deliberately not taken: Zox supports changing
+the cap at any time, and a locked file would make that switch lie.
+
+---
+
 ## Unreleased — mini mode you can reach, a Device tab, real memory numbers
 
 **Mini mode is reachable from everywhere, not just a launch.** A **Mini mode**
@@ -19,7 +138,7 @@ ALREADY running — the case where the game was opened before Zox — and hands
 off to mini mode on success. Every path that ends "the game is running, Zox is
 just keeping watch" now ends in the compact window.
 
-**Mini mode's memory, honestly.** The owner asked why it sat at ~70 MB where
+**Mini mode's memory, honestly.** Why did it sit at ~70 MB where
 the old build sat at ~50, and asked for "under 1 MB". Two real causes were
 found and fixed, and one expectation needs correcting:
 
@@ -56,7 +175,7 @@ background, only while the page is open.
 and Launch) hands the screen to a new COMPACT background window — the Zox
 wordmark, the line "leave this window open in the background — Zox keeps
 managing flags and re-injects when Roblox starts", a live status dot, and one
-Settings button. This is the owner's low-end-machine ask: the full manager
+Settings button. This is the low-end-machine ask: the full manager
 shell (navigation, flag grid, skin, Mica backdrop) is real work on a weak
 machine, and the game should get that budget instead. Management itself never
 lived in a window — the watcher, auto-inject, the re-assert sweeper and the
@@ -77,10 +196,10 @@ which the template button raises BEFORE the library's stale call. Same fix in
 the compact window, which sits at the end of a longer hub → manager → compact
 handoff chain and would have inherited the same bug.
 
-**Quick-inject, like vanta.** Double-click a row — or press Enter while its
+**Quick-inject without ticking.** Double-click a row — or press Enter while its
 value box is focused — and THAT one flag writes into the running client
-immediately, without tick-selecting anything. The gesture is the one the
-owner's vanta python injector had, and it deliberately overrides the ticks:
+immediately, without tick-selecting anything. This gesture deliberately
+overrides the ticks:
 the Inject button still injects what is ticked, but the gesture's meaning is
 "this flag, now". Enter is handled on the PREVIEW tunnel because a TextBox
 eats plain Enter before it bubbles; Escape stays free.
@@ -118,7 +237,7 @@ none of the banned folklore knobs.
 ## Unreleased — one-file installer, injection that says why, Snap Tap that works
 
 **The installer is ONE 12.8 MB file with the app inside it.** It used to need
-`Zox.exe` beside it or in a `payload\` folder, and a friend who was sent only
+`Zox.exe` beside it or in a `payload\` folder, and someone who was sent only
 `Zox-Setup.exe` got a red line saying "Zox.exe was not found" and an Install
 button that did nothing. `release.ps1` now hands the published app to the
 compiler as an embedded resource, so there is no second file to lose — the exe
@@ -162,7 +281,7 @@ public API is kept on purpose (BAML in XAML, and System.Text.Json property
 names, resolve by name — renaming those is how obfuscation usually breaks a
 WPF app). `artifacts/obfuscation/Mapping.txt` is written for YOU and is
 gitignored: it is the only way to read an obfuscated crash log, and it must
-never leave your machine. Not bulletproof — nothing is — but the friend-made
+never leave your machine. Not bulletproof — nothing is — but the leaked
 "Zox SRC" of the old build is a chapter that does not repeat.
 
 **The tables got the polish pass.** Both flag grids now share real styles:
@@ -173,20 +292,20 @@ red only under the cursor; and on Add new flag, the grey **Add button in
 every row is gone — a + icon appears when the row is hovered**, with a real
 vector tick replacing the text-drawn ✓ in "In your list".
 
-**About** now credits the developer as a hyperlink reading **zox**.
+**About** now shows a Developer row for Zox with a working hyperlink.
 
 **Injection explains itself.** "328 attempted · 0 OK" was four different
-failures wearing one sentence, and on a friend's machine nobody could tell
+failures wearing one sentence, and on an affected machine nobody could tell
 which. The status line now names the reasons — `12 attempted · 3 OK — 9 no
 offset. The offset table is empty — press Update Offsets, then inject again.`
 — and a mismatched table names both builds (`The table is for version-A and
 your client is version-B`). The real cause of a fresh machine reporting 0 OK
-was simpler still: **nothing ever fetched an offset table.** The owner's
+was simpler still: **nothing ever fetched an offset table.** The development
 machine has one cached (14,639 entries); a new install has none, so every flag
 resolved to nothing. Zox now fetches on start-up when the table is empty and
 again before an inject, and says so in the log if the fetch fails.
 
-**Two more injection fixes from the reference injector.** An offset past the
+**Two more injection fixes.** An offset past the
 end of the Roblox module is reported as **NO OFFSET** with "the table looks
 stale" instead of surfacing as forty unrelated safety refusals, and a flag
 whose value already matches is counted **OK** without a pointless write.
@@ -198,8 +317,8 @@ pause, and the row says so.
 `alreadyHeld: false` on every event (so the branch that suppresses a key was
 unreachable), never handled a key-up, and never SENT anything — and cancelling
 a held key needs a synthetic key-up, because filtering events cannot undo a key
-the game already has. It now does what **SnapKey** does, which is the tool you
-actually use: hold A, press D → A is released for you; release D → A comes back
+the game already has. It now implements the usual Snap Tap behaviour:
+hold A, press D → A is released for you; release D → A comes back
 because you are still holding it. The rule lives in `Zox.Core`
 (`SnapTapPolicy`, 13 new tests) and the hook is a thin Win32 layer that
 installs on its own message-pumping thread, ignores its own injected events,
@@ -393,7 +512,7 @@ searched for something.
 ## Unreleased — manager pass
 
 Interface and correctness pass over the manager shell, driven by what the
-owner hit while using it.
+real use turned up.
 
 **Settings now save themselves.** Every control writes through ~500 ms after
 you change it (number boxes wait for focus to leave, so a half-typed number
@@ -467,8 +586,8 @@ or **Merge**, delete, and one-time import of existing Python-injector data
 **Settings** — engine toggles, bool size, write delays, re-assert, launch
 source, and a background skin with an adjustable strength.
 
-**Deployment** — install/update Roblox itself, following the approach
-Bloxstrap uses. This path has been run for real end to end: 22 packages,
+**Deployment** — install/update Roblox itself. This path has been run for
+real end to end: 22 packages,
 218 MB, MD5-verified, all expected paths present.
 
 ### Known limitations
@@ -504,7 +623,7 @@ side, the skin shows around it — while keeping the exact surface tone the app
 already had. Both windows are rounded by DWM as well. Verified by measuring
 captured frames of the real window (`NavProbe --manager-shot`), not by eye alone.
 
-## In progress — owner review, batch 2
+## In progress — review pass, batch 2
 
 **Settings copy, and what the settings actually do.** The new Settings rows
 shipped with placeholder text where the description should have been. All of it
@@ -513,8 +632,8 @@ and the whole Snap Tap section are now label-and-control only, which is what
 they were before this pass added anything. The reasons are recorded in the XAML
 comments rather than on screen, where nobody reads them.
 
-**The cleaner follows Voidstrap's real one.** Read against Voidstrap's own
-`Cleaner.cs`, three rules were missing and each one could delete something it
+**The cleaner follows the launcher's real rules.** Read against the launcher's
+own `Cleaner.cs`, three rules were missing and each one could delete something it
 should not:
 
 - Age is now the **older** of a file's created and last-written times, not
@@ -554,7 +673,7 @@ for one-way commands, which sprang back every click. "Run official CTT"
 command before they run it. `UserPresenceQos` is the only machine-wide value
 and Zox is already elevated, so it needs nothing extra.
 
-**About.** The Origins credit is replaced by a Developer row for Zox with a
+**About.** The old credit is replaced by a Developer row for Zox with a
 working hyperlink.
 
 **Tutorial.** Highlights, cursors and step ticks are no longer measured
@@ -567,8 +686,7 @@ something is a `Visibility` change and cannot be misaligned.
 ## Roadmap — 0.2.0 and beyond
 
 The app works; it is now being redesigned **one screen at a time**, adding features to each
-screen as it is rebuilt rather than only restyling. Scope and order live in `PHASES.md`
-(Phase 10); progress is tracked in `reference/DESIGN.md`.
+screen as it is rebuilt rather than only restyling.
 
 Headline for the next version:
 

@@ -139,7 +139,7 @@ public partial class MainWindow : FluentWindow
     ///
     /// This used to be #E6 black "so the artwork still reads faintly", stacked on
     /// top of the 40% image scrim. The two dimmers multiplied: a 100% image
-    /// setting rendered at ~6% and the owner read the mode as broken. One scrim
+    /// setting rendered at ~6% and the user read the mode as broken. One scrim
     /// (ZoxImageScrim) is the only dimmer now, which is also what the hub does,
     /// so both windows show the same picture at the same strength.
     /// </summary>
@@ -157,7 +157,7 @@ public partial class MainWindow : FluentWindow
         // transparent (verified in the visual tree), but the template leaves an
         // 8px gutter inside its content presenter; without this the gutter fell
         // through to the window's own black while the page sat on the scrim,
-        // which is the vertical band the owner read as a stray border after the
+        // which is the vertical band the user read as a stray border after the
         // sidebar.
         Nav.Background = fill;
     }
@@ -261,9 +261,11 @@ public partial class MainWindow : FluentWindow
             "Overview" => PageUri("OverviewPage"),
             "FastFlags" => PageUri("FastFlagsPage"),
             "Blacklist" => PageUri("BlacklistPage"),
+            "Updates" => PageUri("UpdatePage"),
             "Settings" => PageUri("SettingsPage"),
             "About" => PageUri("AboutPage"),
             "Presets" => PageUri("PresetsPage"),
+            "ListFix" => PageUri("ListFixPage"),
             "FlagEditor" => PageUri("FlagEditorPage"),
             "Logs" => PageUri("LogsPage"),
             "Device" => PageUri("DevicePage"),
@@ -524,6 +526,12 @@ public partial class MainWindow : FluentWindow
     {
         try
         {
+            // A control edited less than half a second ago has not reached
+            // App.Settings yet (the page debounces). Clicking Save is still a
+            // "save what I see" promise, so flush the page first.
+            if (ContentFrame.Content is SettingsPage settingsPage)
+                settingsPage.CommitNow();
+
             bool ok = new SettingsStore().Save(App.Settings);
             App.Log.Info(ok ? "main: saved settings" : "main: settings SAVE FAILED");
 
@@ -545,8 +553,10 @@ public partial class MainWindow : FluentWindow
     {
         try
         {
-            var store = new FlagStore();
-            store.Load();              // pick up edits made on the page
+            // The shared store is the list the pages edit. Re-reading the file
+            // here used to replace it with the last saved copy, throwing away
+            // a value typed on the Flag Manager but not yet written.
+            var store = FlagStore.Shared;
             bool ok = store.Save();
             App.Log.Info(ok
                 ? $"main: saved {store.Flags.Count} flag(s)"

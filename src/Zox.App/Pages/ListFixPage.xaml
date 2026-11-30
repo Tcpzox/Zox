@@ -1,0 +1,240 @@
+<UserControl x:Class="Zox.App.Pages.ListFixPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
+
+  <Grid Margin="{StaticResource PageMargin}">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="*" />
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
+    </Grid.RowDefinitions>
+
+    <!-- Heading -->
+    <StackPanel Grid.Row="0">
+      <TextBlock Text="Listfix" Style="{StaticResource ZoxPageHeading}" />
+      <TextBlock Style="{StaticResource ZoxPageSubtitle}" TextWrapping="Wrap"
+                 Text="A crashing flag list is narrowed down one part at a time: split it, inject one part, and mark what the game did. Marks are saved against the flags, so a different part size keeps them." />
+    </StackPanel>
+
+    <!-- Split setup -->
+    <Border Grid.Row="1" Style="{StaticResource ZoxCard}" Margin="0,24,0,0">
+      <Grid Margin="20,14">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+          <TextBlock Text="Flags per part" Style="{StaticResource ZoxBodySmall}"
+                     VerticalAlignment="Center" />
+          <ui:NumberBox x:Name="PerPartBox" Width="96" Margin="12,0,0,0"
+                        Minimum="1" Maximum="9999" Value="10"
+                        SpinButtonPlacementMode="Hidden"
+                        Style="{StaticResource ZoxNumberBox}"
+                        ToolTip="How many flags go into each part — press Enter or leave the box to re-split" />
+        </StackPanel>
+
+        <StackPanel Grid.Column="1" Margin="20,0,0,0" VerticalAlignment="Center">
+          <TextBlock x:Name="SplitSummary" Style="{StaticResource ZoxBodySmall}"
+                     Text="" />
+          <TextBlock x:Name="SplitHint" Style="{StaticResource ZoxCaption}"
+                     Margin="0,2,0,0" TextWrapping="Wrap"
+                     Text="Blacklisted flags are left out — they are never injected." />
+        </StackPanel>
+
+        <TextBlock x:Name="MarkSummary" Grid.Column="2" VerticalAlignment="Center"
+                   Style="{StaticResource ZoxCaption}" Text="" />
+      </Grid>
+    </Border>
+
+    <!-- Current part -->
+    <Border Grid.Row="2" Style="{StaticResource ZoxCard}" Margin="0,16,0,0">
+      <Grid>
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Pagination -->
+        <Grid Grid.Row="0" Margin="20,12,20,10">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+          </Grid.ColumnDefinitions>
+
+          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <TextBlock x:Name="PartLabel" FontSize="13.5" FontWeight="SemiBold"
+                       Foreground="{StaticResource TextPrimary}" Text="No parts" />
+            <TextBlock x:Name="RangeText" Style="{StaticResource ZoxCaption}"
+                       Margin="10,0,0,0" VerticalAlignment="Center" Text="" />
+            <TextBlock x:Name="VerdictText" Margin="12,0,0,0"
+                       VerticalAlignment="Center"
+                       FontFamily="Cascadia Mono, Consolas, Courier New"
+                       FontSize="11.5" Text="" />
+          </StackPanel>
+
+          <StackPanel Grid.Column="2" Orientation="Horizontal">
+            <ui:Button x:Name="PrevButton" Content="Previous" Height="32"
+                       Style="{StaticResource ZoxButtonSecondary}"
+                       Click="OnPrev" ToolTip="Previous part" />
+            <ComboBox x:Name="PartCombo" Width="230" Height="32" Margin="8,0"
+                      Style="{StaticResource ZoxComboBox}"
+                      SelectionChanged="OnPartSelected"
+                      ToolTip="Jump to a part — its mark is shown here too" />
+            <ui:Button x:Name="NextButton" Content="Next" Height="32"
+                       Style="{StaticResource ZoxButtonSecondary}"
+                       Click="OnNext" ToolTip="Next part" />
+          </StackPanel>
+        </Grid>
+
+        <!-- Mark this part -->
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="20,0,20,10">
+          <TextBlock Text="Mark this part" Style="{StaticResource ZoxCaption}"
+                     VerticalAlignment="Center" />
+          <ui:Button x:Name="MarkPassedButton" Content="Passed" Height="30"
+                     Margin="12,0,0,0" Padding="12,0"
+                     Style="{StaticResource ZoxButtonSecondary}"
+                     Click="OnMarkPassed"
+                     ToolTip="Every flag in this part works — the game stayed up" />
+          <ui:Button x:Name="MarkCrashedButton" Content="Crashed" Height="30"
+                     Margin="8,0,0,0" Padding="12,0"
+                     Style="{StaticResource ZoxButtonSecondary}"
+                     Click="OnMarkCrashed"
+                     ToolTip="This part broke the game — the flag is in here" />
+          <ui:Button x:Name="ClearMarkButton" Content="Clear mark" Height="30"
+                     Margin="8,0,0,0" Padding="12,0"
+                     Style="{StaticResource ZoxButtonGhost}"
+                     Click="OnClearMark"
+                     ToolTip="Forget the verdict on this part's flags" />
+        </StackPanel>
+
+        <Border Grid.Row="2" Style="{StaticResource ZoxDivider}" Margin="20,0" />
+
+        <!-- Table -->
+        <Grid Grid.Row="3">
+          <!-- Hidden, not collapsed, at rest: a collapsed DataGrid is measured
+               with no width, so its star columns fall back to minimums and the
+               fixed Type/Status columns clamp to 20px. Hidden keeps it in the
+               layout pass (invisible, same cell) and the columns correct the
+               first time the part is shown. -->
+          <DataGrid x:Name="PartGrid" Margin="8,1,0,0" Visibility="Hidden"
+                    AutoGenerateColumns="False" IsReadOnly="True"
+                    CanUserAddRows="False" CanUserDeleteRows="False"
+                    HeadersVisibility="Column" GridLinesVisibility="Horizontal"
+                    RowHeight="40" Background="Transparent" BorderThickness="0"
+                    ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                    SelectionMode="Single" SelectionUnit="FullRow">
+            <DataGrid.Columns>
+              <DataGridTextColumn Header="Flag" Binding="{Binding Name}"
+                                  Width="2*" MinWidth="150">
+                <DataGridTextColumn.ElementStyle>
+                  <Style TargetType="TextBlock">
+                    <Setter Property="FontFamily" Value="Cascadia Mono, Consolas, Courier New" />
+                    <Setter Property="FontSize" Value="12.5" />
+                    <Setter Property="VerticalAlignment" Value="Center" />
+                    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                    <Setter Property="ToolTip" Value="{Binding Name}" />
+                    <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
+                  </Style>
+                </DataGridTextColumn.ElementStyle>
+              </DataGridTextColumn>
+
+              <DataGridTextColumn Header="Value" Binding="{Binding Value}"
+                                  Width="*" MinWidth="120">
+                <DataGridTextColumn.ElementStyle>
+                  <Style TargetType="TextBlock">
+                    <Setter Property="FontFamily" Value="Cascadia Mono, Consolas, Courier New" />
+                    <Setter Property="FontSize" Value="12.5" />
+                    <Setter Property="VerticalAlignment" Value="Center" />
+                    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                    <Setter Property="Foreground" Value="{StaticResource TextSecondary}" />
+                  </Style>
+                </DataGridTextColumn.ElementStyle>
+              </DataGridTextColumn>
+
+              <DataGridTextColumn Header="Type" Binding="{Binding Type}"
+                                  Width="60">
+                <DataGridTextColumn.ElementStyle>
+                  <Style TargetType="TextBlock">
+                    <Setter Property="FontSize" Value="12" />
+                    <Setter Property="VerticalAlignment" Value="Center" />
+                    <Setter Property="Foreground" Value="{StaticResource TextTertiary}" />
+                    <Setter Property="FontFamily" Value="Cascadia Mono, Consolas, Courier New" />
+                  </Style>
+                </DataGridTextColumn.ElementStyle>
+              </DataGridTextColumn>
+
+              <DataGridTemplateColumn Header="Status" Width="110" IsReadOnly="True">
+                <DataGridTemplateColumn.CellTemplate>
+                  <DataTemplate>
+                    <TextBlock VerticalAlignment="Center" HorizontalAlignment="Left"
+                               ToolTip="{Binding Detail}"
+                               ToolTipService.IsEnabled="{Binding HasDetail}">
+                      <Run Text="{Binding StatusDot, Mode=OneWay}" FontSize="13"
+                           Foreground="{Binding StatusForeground}" /><Run Text="{Binding StatusLabel, Mode=OneWay}"
+                           FontFamily="Cascadia Mono, Consolas, Courier New"
+                           FontSize="11"
+                           Foreground="{Binding StatusForeground}" />
+                    </TextBlock>
+                  </DataTemplate>
+                </DataGridTemplateColumn.CellTemplate>
+              </DataGridTemplateColumn>
+            </DataGrid.Columns>
+          </DataGrid>
+
+          <!-- Empty state -->
+          <StackPanel x:Name="EmptyState" Visibility="Visible"
+                      HorizontalAlignment="Center" VerticalAlignment="Center"
+                      MaxWidth="420" Margin="24">
+            <ui:SymbolIcon Symbol="Cut24" FontSize="36" HorizontalAlignment="Center"
+                           Foreground="{StaticResource TextTertiary}" />
+            <TextBlock x:Name="EmptyHeading" Text="Nothing to split yet"
+                       FontSize="16" FontWeight="SemiBold"
+                       HorizontalAlignment="Center" Margin="0,8,0,0"
+                       Foreground="{StaticResource TextPrimary}" />
+            <TextBlock x:Name="EmptyMessage"
+                       Text="Import a flag list in the Flag Manager, then come back here."
+                       FontSize="13" TextAlignment="Center" TextWrapping="Wrap"
+                       Foreground="{StaticResource TextTertiary}" Margin="0,8,0,0" />
+          </StackPanel>
+        </Grid>
+      </Grid>
+    </Border>
+
+    <!-- Injection progress -->
+    <StackPanel Grid.Row="3" Margin="0,16,0,0">
+      <ProgressBar x:Name="Progress" Height="4" Minimum="0" Maximum="1"
+                   Value="0" Visibility="Collapsed"
+                   Style="{StaticResource ZoxProgressBar}" />
+      <TextBlock x:Name="ProgressText" Margin="0,8,0,0"
+                 Style="{StaticResource ZoxCaption}"
+                 Visibility="Collapsed" Text="" />
+    </StackPanel>
+
+    <!-- Actions -->
+    <Grid Grid.Row="4" Margin="0,20,0,0">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*" />
+        <ColumnDefinition Width="Auto" />
+      </Grid.ColumnDefinitions>
+
+      <TextBlock x:Name="StatusLine" VerticalAlignment="Center"
+                 MaxWidth="480" HorizontalAlignment="Left"
+                 FontSize="11.5" LineHeight="16" TextWrapping="Wrap"
+                 Foreground="{StaticResource TextTertiary}"
+                 Text="Ready." />
+
+      <ui:Button x:Name="InjectButton" Grid.Column="1"
+                 Content="Inject this part" Style="{StaticResource ZoxButtonPrimary}"
+                 Click="OnInjectPart" FontWeight="SemiBold" MinWidth="150" Height="36"
+                 ToolTip="Write only the current part, so a crash points inside it" />
+    </Grid>
+  </Grid>
+</UserControl>

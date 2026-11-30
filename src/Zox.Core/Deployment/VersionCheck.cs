@@ -39,6 +39,19 @@ public sealed class VersionCheck
 
     public VersionCheck(HttpClient http) => _http = http;
 
+    /// <summary>
+    /// The version endpoint for a deployment channel. Production is the plain
+    /// endpoint; every other channel appends <c>/channel/&lt;name&gt;</c>, which is
+    /// what Voidstrap's Deployment.GetInfo builds and what the CDN serves.
+    /// </summary>
+    public static string UrlForChannel(string? channel)
+    {
+        string normalized = DeploymentChannel.Normalize(channel);
+        return normalized == DeploymentChannel.Production
+            ? DefaultUrl
+            : DefaultUrl + "/channel/" + Uri.EscapeDataString(normalized);
+    }
+
     /// <summary>Fetch the latest version. Throws if the endpoint is unreachable
     /// or the payload is unusable — the caller decides whether that's fatal.</summary>
     public async Task<ClientVersion> GetLatestAsync(

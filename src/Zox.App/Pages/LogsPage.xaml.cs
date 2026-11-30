@@ -54,7 +54,18 @@ public partial class LogsPage : UserControl
         _loading = false;
         FilterCombo.SelectedIndex = index >= 0 ? index : 0;
 
+        UpdateTooltip();
         Reload();
+    }
+
+    private void UpdateTooltip()
+    {
+        LogText.ToolTip = App.Settings.StreamMode
+            ? "Log view (paths hidden in stream mode)"
+            : "Zox's own log — the file lives in %LOCALAPPDATA%\\Zox\\logs";
+        OpenFolderButton.ToolTip = App.Settings.StreamMode
+            ? "Open log folder (disabled in stream mode)"
+            : "Open Zox's log folder";
     }
 
     // ------------------------------------------------------------- rendering
@@ -72,11 +83,17 @@ public partial class LogsPage : UserControl
         if (LogText.Text.Length > 400_000)
             LogText.Text = LogText.Text[^200_000..];
 
-        LogText.AppendText(Format(evt) + Environment.NewLine);
-
         // Follow the tail, but only when the reader is already at the bottom —
         // someone scrolling up through history must not be yanked down.
-        LogText.ScrollToEnd();
+        // Measure BEFORE appending: appending moves the extent and would make
+        // an upward-scrolled reader look "at the bottom" for a moment.
+        bool atBottom = LogText.VerticalOffset
+                        >= LogText.ExtentHeight - LogText.ViewportHeight - 1;
+
+        LogText.AppendText(Format(evt) + Environment.NewLine);
+
+        if (atBottom)
+            LogText.ScrollToEnd();
     }
 
     private void Reload()
@@ -225,16 +242,19 @@ public partial class LogsPage : UserControl
 
     private void OnClearLog(object sender, RoutedEventArgs e)
     {
+        string path = AppPaths.Instance.ActiveLogFile;
+        string displayPath = App.Settings.StreamMode
+            ? "active log file"
+            : path;
+
         if (!ConfirmDialog.Ask(this,
-                "Clear the in-memory history and empty today's log file? " +
-                "Older daily log files will stay.",
+                $"Clear the in-memory history and empty today's log file?\n\n{displayPath}\n\nOlder daily log files will stay.",
                 "Clear log",
                 ConfirmDialog.Danger.Warning))
         {
             return;
         }
 
-        string path = AppPaths.Instance.ActiveLogFile;
         try
         {
             if (File.Exists(path))
@@ -272,6 +292,12 @@ public partial class LogsPage : UserControl
 
     private void OnOpenFolder(object sender, RoutedEventArgs e)
     {
+        if (App.Settings.StreamMode)
+        {
+            Summary.Text = "Cannot open log folder in stream mode.";
+            return;
+        }
+
         try
         {
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(

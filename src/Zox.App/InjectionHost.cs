@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using System.IO;
 using Zox.Core.Flags;
 using Zox.Core.Injection;
 using Zox.Core.Launch;
@@ -25,7 +27,7 @@ namespace Zox.App;
 /// under a page that is merely off-screen.
 ///
 /// Everything that touches a process is serialised through <see cref="Gate"/>,
-/// so an auto-inject firing while the owner is clicking Inject on FastFlags
+/// so an auto-inject firing while the user is clicking Inject on FastFlags
 /// queues instead of racing: <see cref="InjectionService"/> is explicitly not
 /// thread-safe and two workers would interleave writes.
 /// </summary>
@@ -82,9 +84,30 @@ public static class InjectionHost
             // fine.
             lock (Sync)
             {
-                return _offsets ??= new OffsetManager(log: App.Log);
+                if (_offsets is null)
+                {
+                    var localPaths = GetLocalOffsetPaths();
+                    _offsets = new OffsetManager(log: App.Log, localSourcePaths: localPaths);
+                }
+                return _offsets;
             }
         }
+    }
+
+    /// <summary>
+    /// Get paths to local offset files. Looks in the app's bundled resources
+    /// and the user's local folder for offset JSON files.
+    /// </summary>
+    private static string[] GetLocalOffsetPaths()
+    {
+        var paths = new List<string>();
+
+        // Check for local offsets in the user's local folder
+        string localOffsetsPath = Path.Combine(AppPaths.Instance.Root, "local_offsets.json");
+        if (File.Exists(localOffsetsPath))
+            paths.Add(localOffsetsPath);
+
+        return [..paths];
     }
 
     /// <summary>True when the engine is attached to a live client right now.</summary>
@@ -251,6 +274,50 @@ public static class InjectionHost
         }
     }
 
+    /// <summary>Read-only preflight through the gate; writes nothing.</summary>
+    public static async Task<InjectionPreflight> PreflightAsync(
+        IReadOnlyList<FlagEntry> flags)
+    {
+        await Gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            ApplySettings(App.Settings);
+            return Service.Inspect(flags, App.Settings.BoolSize);
+        }
+        finally
+        {
+            Gate.Release();
+        }
+    }
+
+    /// <summary>Read one flag's live value through the gate.</summary>
+    public static async Task<string?> ReadCurrentAsync(FlagEntry flag)
+    {
+        await Gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            return Service.ReadCurrent(flag, App.Settings.BoolSize);
+        }
+        finally
+        {
+            Gate.Release();
+        }
+    }
+
+    /// <summary>Restore one flag through the gate.</summary>
+    public static async Task<bool> UndoOneAsync(FlagEntry flag)
+    {
+        await Gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            return await Service.UndoOneAsync(flag).ConfigureAwait(false);
+        }
+        finally
+        {
+            Gate.Release();
+        }
+    }
+
     /// <summary>Attach if needed, reporting where we ended up. Never throws.</summary>
     public static string AttachAndDescribe()
     {
@@ -341,9 +408,10 @@ public static class InjectionHost
     }
 
     /// <summary>
-    /// What *Inject automatically* actually does. Loads the saved flag list
-    /// fresh \u2014 the one on disk, not whatever a page happens to be holding \u2014
-    /// and writes every pending flag.
+    /// What *Inject automatically* actually does: writes the saved list into
+    /// the client that just appeared. The service resets stale per-client
+    /// statuses when the PID changes, so a second launch in the same Zox
+    /// session is not mistaken for "every flag was already written".
     /// </summary>
     private static async Task AutoInjectAsync()
     {
@@ -367,8 +435,8 @@ public static class InjectionHost
                 return;
             }
 
-            // Freshly loaded entries are all Pending, which is exactly what
-            // InjectAsync filters on.
+            // Entries may still say OK from the previous Roblox process;
+            // InjectAsync resets them when the PID differs from the last run.
             var result = await Service.InjectAsync(store.Flags, null, App.Settings.BoolSize)
                 .ConfigureAwait(false);
 

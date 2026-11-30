@@ -38,8 +38,7 @@ public partial class PlaceholderPage : UserControl
                 "Presets",
                 "Save and load named flag sets.",
                 "Phase 8",
-                "Presets are stored as files under %LOCALAPPDATA%\\Zox\\presets; " +
-                "the storage path is already implemented."),
+                "Presets are stored as files; path hidden in stream mode."),
 
             "Settings" => (
                 "Settings",
@@ -50,10 +49,9 @@ public partial class PlaceholderPage : UserControl
 
             "About" => (
                 "About",
-                "Version and third-party attributions.",
+                "Version and attribution.",
                 "Phase 8",
-                "WPF-UI, Inter, Lucide and the Bloxstrap deployment mechanics " +
-                "(MIT) all need crediting here."),
+                "The libraries Zox uses and their licenses are credited here."),
 
             _ => ("Page", "Not built yet.", "Planned", "Nothing scheduled."),
         };

@@ -30,6 +30,29 @@
                   VerticalScrollBarVisibility="Auto">
       <StackPanel>
 
+        <!-- Built-in pack. A shipped, verified flag set is the one thing a
+             hand-typed preset cannot be: somebody has already checked every
+             name against Roblox's own list. It merges rather than replaces, so
+             the user's own flags survive. -->
+        <Border Style="{StaticResource ZoxCard}" Margin="0,0,0,16">
+          <Grid Margin="20,16">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Grid.Column="0" Margin="0,0,18,0">
+              <TextBlock x:Name="PackTitle" Style="{StaticResource ZoxRowTitle}"
+                         Text="Performance pack" />
+              <TextBlock x:Name="PackDetail" Style="{StaticResource ZoxRowDescription}"
+                         TextWrapping="Wrap"
+                         Text="A verified low-graphics flag set." />
+            </StackPanel>
+            <ui:Button Grid.Column="1" Content="Merge into flags" VerticalAlignment="Center"
+                       Style="{StaticResource ZoxButtonPrimary}"
+                       Click="OnApplyPack" Height="36" MinWidth="150" />
+          </Grid>
+        </Border>
+
         <!-- Save current flags as a preset -->
         <Border Style="{StaticResource ZoxCard}" Margin="0,0,0,16">
           <Grid Margin="20,16">
@@ -143,7 +166,7 @@
           </StackPanel>
         </Border>
 
-        <!-- Import from Python injector (Vanta) -->
+        <!-- Import from the Python injector -->
         <Border Style="{StaticResource ZoxCard}" Margin="0,0,0,16">
           <Grid Margin="20,16">
             <Grid.ColumnDefinitions>

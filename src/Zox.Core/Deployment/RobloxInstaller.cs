@@ -188,9 +188,35 @@ public sealed class RobloxInstaller
             .ConfigureAwait(false);
     }
 
-    /// <summary>Query the settings CDN for the current version.</summary>
+    /// <summary>
+    /// Which deployment channel this installer tracks: "production" (default)
+    /// or a named channel such as "zlive". It only changes which build the
+    /// version endpoint names; package URLs stay root-addressed as before.
+    /// </summary>
+    public string Channel { get; set; } = DeploymentChannel.Production;
+
+    /// <summary>Query the settings CDN for this channel's current version.</summary>
     public Task<ClientVersion> LatestVersionAsync(CancellationToken ct = default) =>
-        _versions.GetLatestAsync(ct: ct);
+        _versions.GetLatestAsync(VersionCheck.UrlForChannel(Channel), ct);
+
+    /// <summary>
+    /// An installer that writes into the same folder tree as an already
+    /// detected install, so a channel switch replaces the client the launcher
+    /// actually resolves instead of creating a second, invisible copy.
+    /// </summary>
+    public static RobloxInstaller ForExistingInstall(
+        CdnClient cdn, VersionCheck versions, Launch.RobloxInstall install, EventSink? log = null)
+    {
+        string installDir = install.InstallDirectory;
+        string versionsDir = Path.GetDirectoryName(installDir) ?? installDir;
+        string root = Path.GetDirectoryName(versionsDir) ?? versionsDir;
+
+        return new RobloxInstaller(cdn, versions, log)
+        {
+            RobloxRoot = root,
+            VersionsDirName = Path.GetFileName(versionsDir),
+        };
+    }
 
     // ------------------------------------------------------------ extract
 

@@ -24,7 +24,7 @@ while you play.
 - **Fast Flags** — search the community FFlag tracker (23k+ flags) and add the
   ones you want, or type a flag name and value yourself.
 - **Presets** — save a flag list under a name and load it back as replace or
-  merge. One-time import from the Vanta Python injector is included.
+  merge. One-time import from a Python injector is included.
 - **Offsets** — import or fetch offset tables, with fuzzy resolution so a Roblox
   rebuild does not break every flag at once.
 - **Auto-inject** — a background watcher writes your flags the moment Roblox
@@ -32,6 +32,8 @@ while you play.
 - **Tweaks** — a small set of reversible Windows tweaks, each with its own undo.
 - **Logs and Device** — a live log view and a privacy-safe machine report you can
   paste into a support thread.
+- **Updates** — checks GitHub once at launch and installs a newer release in
+  place, or leaves it to a single **Update to X** press.
 
 ### Screenshots
 
@@ -114,14 +116,13 @@ branding        logo assets and the icon generator
 docs            screenshots used by this README
 ```
 
-`reference/DESIGN.md` is the design specification the UI is built against.
-
 ## Data and privacy
 
 Everything Zox knows lives in `%LOCALAPPDATA%\Zox\` — `settings.json`,
 `flags.json`, `blacklist.json`, `presets/`, `cache/` and `logs/`. There is no
 account, no telemetry and no analytics. The only network calls are Roblox's own
-CDN (install/update), the offset tables and the community FFlag tracker.
+CDN (install/update), the offset tables, the community FFlag tracker, and
+GitHub's public releases API for the Updates page.
 
 ## Status
 
@@ -145,6 +146,9 @@ Anything you build that is derived from Zox must carry credit:
 
 Want to do something these terms do not allow? Open an issue and ask.
 
+Parts of the engine are MIT-licensed ports; their notices are in
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
 ## Disclaimer
 
 Zox is **not affiliated with, endorsed by or supported by Roblox Corporation**.
@@ -154,5 +158,5 @@ That is a client modification and may be treated as a violation of the
 [Roblox Terms of Use](https://en.help.roblox.com/hc/en-us/articles/115004647846).
 Roblox can change its client at any time, which can break injection or make a
 value behave differently than expected. **Use it at your own risk, on your own
-account.** The authors accept no liability for banned accounts, lost data or any
+account.** Zox's author accepts no liability for banned accounts, lost data or any
 other damage — see the license.

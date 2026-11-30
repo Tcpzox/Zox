@@ -2,6 +2,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Threading;
 using Zox.App.Windows;
+using Zox.Core.Flags;
 using Zox.Core.Logging;
 using Zox.Core.Storage;
 
@@ -87,6 +88,14 @@ public partial class App : Application
         // Until this existed, *Inject automatically* had no watcher to fire
         // it and every page built its own engine.
         InjectionHost.Start();
+
+        // Discord presence + play time ride on the same watcher, but on their
+        // own thread: a stalled Discord pipe must never delay auto-inject.
+        PresenceHost.Start();
+
+        // One GitHub release check per launch, in the background. It never
+        // blocks startup and never restarts the app under the user.
+        UpdateHost.Start();
 
         // The cleaner's automatic half. The age combo and the cache/logs/zox
         // logs switches on Settings were saved, reloaded, and read by nothing:
@@ -263,6 +272,22 @@ public partial class App : Application
     {
         try
         {
+            // Last-chance write-through for a value still focused in the Flag
+            // Manager: losing focus is not guaranteed on shutdown. Only a
+            // non-empty store is written — an empty one means the file did not
+            // load, and saving that over a real list would be data loss.
+            var flags = FlagStore.Shared;
+            if (flags.Flags.Count > 0)
+            {
+                bool saved = flags.Save();
+                Log.Info(saved
+                    ? $"app: final flags save ({flags.Flags.Count})"
+                    : "app: final flags save FAILED");
+            }
+
+            // Credit the open Roblox session before the watcher goes away.
+            PresenceHost.Stop();
+
             // Stop the injection watcher (background thread)
             InjectionHost.Stop();
             Log.Info("app: cleanup complete, shutting down");

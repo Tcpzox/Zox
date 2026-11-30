@@ -49,21 +49,27 @@
     </Grid>
 
     <!-- Actions: Cancel on the left of Confirm, so the safe answer is the one
-         a stray Enter or a habituated right-arrow does NOT land on. -->
+         a stray Enter or a habituated right-arrow does NOT land on. The optional
+         third button (merge: "Keep existing") only appears for AskOverride. -->
     <Grid Grid.Row="2" Margin="20,20,20,20">
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="*" />
+        <ColumnDefinition Width="Auto" />
         <ColumnDefinition Width="Auto" />
         <ColumnDefinition Width="Auto" />
       </Grid.ColumnDefinitions>
 
       <StackPanel Grid.Column="0" />
 
-      <ui:Button Grid.Column="1" Content="Cancel" Margin="0,0,12,0"
+      <ui:Button x:Name="KeepButton" Grid.Column="1" Content="Keep existing"
+                 Margin="0,0,12,0" Visibility="Collapsed" Click="OnKeep"
+                 Style="{StaticResource ZoxButtonSecondary}"
+                 MinWidth="110" Height="36" />
+      <ui:Button Grid.Column="2" Content="Cancel" Margin="0,0,12,0"
                  IsCancel="True" Click="OnCancel"
                  Style="{StaticResource ZoxButtonSecondary}"
                  MinWidth="96" Height="36" />
-      <ui:Button x:Name="ConfirmButton" Grid.Column="2" Content="Continue"
+      <ui:Button x:Name="ConfirmButton" Grid.Column="3" Content="Continue"
                  IsDefault="True" Click="OnConfirm"
                  Style="{StaticResource ZoxButtonPrimary}"
                  MinWidth="110" Height="36" />

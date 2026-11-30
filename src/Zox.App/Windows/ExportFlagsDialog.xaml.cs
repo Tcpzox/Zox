@@ -21,6 +21,9 @@ public partial class ExportFlagsDialog : FluentWindow
     /// <see cref="ShowDialog"/> returned true.</summary>
     public FlagExportKind Kind { get; private set; } = FlagExportKind.Full;
 
+    /// <summary>Which of the two file shapes to write.</summary>
+    public FlagExportFormat Format { get; private set; } = FlagExportFormat.TypedList;
+
     public ExportFlagsDialog()
     {
         InitializeComponent();
@@ -55,6 +58,10 @@ public partial class ExportFlagsDialog : FluentWindow
         Kind = WorkingRadio.IsChecked == true ? FlagExportKind.Working
              : NotInjectedRadio.IsChecked == true ? FlagExportKind.NotInjected
              : FlagExportKind.Full;
+
+        Format = NameValueRadio.IsChecked == true
+            ? FlagExportFormat.NameValue
+            : FlagExportFormat.TypedList;
 
         DialogResult = true;
     }

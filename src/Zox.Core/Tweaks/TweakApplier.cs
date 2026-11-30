@@ -56,24 +56,36 @@ public sealed class TweakApplier
     /// <summary>Opens a Windows settings page. False on failure.</summary>
     public delegate bool OpenPage(string uri);
 
+    /// <summary>Reads one AC power setting, or null when it cannot be read.</summary>
+    public delegate int? ReadPower(string subgroup, string setting);
+
+    /// <summary>The GUID of the active power plan, or null.</summary>
+    public delegate string? ReadPlan();
+
     private readonly ReadValue _read;
     private readonly WriteValue _write;
     private readonly DeleteValue _delete;
     private readonly RunCommand _run;
     private readonly OpenPage _open;
+    private readonly ReadPower _readPower;
+    private readonly ReadPlan _readPlan;
 
     public TweakApplier(
         ReadValue read,
         WriteValue write,
         DeleteValue delete,
         RunCommand run,
-        OpenPage? open = null)
+        OpenPage? open = null,
+        ReadPower? readPower = null,
+        ReadPlan? readPlan = null)
     {
         _read = read;
         _write = write;
         _delete = delete;
         _run = run;
         _open = open ?? (_ => false);
+        _readPower = readPower ?? ((_, _) => null);
+        _readPlan = readPlan ?? (() => null);
     }
 
     /// <summary>
@@ -86,7 +98,9 @@ public sealed class TweakApplier
         WriteLive,
         DeleteLive,
         RunShell,
-        OpenSettingsPage);
+        OpenSettingsPage,
+        ReadPowerLive,
+        ReadActivePlanLive);
 
     // -------------------------------------------------------------- state
 
@@ -100,6 +114,15 @@ public sealed class TweakApplier
     /// </summary>
     public TweakState ReadState(TweakDefinition tweak)
     {
+        if (tweak.PowerPlan is { } plan)
+            return ReadPlanState(plan);
+
+        if (tweak.PowerSetting is { } setting)
+            return ReadPowerState(setting);
+
+        if (tweak.IsPack)
+            return ReadPackState(tweak);
+
         if (!tweak.IsRegistry)
         {
             return new TweakState(false,
@@ -117,7 +140,7 @@ public sealed class TweakApplier
             {
                 object? current = _read(value.IsMachineWide, value.Path, value.Name);
 
-                if (current is not null && Matches(current, value.On))
+                if (current is not null && Matches(current, value))
                     matching++;
                 else
                     mismatched.Add($"{value.Name} is {Describe(current)}");
@@ -138,6 +161,70 @@ public sealed class TweakApplier
         return new TweakState(false, "Off.");
     }
 
+    /// <summary>
+    /// A pack is on only when every member is on; some-but-not-all is reported
+    /// as partial, exactly as a half-written multi-value tweak is. The switch
+    /// must never claim "off" for a pack that is half applied.
+    /// </summary>
+    private TweakState ReadPackState(TweakDefinition pack)
+    {
+        IReadOnlyList<TweakDefinition> members = TweakSet.Members(pack);
+
+        if (members.Count == 0)
+            return new TweakState(false, "This pack has no tweaks behind it.");
+
+        var stillOff = new List<string>();
+
+        foreach (TweakDefinition member in members)
+        {
+            if (!ReadState(member).Enabled)
+                stillOff.Add(member.Title);
+        }
+
+        if (stillOff.Count == 0)
+            return new TweakState(true, $"All {members.Count} tweaks in this pack are on.");
+
+        if (stillOff.Count < members.Count)
+        {
+            return new TweakState(false,
+                $"{members.Count - stillOff.Count} of {members.Count} on - still off: "
+                + string.Join(", ", stillOff.Take(4))
+                + (stillOff.Count > 4 ? ", ..." : ""),
+                Partial: true);
+        }
+
+        return new TweakState(false, "Off - none of its tweaks are on.");
+    }
+
+    private TweakState ReadPlanState(TweakPowerPlan plan)
+    {
+        string? active = _readPlan();
+
+        if (active is null)
+            return new TweakState(false, "Could not read the active power plan.");
+
+        bool on = string.Equals(active, plan.OnGuid, StringComparison.OrdinalIgnoreCase);
+        return new TweakState(on, on
+            ? "The active power plan is the one this tweak selects."
+            : $"Another power plan is active ({active}).");
+    }
+
+    private TweakState ReadPowerState(TweakPowerSetting setting)
+    {
+        int? current = _readPower(setting.Subgroup, setting.Setting);
+
+        if (current is null)
+        {
+            return new TweakState(false,
+                $"Could not read {setting.Subgroup}\\{setting.Setting}.");
+        }
+
+        bool on = int.TryParse(setting.On, out int wanted) && current.Value == wanted;
+        return new TweakState(on, on
+            ? $"{setting.Subgroup}\\{setting.Setting} = {current.Value} - on."
+            : $"{setting.Subgroup}\\{setting.Setting} = {current.Value} - not set.");
+    }
+
     private static string DescribeApplied(TweakDefinition tweak) =>
         tweak.Values.Count == 1
             ? $"{tweak.Values[0].Path}\\{tweak.Values[0].Name} = {tweak.Values[0].On}"
@@ -147,15 +234,14 @@ public sealed class TweakApplier
         current is null ? "not set" : current.ToString() ?? "unreadable";
 
     /// <summary>Compare by text, because the registry hands back int/long/string
-    /// depending on how the value was written and "1" must match 1 and "1".</summary>
-    private static bool Matches(object current, string expected) =>
-        current switch
-        {
-            int i => i.ToString() == expected,
-            long l => l.ToString() == expected,
-            string s => s == expected,
-            _ => current.ToString() == expected,
-        };
+    /// depending on how the value was written and "1" must match 1 and "1".
+    /// A value may also declare Windows-managed forms of the same state — see
+    /// <see cref="TweakValue.AlsoOn"/>.</summary>
+    private static bool Matches(object current, TweakValue value)
+    {
+        string text = current.ToString() ?? "";
+        return text == value.On || value.AlsoOn.Contains(text);
+    }
 
     // -------------------------------------------------------------- apply
 
@@ -169,6 +255,15 @@ public sealed class TweakApplier
     {
         if (tweak.OpensPageOnly)
             return OpenSettings(tweak);
+
+        if (tweak.IsPack)
+            return ApplyPack(tweak, enabled);
+
+        if (tweak.PowerPlan is { } plan)
+            return RunPowerPlan(plan, enabled);
+
+        if (tweak.PowerSetting is { } setting)
+            return RunPowerSetting(tweak, setting, enabled);
 
         if (tweak.Command.Length > 0)
         {
@@ -241,6 +336,84 @@ public sealed class TweakApplier
         return new TweakResult(true, enabled
             ? $"{tweak.Title} is on."
             : $"{tweak.Title} is back to how Windows ships it.");
+    }
+
+    /// <summary>
+    /// Switch every member, then report how many landed. Each member goes
+    /// through the same <see cref="Apply"/> path as its own row, so a pack can
+    /// never do something its members do not; the only new behaviour is that
+    /// one refused member does not stop the rest, and the result says how many
+    /// failed instead of claiming success.
+    /// </summary>
+    private TweakResult ApplyPack(TweakDefinition pack, bool enabled)
+    {
+        IReadOnlyList<TweakDefinition> members = TweakSet.Members(pack);
+
+        if (members.Count == 0)
+            return TweakResult.Fail("That pack has no tweaks behind it.");
+
+        var failed = new List<string>();
+        int done = 0;
+
+        foreach (TweakDefinition member in members)
+        {
+            TweakResult result = Apply(member, enabled);
+
+            if (result.Ok)
+                done++;
+            else
+                failed.Add($"{member.Title} ({result.Message})");
+        }
+
+        if (failed.Count > 0)
+        {
+            return TweakResult.Fail(
+                $"{failed.Count} of {members.Count} tweaks in {pack.Title} failed: "
+                + string.Join("; ", failed));
+        }
+
+        return new TweakResult(true, enabled
+            ? $"{pack.Title}: all {done} tweaks are on."
+            : $"{pack.Title}: all {done} tweaks are back to how Windows ships them.");
+    }
+
+    private TweakResult RunPowerPlan(TweakPowerPlan plan, bool enabled)
+    {
+        string guid = enabled ? plan.OnGuid : plan.OffGuid;
+        int exit = _run($"powercfg /setactive {guid}");
+
+        return exit == 0
+            ? new TweakResult(true, enabled
+                ? "Switched to the high-performance power plan."
+                : "Switched back to the balanced power plan.")
+            : TweakResult.Fail($"powercfg refused the switch ({exit}).");
+    }
+
+    private TweakResult RunPowerSetting(
+        TweakDefinition tweak, TweakPowerSetting setting, bool enabled)
+    {
+        string value = enabled ? setting.On : setting.Off;
+
+        // Set the AC value, then make it live. `setactive` is what makes the
+        // change take effect immediately; without it the index is written but
+        // the running scheme keeps its old value, which looks like a no-op.
+        int set = _run(
+            $"powercfg /setacvalueindex SCHEME_CURRENT {setting.Subgroup} {setting.Setting} {value}");
+
+        if (set != 0)
+        {
+            return TweakResult.Fail(
+                $"powercfg refused {setting.Subgroup}\\{setting.Setting} ({set}).");
+        }
+
+        int active = _run("powercfg /setactive SCHEME_CURRENT");
+
+        return active == 0
+            ? new TweakResult(true, enabled
+                ? $"{tweak.Title} is on."
+                : $"{tweak.Title} is back to how Windows ships it.")
+            : TweakResult.Fail(
+                $"{tweak.Title} was written but could not be activated ({active}).");
     }
 
     private TweakResult RunCommandFor(TweakDefinition tweak, bool enabled)
@@ -338,6 +511,80 @@ public sealed class TweakApplier
     /// more than a pipe buffer's worth would otherwise block forever waiting
     /// for a reader.
     /// </summary>
+    /// <summary>Run a command and return its stdout (empty on failure).</summary>
+    private static string RunShellCapture(string command)
+    {
+        try
+        {
+            var psi = new ProcessStartInfo("cmd.exe", $"/c {command}")
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+            };
+
+            using Process? proc = Process.Start(psi);
+            if (proc is null)
+                return "";
+
+            Task<string> stdout = proc.StandardOutput.ReadToEndAsync();
+            Task<string> stderr = proc.StandardError.ReadToEndAsync();
+
+            if (!proc.WaitForExit(15_000))
+            {
+                try { proc.Kill(entireProcessTree: true); } catch { }
+                return "";
+            }
+
+            Task.WaitAll(stdout, stderr);
+            return stdout.Result;
+        }
+        catch (Exception)
+        {
+            return "";
+        }
+    }
+
+    private static int? ReadPowerLive(string subgroup, string setting)
+    {
+        string output = RunShellCapture(
+            $"powercfg /query SCHEME_CURRENT {subgroup} {setting}");
+
+        if (output.Length == 0)
+            return null;
+
+        var match = System.Text.RegularExpressions.Regex.Match(
+            output,
+            @"Current AC Power Setting Index:\s*(0x[0-9A-Fa-f]+|\d+)",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+        if (!match.Success)
+            return null;
+
+        string raw = match.Groups[1].Value;
+        bool hex = raw.StartsWith("0x", StringComparison.OrdinalIgnoreCase);
+
+        return int.TryParse(
+            hex ? raw[2..] : raw,
+            hex ? System.Globalization.NumberStyles.HexNumber : System.Globalization.NumberStyles.Integer,
+            System.Globalization.CultureInfo.InvariantCulture,
+            out int value)
+            ? value
+            : null;
+    }
+
+    private static string? ReadActivePlanLive()
+    {
+        string output = RunShellCapture("powercfg /getactivescheme");
+
+        var match = System.Text.RegularExpressions.Regex.Match(
+            output,
+            @"([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})");
+
+        return match.Success ? match.Groups[1].Value : null;
+    }
+
     private static int RunShell(string command)
     {
         try

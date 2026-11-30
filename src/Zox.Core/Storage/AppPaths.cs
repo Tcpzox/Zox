@@ -25,6 +25,7 @@ public sealed class AppPaths
     public string SettingsFile => Path.Combine(Root, "settings.json");
     public string FlagsFile => Path.Combine(Root, "flags.json");
     public string BlacklistFile => Path.Combine(Root, "blacklist.json");
+    public string ListFixFile => Path.Combine(Root, "listfix.json");
     public string OverridesFile => Path.Combine(Root, "overrides.json");
     public string PresetsDir => Path.Combine(Root, "presets");
     public string CacheDir => Path.Combine(Root, "cache");

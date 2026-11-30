@@ -17,6 +17,39 @@ public class FlagTypesTests
     }
 
     [Theory]
+    [InlineData("FFlagDebugDisplayFPS", "bool")]
+    [InlineData("DFFlagDebugDisplayFPS", "bool")]
+    [InlineData("SFFlagDebugDisplayFPS", "bool")]
+    [InlineData("FLogNetworkTraffic", "bool")]
+    [InlineData("DFLogNetworkTraffic", "bool")]
+    [InlineData("SFLogNetworkTraffic", "bool")]
+    [InlineData("FIntTaskSchedulerTargetFps", "int")]
+    [InlineData("DFIntTaskSchedulerTargetFps", "int")]
+    [InlineData("SFIntTaskSchedulerTargetFps", "int")]
+    [InlineData("FFloatCameraSensitivity", "float")]
+    [InlineData("DFFloatCameraSensitivity", "float")]
+    [InlineData("SFFloatCameraSensitivity", "float")]
+    [InlineData("FStringPlaceName", "string")]
+    [InlineData("DFStringPlaceName", "string")]
+    [InlineData("SFStringPlaceName", "string")]
+    [InlineData("NoPrefixAtAll", null)]
+    public void TypeForName_uses_the_prefix(string name, string? expected)
+    {
+        Assert.Equal(expected, FlagTypes.TypeForName(name));
+    }
+
+    [Theory]
+    [InlineData("FFloatCameraSensitivity", "1", "float")]
+    [InlineData("FLogNetworkTraffic", "1", "bool")]
+    [InlineData("FFlagDebugDisplayFPS", "1", "bool")]
+    [InlineData("FIntTaskSchedulerTargetFps", "60", "int")]
+    public void InferTypeForName_prefers_the_name_over_the_value(
+        string name, string value, string expected)
+    {
+        Assert.Equal(expected, FlagTypes.InferTypeForName(name, value));
+    }
+
+    [Theory]
     [InlineData("True", "bool")]
     [InlineData("false", "bool")]
     [InlineData("123", "int")]

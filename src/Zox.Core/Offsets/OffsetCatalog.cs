@@ -9,7 +9,7 @@ public sealed record OffsetCatalogEntry(string Id, string Label, string[] Urls)
 /// <summary>
 /// The offset tables Zox knows how to fetch, each with a stable id that
 /// settings.json can name. Replaces the old hardcoded three-URL list as the
-/// thing the UI offers: the owner asked to CHOOSE a source rather than have
+/// thing the UI offers: users can CHOOSE a source rather than have
 /// every fetch merge everything, and a named choice needs a named catalog.
 ///
 /// "all" is a real choice, not a fallback: the union is the best table when

@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using System.IO;
 using Zox.Core.Logging;
 using Zox.Core.Storage;
 
@@ -56,7 +58,8 @@ public sealed class OffsetManager : IDisposable
     public OffsetManager(string? cachePath = null,
                          HttpClient? http = null,
                          EventSink? log = null,
-                         Func<TimeSpan, CancellationToken, Task>? delay = null)
+                         Func<TimeSpan, CancellationToken, Task>? delay = null,
+                         IEnumerable<string>? localSourcePaths = null)
     {
         _cache = new OffsetCache(cachePath ?? AppPaths.Instance.OffsetCacheFile);
         _log = log;
@@ -71,8 +74,12 @@ public sealed class OffsetManager : IDisposable
             _ownsHttp = true;
         }
         _source = new OffsetSource(_http, delay);
+        _localSources = localSourcePaths?.ToArray() ?? Array.Empty<string>();
         LoadCache();
+        LoadLocalSources();
     }
+
+    private readonly string[] _localSources;
 
     private void LoadCache()
     {
@@ -89,6 +96,51 @@ public sealed class OffsetManager : IDisposable
         // The cache object read its own version stamp during Load(); pick it
         // up so a restart knows what the table is for.
         _tableClientVersion = _cache.TableClientVersion;
+    }
+
+    /// <summary>
+    /// Load offsets from local source files (bundled JSON) without network.
+    /// Merges into existing resolver, allowing offline use. Returns true if
+    /// any offsets were loaded successfully.
+    /// </summary>
+    public bool LoadLocalSources()
+    {
+        int totalLoaded = 0;
+
+        foreach (string path in _localSources)
+        {
+            if (!File.Exists(path))
+                continue;
+
+            string json;
+            try
+            {
+                json = File.ReadAllText(path);
+            }
+            catch
+            {
+                continue;
+            }
+
+            var offsets = LocalOffsetSource.ParseLocalOffsets(json);
+
+            if (offsets.Count > 0)
+            {
+                Resolver.Merge(offsets);
+                totalLoaded += offsets.Count;
+                _log?.Info($"local: loaded {offsets.Count} offsets from {Path.GetFileName(path)}");
+            }
+        }
+
+        if (totalLoaded > 0)
+        {
+            Metadata = OffsetMetadata.Fresh("local-sources", Count);
+            _tableClientVersion = "";
+            LoadedFromCache = true;
+            return true;
+        }
+
+        return false;
     }
 
     // ------------------------------------------------------------ fetch
@@ -212,7 +264,7 @@ public sealed class OffsetManager : IDisposable
 
         // An import REPLACES the table, so its version claim — if any — goes
         // with it. A pasted dump naming another client is still importable
-        // (the owner decided), but the version label must follow the data.
+        // (deliberately), but the version label must follow the data.
         ApplyImported(map, source,
             OffsetSource.NormalizeVersion(OffsetParser.FindVersion(text)) ?? "");
         return true;

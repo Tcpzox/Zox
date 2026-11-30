@@ -71,6 +71,29 @@ public sealed class OffsetResolver
     }
 
     /// <summary>
+    /// Merge new offsets into the existing table. New entries are added,
+    /// existing entries are overwritten. Useful for combining online fetches
+    /// with local bundled offsets.
+    /// </summary>
+    public void Merge(IReadOnlyDictionary<string, ulong>? offsets)
+    {
+        if (offsets is null || offsets.Count == 0)
+            return;
+
+        var merged = Snapshot();
+        foreach (var (key, value) in offsets)
+        {
+            if (value != 0)
+            {
+                merged[key] = value;
+                // Also add the prefix-stripped alias
+                merged[FlagTypes.CleanPrefix(key)] = value;
+            }
+        }
+        Replace(merged);
+    }
+
+    /// <summary>
     /// Exact lookup, then the prefix-stripped spelling.
     /// Returns null when the flag is unknown — or when the stored offset is 0,
     /// which is never a real flag (0 is the module base, i.e. the PE header).

@@ -7,6 +7,7 @@ public static class FlagTypes
     [
         "FFlag", "DFFlag", "SFFlag",
         "FInt", "DFInt", "SFInt",
+        "FFloat", "DFFloat", "SFFloat",
         "FString", "DFString", "SFString",
         "FLog", "DFLog", "SFLog",
     ];
@@ -28,9 +29,10 @@ public static class FlagTypes
     /// The prefix is the authoritative type, not the value: Roblox's own
     /// ClientAppSettings.json carries <c>"FFlagFoo": 1</c> and
     /// <c>"DFIntMinimized": 1.0</c>, and a value-only guess reads those as int
-    /// and float — writing four bytes where the engine expects a byte, or
-    /// vice versa. FFlag/DFFlag/SFFlag are bool, FInt/DFInt/SFInt are int,
-    /// and the FString/FLog families are strings.
+    /// and float — writing four bytes where the engine expects a byte, or vice
+    /// versa. FFlag/DFFlag/SFFlag and FLog/DFLog/SFLog are bool (logs are
+    /// on/off switches, not text), FInt/DFInt/SFInt are int,
+    /// FFloat/DFFloat/SFFloat are float, and FString/DFString/SFString are text.
     /// </summary>
     public static string? TypeForName(string? name)
     {
@@ -42,11 +44,14 @@ public static class FlagTypes
             if (!name.StartsWith(p, StringComparison.Ordinal))
                 continue;
 
-            if (p.EndsWith("Flag", StringComparison.Ordinal))
+            if (p.EndsWith("Flag", StringComparison.Ordinal)
+                || p.EndsWith("Log", StringComparison.Ordinal))
                 return "bool";
             if (p.EndsWith("Int", StringComparison.Ordinal))
                 return "int";
-            return "string";                 // FString / DFString / FLog / …
+            if (p.EndsWith("Float", StringComparison.Ordinal))
+                return "float";
+            return "string";                 // FString / DFString / SFString
         }
 
         return null;

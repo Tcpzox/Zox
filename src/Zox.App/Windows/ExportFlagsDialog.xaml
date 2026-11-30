@@ -3,8 +3,8 @@
                  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
                  Title="Export flags"
-                 Width="440" Height="400"
-                 MinWidth="400" MinHeight="330"
+                 Width="460" Height="520"
+                 MinWidth="420" MinHeight="470"
                  WindowStartupLocation="CenterOwner"
                  ExtendsContentIntoTitleBar="True"
                  WindowBackdropType="Mica"
@@ -21,6 +21,7 @@
       <RowDefinition Height="Auto" />
       <RowDefinition Height="Auto" />
       <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
       <RowDefinition Height="*" />
       <RowDefinition Height="Auto" />
     </Grid.RowDefinitions>
@@ -32,11 +33,11 @@
     <StackPanel Grid.Row="1" Margin="20,2,20,0">
       <TextBlock Style="{StaticResource ZoxPageHeading}" FontSize="20"
                  Text="Export which flags?" />
-      <TextBlock Style="{StaticResource ZoxPageSubtitle}"
-                 Text="The export is the same JSON the importer reads, so it can be merged straight back in." />
+      <TextBlock Style="{StaticResource ZoxPageSubtitle}" TextWrapping="Wrap"
+                 Text="Choose the part of the list, then the shape of the file. Both shapes import back into Zox." />
     </StackPanel>
 
-    <!-- Three choices as radio buttons -->
+    <!-- Three scopes as radio buttons -->
     <StackPanel Grid.Row="2" Margin="20,12,20,0">
 
       <RadioButton x:Name="FullRadio" GroupName="exportScope" IsChecked="True"
@@ -74,14 +75,41 @@
 
     </StackPanel>
 
+    <!-- Format: the same rows, two shapes -->
+    <StackPanel Grid.Row="3" Margin="20,14,20,0">
+      <TextBlock Text="Format" Style="{StaticResource ZoxCaption}" Margin="0,0,0,4" />
+
+      <RadioButton x:Name="TypedRadio" GroupName="exportFormat" IsChecked="True"
+                   Style="{StaticResource ZoxRadioButton}">
+        <StackPanel Margin="4,4,0,6">
+          <TextBlock Text="Zox JSON" FontSize="13.5"
+                     Foreground="{StaticResource TextPrimary}" />
+          <TextBlock FontSize="12" TextWrapping="Wrap"
+                     Foreground="{StaticResource TextTertiary}"
+                     Text="An array of name, value and type. Imports back into Zox with the exact types." />
+        </StackPanel>
+      </RadioButton>
+
+      <RadioButton x:Name="NameValueRadio" GroupName="exportFormat"
+                   Style="{StaticResource ZoxRadioButton}">
+        <StackPanel Margin="4,4,0,6">
+          <TextBlock Text="Name to value" FontSize="13.5"
+                     Foreground="{StaticResource TextPrimary}" />
+          <TextBlock FontSize="12" TextWrapping="Wrap"
+                     Foreground="{StaticResource TextTertiary}"
+                     Text="{}{ &quot;FFlagFoo&quot;: &quot;true&quot; } — smaller, and the shape most trackers and ClientSettings files use. Types are re-inferred on import." />
+        </StackPanel>
+      </RadioButton>
+    </StackPanel>
+
     <!-- Hint line -->
-    <TextBlock x:Name="HintLine" Grid.Row="3" Margin="20,10,20,0"
+    <TextBlock x:Name="HintLine" Grid.Row="4" Margin="20,10,20,0"
                FontSize="12" TextWrapping="Wrap" VerticalAlignment="Top"
                Foreground="{StaticResource ZoxAccentLightBrush}"
                Text="" Visibility="Collapsed" />
 
     <!-- Actions -->
-    <Grid Grid.Row="4" Margin="20,12,20,20">
+    <Grid Grid.Row="5" Margin="20,12,20,20">
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="*" />
         <ColumnDefinition Width="Auto" />

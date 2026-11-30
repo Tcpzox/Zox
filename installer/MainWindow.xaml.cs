@@ -322,7 +322,7 @@ public partial class MainWindow : FluentWindow
             {
                 // Only reachable from a hand-built development exe. The
                 // shipped installer carries the app inside itself, which is
-                // the fix for "a friend downloaded one exe and clicking
+                // the fix for "someone downloaded one exe and clicking
                 // Install did nothing": there is no second file to lose.
                 StatusText.Text = "This Zox Setup has no app inside it. " +
                                   "Re-download the installer — the real one is a " +

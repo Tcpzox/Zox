@@ -38,7 +38,8 @@
                  Height="36" MinWidth="90" Margin="12,0,0,0" />
       <ui:Button Content="Open folder" Click="OnOpenFolder"
                  Style="{StaticResource ZoxButtonGhost}"
-                 ToolTip="Open Zox's log folder" Height="36" MinWidth="100" Margin="12,0,0,0" />
+                 x:Name="OpenFolderButton"
+                 Height="36" MinWidth="100" Margin="12,0,0,0" />
     </StackPanel>
 
     <!-- Log viewer -->
@@ -54,7 +55,7 @@
                Background="Transparent"
                BorderThickness="0"
                TextChanged="OnLogTextChanged"
-               ToolTip="Zox's own log — the file lives in %LOCALAPPDATA%\Zox\logs" />
+               ToolTip="" />
     </Border>
   </Grid>
 </UserControl>

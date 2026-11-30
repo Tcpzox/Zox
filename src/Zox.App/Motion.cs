@@ -40,7 +40,7 @@ public static class Motion
     ///
     /// This used to AND the two, which made the Animations toggle a no-op on
     /// any machine with Windows' "Animation effects" switched off - a very
-    /// common setting on gaming PCs, and false on the owner's machine
+    /// common setting on gaming PCs, and false on the user's machine
     /// (measured: ClientAreaAnimation=False). Nothing moved anywhere in the
     /// app and the switch in Settings looked broken. The OS flag is a
     /// window-chrome preference; the app has its own explicit control, and

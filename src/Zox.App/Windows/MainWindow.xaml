@@ -153,6 +153,8 @@
                                 Icon="{ui:SymbolIcon Symbol=Shield20}" />
         <ui:NavigationViewItem Content="Presets" TargetPageTag="Presets"
                                 Icon="{ui:SymbolIcon Symbol=Bookmark20}" />
+        <ui:NavigationViewItem Content="Listfix" TargetPageTag="ListFix"
+                                Icon="{ui:SymbolIcon Symbol=Cut24}" />
 
         <ui:NavigationViewItem Content="Tweaks" TargetPageTag="Tweaks"
                                 Icon="{ui:SymbolIcon Symbol=Wrench20}" />
@@ -160,6 +162,8 @@
                                 Icon="{ui:SymbolIcon Symbol=Desktop20}" />
         <ui:NavigationViewItem Content="Logs" TargetPageTag="Logs"
                                 Icon="{ui:SymbolIcon Symbol=DocumentText20}" />
+        <ui:NavigationViewItem Content="Updates" TargetPageTag="Updates"
+                                Icon="{ui:SymbolIcon Symbol=ArrowSync20}" />
         <ui:NavigationViewItem Content="Settings" TargetPageTag="Settings"
                                 Icon="{ui:SymbolIcon Symbol=Settings20}" />
         <ui:NavigationViewItem Content="About" TargetPageTag="About"

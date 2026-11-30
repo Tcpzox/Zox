@@ -71,6 +71,9 @@ public partial class TweaksPage : UserControl
 
     private readonly List<Row> _rows = [];
 
+    /// <summary>Current filter text. Empty shows the whole catalog.</summary>
+    private string _filter = "";
+
     /// <summary>True while a tweak is being applied, so a double-click cannot
     /// start two of the same thing.</summary>
     private bool _busy;
@@ -93,10 +96,31 @@ public partial class TweaksPage : UserControl
     /// Group <see cref="TweakSet.All"/> by category and make one card per
     /// group, in the order the categories first appear in the set — so editing
     /// TweakSet reorders the page and nothing else has to change.
+    ///
+    /// Rebuilt rather than hidden when the filter changes: a hidden row leaves
+    /// its hairline divider behind, and toggling Visibility on two dozen
+    /// elements is more moving parts than throwing the list away and drawing
+    /// it again. Rebuilding also re-reads every switch, so the filtered view is
+    /// never staler than the full one.
     /// </summary>
     private void BuildList()
     {
-        foreach (var group in TweakSet.All.GroupBy(t => t.Category))
+        Categories.Children.Clear();
+        _rows.Clear();
+
+        IEnumerable<TweakDefinition> matching = TweakSet.All;
+
+        if (_filter.Length > 0)
+        {
+            matching = matching.Where(t =>
+                t.Title.Contains(_filter, StringComparison.OrdinalIgnoreCase)
+                || t.Description.Contains(_filter, StringComparison.OrdinalIgnoreCase)
+                || t.Category.Contains(_filter, StringComparison.OrdinalIgnoreCase));
+        }
+
+        int shown = 0;
+
+        foreach (var group in matching.GroupBy(t => t.Category))
         {
             Categories.Children.Add(new TextBlock
             {
@@ -110,6 +134,7 @@ public partial class TweaksPage : UserControl
             bool first = true;
             foreach (TweakDefinition tweak in group)
             {
+                shown++;
                 if (!first)
                 {
                     stack.Children.Add(new Border
@@ -130,6 +155,10 @@ public partial class TweaksPage : UserControl
                 Child = stack,
             });
         }
+
+        FilterCount.Text = shown == TweakSet.All.Count
+            ? $"{shown} tweaks · state read from Windows"
+            : $"{shown} of {TweakSet.All.Count} tweaks shown";
     }
 
     private UIElement BuildRow(TweakDefinition tweak)
@@ -173,6 +202,7 @@ public partial class TweaksPage : UserControl
         // deliberately does nothing but fill the clipboard, so the row has to
         // carry the part the user still has to do themselves.
         bool copyOnly = tweak.CopyCommandOnly;
+        bool pack = tweak.IsPack;
         var detail = new TextBlock
         {
             Style = ThemeStyle("ZoxRowDescription"),
@@ -182,12 +212,16 @@ public partial class TweaksPage : UserControl
             Foreground = (Brush)FindResource("ZoxTextFaint"),
             Text = tweak.IsRegistry
                 ? DescribeValues(tweak)
-                : copyOnly
-                    ? "Open a terminal as administrator (right-click Start → Terminal (Admin)), "
-                      + "paste, press Enter. Zox does not run this for you — a launcher that "
-                      + "downloads-and-executes scripts is exactly what antivirus flags."
-                    : "",
-            Visibility = tweak.IsRegistry || copyOnly ? Visibility.Visible : Visibility.Collapsed,
+                : pack
+                    ? DescribePack(tweak)
+                    : copyOnly
+                        ? "Open a terminal as administrator (right-click Start → Terminal (Admin)), "
+                          + "paste, press Enter. Zox does not run this for you — a launcher that "
+                          + "downloads-and-executes scripts is exactly what antivirus flags."
+                        : "",
+            Visibility = tweak.IsRegistry || tweak.IsPower || pack || copyOnly
+                ? Visibility.Visible
+                : Visibility.Collapsed,
         };
         text.Children.Add(detail);
 
@@ -272,6 +306,14 @@ public partial class TweaksPage : UserControl
         return $"{tweak.Values.Count} registry values";
     }
 
+    /// <summary>
+    /// A pack spells out its members by name, so "one switch" is never a
+    /// mystery about what it is about to change.
+    /// </summary>
+    private static string DescribePack(TweakDefinition tweak) =>
+        $"{tweak.Includes.Count} tweaks together: "
+        + string.Join(", ", TweakSet.Members(tweak).Select(m => m.Title));
+
     // --------------------------------------------------------------- state
 
     /// <summary>
@@ -282,8 +324,6 @@ public partial class TweaksPage : UserControl
     {
         foreach (Row row in _rows)
             RefreshState(row);
-
-        StatusText.Text = $"{TweakSet.All.Count} tweaks. State read from Windows.";
     }
 
     /// <summary>
@@ -306,16 +346,31 @@ public partial class TweaksPage : UserControl
             }
         }
 
-        if (row.Detail is { } detail && row.Tweak.IsRegistry)
+        if (row.Detail is { } detail)
         {
-            // A half-applied tweak says so in words. A switch that reported
-            // plain "off" for something that is partly on is the exact lie
-            // this whole read-back exists to prevent.
-            detail.Text = state.Partial
-                ? $"{DescribeValues(row.Tweak)} - {state.Detail}"
-                : state.Enabled
-                    ? $"{DescribeValues(row.Tweak)} - on."
-                    : $"{DescribeValues(row.Tweak)} - not set.";
+            if (row.Tweak.IsRegistry)
+            {
+                // A half-applied tweak says so in words. A switch that reported
+                // plain "off" for something that is partly on is the exact lie
+                // this whole read-back exists to prevent.
+                detail.Text = state.Partial
+                    ? $"{DescribeValues(row.Tweak)} - {state.Detail}"
+                    : state.Enabled
+                        ? $"{DescribeValues(row.Tweak)} - on."
+                        : $"{DescribeValues(row.Tweak)} - not set.";
+            }
+            else if (row.Tweak.IsPower)
+            {
+                // powercfg is the evidence here: the exact setting or the plan
+                // Windows says is active right now.
+                detail.Text = state.Detail;
+            }
+            else if (row.Tweak.IsPack)
+            {
+                // Members are evidence too: the row says which tweaks it
+                // holds, and the state line says how many of them are on.
+                detail.Text = $"{DescribePack(row.Tweak)} - {state.Detail}";
+            }
         }
     }
 
@@ -323,6 +378,17 @@ public partial class TweaksPage : UserControl
     {
         RefreshAll();
         StatusText.Text = "Re-read from Windows.";
+    }
+
+    private void OnFilterChanged(object sender, TextChangedEventArgs e)
+    {
+        FilterHint.Visibility = FilterBox.Text.Length == 0
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+
+        _filter = FilterBox.Text.Trim();
+        BuildList();
+        RefreshAll();
     }
 
     // --------------------------------------------------------------- apply

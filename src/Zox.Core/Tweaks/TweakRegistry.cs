@@ -21,7 +21,44 @@ public sealed record TweakValue(
     string On,
     string? Off = null,
     RegistryValueKind Kind = RegistryValueKind.DWord,
-    bool IsMachineWide = false);
+    bool IsMachineWide = false)
+{
+    /// <summary>
+    /// Values Windows may already hold that mean the same ON state as
+    /// <see cref="On"/>. Registry settings with a documented numeric range can
+    /// also carry a high "managed by Windows" bit (NTFS uses 0x80000000), and
+    /// reading that as OFF would be a switch that lies about a machine where
+    /// the setting is already doing what the tweak asks.
+    /// </summary>
+    public IReadOnlyList<string> AlsoOn { get; init; } = [];
+}
+
+/// <summary>
+/// A Windows power setting on the ACTIVE power scheme, addressed by the same
+/// subgroup/setting aliases <c>powercfg</c> accepts (<c>SUB_PROCESSOR</c>,
+/// <c>CPMINCORES</c>, or the raw GUIDs).
+///
+/// It is separate from <see cref="TweakValue"/> because power settings are not
+/// stored under a registry value this code can name: <c>powercfg</c> is the
+/// only supported way to read and write them, and reading one back is what
+/// keeps the switch honest.
+/// </summary>
+/// <param name="Subgroup">Subgroup alias or GUID.</param>
+/// <param name="Setting">Setting alias or GUID.</param>
+/// <param name="On">AC value when the tweak is ON, decimal.</param>
+/// <param name="Off">AC value restored when it is OFF — the Windows default
+/// for that setting, not a made-up zero.</param>
+public sealed record TweakPowerSetting(
+    string Subgroup,
+    string Setting,
+    string On,
+    string Off);
+
+/// <summary>
+/// A whole power plan switch. The GUIDs come from Windows' own built-in
+/// plans, so the undo target is a plan that always exists.
+/// </summary>
+public sealed record TweakPowerPlan(string OnGuid, string OffGuid);
 
 /// <summary>
 /// One safe, reversible Windows tweak.
@@ -45,9 +82,35 @@ public sealed class TweakDefinition
     public string Category { get; init; } = "General";
 
     /// <summary>True for a settings page Zox opens rather than a change it
-    /// makes: things where only the user knows the right answer (benchmark
-    /// HAGS yourself, pick a GPU).</summary>
+    /// makes: things where only the user knows the right answer (pick a GPU,
+    /// benchmark a feature yourself).</summary>
     public bool OpensPageOnly => OpensSettingsPage is { Length: > 0 };
+
+    /// <summary>
+    /// IDs of other tweaks this entry switches as one. A pack is how a
+    /// category can be presented as a single switch, and it is
+    /// also the only honest way to do it here: the members stay ordinary,
+    /// reviewed tweaks, and the pack's state is read back from them rather
+    /// than from anything the pack remembers.
+    ///
+    /// Members must be registry tweaks, never actions, pages or other packs —
+    /// a pack that ran a one-way command or opened a settings page when
+    /// switched OFF would be a switch that lies.
+    /// </summary>
+    public IReadOnlyList<string> Includes { get; init; } = [];
+
+    /// <summary>True when this entry is a switch over <see cref="Includes"/>.</summary>
+    public bool IsPack => Includes.Count > 0;
+
+    /// <summary>A single AC power setting on the active scheme, or null.</summary>
+    public TweakPowerSetting? PowerSetting { get; init; }
+
+    /// <summary>A whole power plan to switch to, or null.</summary>
+    public TweakPowerPlan? PowerPlan { get; init; }
+
+    /// <summary>True when this tweak drives <c>powercfg</c> rather than the
+    /// registry. Those rows still have a real read-back, unlike a command.</summary>
+    public bool IsPower => PowerSetting is not null || PowerPlan is not null;
 
     /// <summary>Values this tweak writes. Empty means it is not a registry
     /// tweak and <see cref="ReadState"/> reports "cannot tell".</summary>
@@ -103,5 +166,5 @@ public sealed class TweakDefinition
     /// one-way commands have nothing to turn off, which is what stops the page
     /// offering them a switch that does nothing.</summary>
     public bool CanBeTurnedOff =>
-        IsRegistry || (Command.Length > 0 && CommandRevert is { Length: > 0 });
+        IsRegistry || IsPack || IsPower || (Command.Length > 0 && CommandRevert is { Length: > 0 });
 }

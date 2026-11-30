@@ -23,7 +23,7 @@ namespace Zox.App.Pages;
 ///
 /// Injection targets are the TICKED rows and nothing else — the old "nothing
 /// ticked means all of them" fallback made one careless click write every flag
-/// into the running process, which is exactly the accident the owner asked to
+/// into the running process, which is exactly the accident the user asked to
 /// make impossible. An empty tick set is an empty target and the button says so.
 ///
 /// "Inject Flags" now retries once if the first attempt sees nothing running:
@@ -41,6 +41,16 @@ public partial class FastFlagsPage : UserControl
     private readonly InjectionService _injector;
 
     private bool _busy;
+
+    /// <summary>The value a value box held when it got focus, so Escape can
+    /// put it back. The binding writes through on every keystroke, so without
+    /// this a "cancelled" edit would still leave the typed value in the model.
+    /// The status/detail come along because restoring the value must not leave
+    /// the row claiming it still needs an injection.
+    /// </summary>
+    private string? _valueBeforeEdit;
+    private FlagStatus _statusBeforeEdit;
+    private string? _detailBeforeEdit;
 
     public FastFlagsPage()
     {
@@ -84,7 +94,7 @@ public partial class FastFlagsPage : UserControl
     /// Narrow the table to the search box's contents.
     ///
     /// The search text is the ONLY filter left. The All/New segment beside it
-    /// was removed on the owner's call — it looked like a mode switch and its
+    /// was removed on deliberately — it looked like a mode switch and its
     /// "New" half only ever re-expressed the Status column, which is already on
     /// screen. Keeping one narrowing control is worth more than two that
     /// overlap.
@@ -298,11 +308,22 @@ public partial class FastFlagsPage : UserControl
             StatusLine.Text = "That file contained no readable flags.";
             return;
         }
-        int changed = _store.Merge(report.Entries);
+        // Same names are added/updated, but a DIFFERENT value is a decision:
+        // overwrite it, keep what the list already has, or cancel the merge.
+        if (!MergePrompt.Confirm(this, _store, report.Entries,
+                out bool overwrite, out var conflicts))
+        {
+            StatusLine.Text = "Merge cancelled — your flag list is unchanged.";
+            return;
+        }
+
+        int changed = _store.Merge(report.Entries, overwrite);
         _store.Save();
         RebuildRows();
         StatusLine.Text = $"Merged {changed} change(s) from " +
-                          $"{Path.GetFileName(path)}.{Describe(report)}";
+                          $"{Path.GetFileName(path)}." +
+                          MergePrompt.DescribeKept(overwrite, conflicts) +
+                          Describe(report);
         ToastHost.Show(StatusLine.Text, ToastKind.Ok);
     }
 
@@ -328,13 +349,25 @@ public partial class FastFlagsPage : UserControl
             return;
         }
 
+        // Only the merge path can collide with names already in the list, so
+        // only it needs the overwrite question.
+        bool overwrite = true;
+        IReadOnlyList<FlagEntry> conflicts = [];
+        if (dialog.Merge && !MergePrompt.Confirm(this, _store, report.Entries,
+                out overwrite, out conflicts))
+        {
+            StatusLine.Text = "Paste cancelled — your flag list is unchanged.";
+            return;
+        }
+
         int changed = dialog.Merge
-            ? _store.Merge(report.Entries)
+            ? _store.Merge(report.Entries, overwrite)
             : _store.Import(report.Entries);
         _store.Save();
         RebuildRows();
         StatusLine.Text = (dialog.Merge
             ? $"Merged {changed} change(s) from pasted JSON."
+                + MergePrompt.DescribeKept(overwrite, conflicts)
             : $"Imported {report.Entries.Count} flag(s) from pasted JSON.")
             + Describe(report);
         ToastHost.Show(StatusLine.Text, ToastKind.Ok);
@@ -595,10 +628,8 @@ public partial class FastFlagsPage : UserControl
 
     /// <summary>
     /// Double-click a row — or press Enter in its value box — and THAT flag
-    /// injects on its own, without tick-selecting anything. Ported from the
-    /// owner's vanta python injector, where the same two gestures wrote one
-    /// flag straight into the running client; the "like vanta did" bit is the
-    /// point, so the gesture must reach the engine even when the row is unticked.
+    /// injects on its own, without tick-selecting anything. The gesture is the
+    /// point, so it must reach the engine even when the row is unticked.
     /// Ticks keep governing the Inject button; the gesture overrides them for
     /// exactly one flag.
     /// </summary>
@@ -625,6 +656,13 @@ public partial class FastFlagsPage : UserControl
         // Trigger=PropertyChanged already flushes on every keystroke, so the
         // model is current — this is belt and braces for the IME path.
         row.Entry.SetValue(row.Value);
+        _valueBeforeEdit = null;
+
+        // Persist it too. Enter injects without the box losing focus, so the
+        // LostFocus save would never run and the typed value would vanish on
+        // the next reload (or be discarded by the shell's Save).
+        if (!_store.Save())
+            App.Log.Error("fastflags: flags.json could not be written after a value edit");
 
         var one = new List<FlagEntry> { row.Entry };
 
@@ -674,8 +712,45 @@ public partial class FastFlagsPage : UserControl
     /// <summary>
     /// Enter in the value box injects that row's flag. PreviewKeyDown rather
     /// than KeyDown because a TextBox consumes plain Enter before bubbling —
-    /// the preview tunnel gives the page the first look. Escape stays free.
+    /// the preview tunnel gives the page the first look. Escape puts the value
+    /// back and leaves edit mode.
     /// </summary>
+    private void OnValueGotFocus(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: FlagRow row })
+        {
+            _valueBeforeEdit = row.Value;
+            _statusBeforeEdit = row.Entry.Status;
+            _detailBeforeEdit = row.Entry.Detail;
+        }
+    }
+
+    /// <summary>
+    /// Leaving a value box writes the list. The value itself has already been
+    /// written into the model on every keystroke; without this the disk copy
+    /// stayed on the old value, and the shell's Save used to re-read that copy
+    /// and throw the edit away.
+    /// </summary>
+    private void OnValueCommitted(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: FlagRow })
+            return;
+
+        _valueBeforeEdit = null;
+        if (!_store.Save())
+            App.Log.Error("fastflags: flags.json could not be written after a value edit");
+    }
+
+    /// <summary>
+    /// Checkbox toggle commits the value to disk. The TwoWay binding updated
+    /// the model, but the store needs to save it persistently.
+    /// </summary>
+    private void OnBoolValueChanged(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: FlagRow })
+            _ = _store.Save();
+    }
+
     private void OnValueKeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.Enter)
@@ -688,10 +763,27 @@ public partial class FastFlagsPage : UserControl
         }
         else if (e.Key == Key.Escape)
         {
-            // Cancel edit on Escape - just exit edit mode without injecting
+            // Cancel really cancels: the binding already wrote the typed text
+            // into the model, so restore the value that was there on focus.
             if (sender is TextBox textBox)
             {
                 e.Handled = true;
+
+                if (textBox.DataContext is FlagRow row && _valueBeforeEdit is { } original)
+                {
+                    if (row.Value != original)
+                    {
+                        row.Entry.SetValue(original);
+                        // SetValue marked it Pending; a cancelled edit never
+                        // changed anything, so put the real status back too.
+                        row.Entry.Status = _statusBeforeEdit;
+                        row.Entry.Detail = _detailBeforeEdit;
+                        row.RefreshFromModel();
+                    }
+
+                    _valueBeforeEdit = null;
+                }
+
                 FlagGrid.CancelEdit(DataGridEditingUnit.Cell);
             }
         }
@@ -700,11 +792,12 @@ public partial class FastFlagsPage : UserControl
     // ------------------------------------------------------------- export
 
     /// <summary>
-    /// "Export…" asks which part of the list to write before any file dialog
-    /// appears: full list, passed only, or failed only. One toolbar button
-    /// instead of one per choice — the choice happens once per export, and
-    /// each option shows its own live count so the decision is made on
-    /// numbers rather than on guesses about what "working" covers.
+    /// "Export…" asks which part of the list to write — full list, passed only,
+    /// or failed only — and which shape to write it in: Zox's typed JSON, or
+    /// the name → value object most trackers use. One toolbar button instead of
+    /// one per choice; each scope option shows its own live count so the
+    /// decision is made on numbers rather than on guesses about what "working"
+    /// covers.
     /// </summary>
     private void OnExportAsk(object sender, RoutedEventArgs e)
     {
@@ -724,7 +817,7 @@ public partial class FastFlagsPage : UserControl
         if (ask.ShowDialog() != true)
             return;
 
-        Export(ask.Kind);
+        Export(ask.Kind, ask.Format);
     }
 
     /// <summary>
@@ -735,7 +828,7 @@ public partial class FastFlagsPage : UserControl
     /// dialog — with an empty "working" message rather than a silent empty
     /// file — but Full always has the whole list behind it.
     /// </summary>
-    private void Export(FlagExportKind kind)
+    private void Export(FlagExportKind kind, FlagExportFormat format)
     {
         var entries = FlagExporter.Select(_all.Select(r => r.Entry), kind);
 
@@ -749,8 +842,9 @@ public partial class FastFlagsPage : UserControl
 
         var dialog = new SaveFileDialog
         {
-            Title = $"Export {FlagExporter.Label(kind)} flags",
-            FileName = FlagExporter.SuggestFileName(kind),
+            Title = $"Export {FlagExporter.Label(kind)} flags as " +
+                    FlagExporter.FormatLabel(format),
+            FileName = FlagExporter.SuggestFileName(kind, format),
             Filter = FlagExporter.FileDialogFilter,
             AddExtension = true,
             OverwritePrompt = true,
@@ -761,7 +855,8 @@ public partial class FastFlagsPage : UserControl
 
         try
         {
-            File.WriteAllText(dialog.FileName, FlagExporter.ToJson(entries));
+            File.WriteAllText(dialog.FileName,
+                FlagExporter.ToJson(entries, format));
         }
         catch (Exception ex)
         {
@@ -771,9 +866,10 @@ public partial class FastFlagsPage : UserControl
         }
 
         StatusLine.Text =
-            $"Exported {entries.Count} {FlagExporter.Label(kind)} flag(s) to " +
-            $"{Path.GetFileName(dialog.FileName)}.";
-        App.Log.Info($"fastflags: exported {entries.Count} {FlagExporter.Label(kind)} flag(s)");
+            $"Exported {entries.Count} {FlagExporter.Label(kind)} flag(s) as " +
+            $"{FlagExporter.FormatLabel(format)} to {Path.GetFileName(dialog.FileName)}.";
+        App.Log.Info($"fastflags: exported {entries.Count} " +
+            $"{FlagExporter.Label(kind)} flag(s) as {FlagExporter.FormatLabel(format)}");
         ToastHost.Show(StatusLine.Text, ToastKind.Ok);
     }
 

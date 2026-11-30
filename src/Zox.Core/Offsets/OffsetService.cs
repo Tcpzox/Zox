@@ -5,9 +5,9 @@ using Zox.Core.Flags;
 namespace Zox.Core.Offsets;
 
 /// <summary>
-/// Fetches the list of available offsets from imtheo.lol so users can browse
-/// and add flags from the offset table without knowing the exact names.
-/// Ported from the friend's "get_offsets" API.
+/// Fetches the list of available offsets from the upstream catalog so users
+/// can browse and add flags from the offset table without knowing the exact
+/// names.
 /// </summary>
 public class OffsetService
 {

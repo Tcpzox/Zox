@@ -9,7 +9,7 @@ namespace Zox.Setup;
 /// the app needs that net8 handed over for free.
 ///
 /// THE PAYLOAD. The installer used to require Zox.exe beside it — or in a
-/// .\payload\ subfolder — and the owner's friend proved what that is worth:
+/// .\payload\ subfolder — and a user proved what that is worth:
 /// a downloaded, double-clicked Zox-Setup.exe did nothing at all, with a red
 /// status line nobody reads. Now release.ps1 hands the published app to the
 /// compiler as <c>Zox.payload.exe</c> and this class unpacks it. A fresh

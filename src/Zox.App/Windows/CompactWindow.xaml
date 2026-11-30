@@ -3,8 +3,8 @@
                  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
                  Title="Zox"
-                 Width="372" Height="200"
-                 MinWidth="372" MinHeight="200"
+                 Width="320" Height="160"
+                 MinWidth="320" MinHeight="160"
                  ResizeMode="NoResize"
                  WindowStartupLocation="CenterScreen"
                  ExtendsContentIntoTitleBar="True"
@@ -34,45 +34,42 @@
                  ShowMinimize="True" ShowMaximize="False" ShowClose="True" />
 
     <!-- Mini mode is a glanceable status window, so its content is one block
-         with nothing to scroll: product mark + one state line + one way out.
-         The old layout stacked a hint, a filled card and a button and then left
-         a third of the window empty at the bottom. -->
-    <!-- Everything on the centre axis: mark, its label on the NEXT line, the one
-         state line, the hint, then the way out. The label used to sit beside the
-         wordmark behind a divider, which left the whole block off-centre. -->
-    <StackPanel Grid.Row="1" Margin="16,2,16,10" VerticalAlignment="Center">
+         with nothing to scroll: mark, one state line, one way out.
+
+         Lighter, not just smaller: the mono "Mini mode" label is gone (the
+         window you are looking at does not need to tell you its name), the
+         wordmark and the copy are a size down, and the action is a small
+         centred pill instead of a full-width filled bar — in a 320px window
+         that white slab was the heaviest thing on screen. Nothing was added
+         to replace them: fewer pixels, same two facts. -->
+    <StackPanel Grid.Row="1" Margin="16,2,16,2" VerticalAlignment="Center">
       <Path Data="{StaticResource ZoxWordmarkGeometry}"
             Fill="{StaticResource TextPrimary}"
-            Width="56" Height="19" Stretch="Uniform" HorizontalAlignment="Center" />
-
-      <TextBlock Text="Mini mode" HorizontalAlignment="Center" Margin="0,5,0,0"
-                 FontFamily="Cascadia Mono, Consolas, Courier New"
-                 FontSize="10.5"
-                 Foreground="{StaticResource TextTertiary}" />
+            Width="46" Height="16" Stretch="Uniform" HorizontalAlignment="Center" />
 
       <!-- The one state line: dot + text in ONE TextBlock. A separate 6px
            Ellipse centred against the line box drifts a device pixel at
            fractional DPI; runs share the font's baseline, so the dot can
            never sit low. -->
-      <TextBlock Margin="0,10,0,0" FontSize="12" HorizontalAlignment="Center"
+      <TextBlock Margin="0,12,0,0" FontSize="11.5" HorizontalAlignment="Center"
                  TextTrimming="CharacterEllipsis"
                  Foreground="{StaticResource TextSecondary}">
-        <Run x:Name="StatusDotRun" Text="•" FontSize="14"
+        <Run x:Name="StatusDotRun" Text="•" FontSize="13"
              Foreground="{StaticResource TextTertiary}" /><Run Text="&#160;&#160;" /><Run x:Name="StatusLabelRun" Text="Starting…" />
       </TextBlock>
 
-      <TextBlock x:Name="HintText" Margin="0,5,0,0"
+      <TextBlock x:Name="HintText" Margin="0,4,0,0"
                  TextWrapping="Wrap" TextAlignment="Center"
-                 FontSize="11" LineHeight="15"
+                 FontSize="10.5" LineHeight="14"
                  Foreground="{StaticResource TextQuaternary}"
                  Text="Manages flags in the background — close to exit." />
 
-      <ui:Button Content="Open manager" HorizontalAlignment="Stretch"
+      <ui:Button Content="Open manager" HorizontalAlignment="Center"
                  Style="{StaticResource ZoxButtonPrimary}"
                  Click="OnOpenSettings"
                  AutomationProperties.Name="Open manager"
                  ToolTip="Open the full manager - flags, presets, tweaks and settings"
-                 Height="32" Margin="0,10,0,0" />
+                 MinWidth="148" Height="30" Margin="0,13,0,0" />
     </StackPanel>
   </Grid>
 </ui:FluentWindow>

@@ -37,6 +37,14 @@ public sealed class InjectionService : IDisposable
     private readonly List<UndoEntry> _undo = [];
     private Func<uint>? _findPid;
 
+    /// <summary>
+    /// The process the last run wrote to. Statuses are transient per client:
+    /// after Roblox exits and a new one starts, an "OK" from the old process
+    /// says nothing about the new one. Without this, Inject would filter every
+    /// flag out as already-done and write nothing to the freshly opened game.
+    /// </summary>
+    private uint _lastInjectPid;
+
     // FuzzyOffsets gates the rescue ladder: off means exact lookups only, so
     // a wrong match can never be written to the process. The setting existed
     // from day one; the engine ignored it and always resolved fuzzily.
@@ -152,6 +160,9 @@ public sealed class InjectionService : IDisposable
         int boolSize = 4,
         CancellationToken ct = default)
     {
+        if (flags.Count == 0)
+            return Report(progress, "", FlagStatus.Pending, 0, 0, "Nothing pending");
+
         var work = flags.Where(f => f.Status == FlagStatus.Pending).ToList();
 
         // The blacklist is checked BEFORE attaching. A run made entirely of
@@ -160,6 +171,38 @@ public sealed class InjectionService : IDisposable
         int skipped = MarkBlacklisted(work);
         work.RemoveAll(f => f.Status == FlagStatus.Skipped);
 
+        if (work.Count == 0 && skipped > 0)
+        {
+            return Report(progress, "", FlagStatus.Skipped, 0, 0,
+                         $"{skipped} flag(s) skipped by the blacklist");
+        }
+
+        // Attach even when every flag currently reads OK: that OK belongs to
+        // the process the last run wrote to, and a new PID means it is stale.
+        // A closed client is the honest report here, not "Nothing pending".
+        if (!IsAttached && !Attach())
+            return Report(progress, "", FlagStatus.Rejected, 0, 0, "Roblox is not running");
+
+        if (_lastInjectPid != 0 && _lastInjectPid != _mem.Pid)
+        {
+            // New client, same list: every previous outcome was about the old
+            // process. Queue the whole requested set again so Inject (and the
+            // watcher's auto-inject) actually writes into the new game.
+            foreach (var flag in flags)
+            {
+                flag.Status = FlagStatus.Pending;
+                flag.Detail = null;
+            }
+
+            work = flags.ToList();
+            // Every status was just reset, so this is the full skip count for
+            // the new client rather than an addition to the old one.
+            skipped = MarkBlacklisted(work);
+            work.RemoveAll(f => f.Status == FlagStatus.Skipped);
+        }
+
+        _lastInjectPid = _mem.Pid;
+
         if (work.Count == 0)
         {
             return skipped > 0
@@ -167,9 +210,6 @@ public sealed class InjectionService : IDisposable
                          $"{skipped} flag(s) skipped by the blacklist")
                 : Report(progress, "", FlagStatus.Pending, 0, 0, "Nothing pending");
         }
-
-        if (!IsAttached && !Attach())
-            return Report(progress, "", FlagStatus.Rejected, 0, 0, "Roblox is not running");
 
         // Undo state is per-run: a new inject starts a fresh baseline.
         _undo.Clear();
@@ -236,6 +276,161 @@ public sealed class InjectionService : IDisposable
             skipped++;
         }
         return skipped;
+    }
+
+    /// <summary>
+    /// Read-only preflight: resolve, bound, probe and guard every candidate
+    /// without writing a byte. The result is a count per failure, so the UI
+    /// can explain a run before it starts instead of after it fails.
+    /// </summary>
+    public InjectionPreflight Inspect(IReadOnlyList<FlagEntry> flags, int boolSize = 4)
+    {
+        if (flags.Count == 0)
+            return new InjectionPreflight(false, 0, 0, 0, 0, 0, 0, "Nothing selected");
+
+        int blacklisted = 0;
+        var candidates = new List<FlagEntry>(flags.Count);
+        foreach (var flag in flags)
+        {
+            if (IsBlacklisted?.Invoke(flag.Name) == true)
+            {
+                blacklisted++;
+                continue;
+            }
+            candidates.Add(flag);
+        }
+
+        if (candidates.Count == 0)
+            return new InjectionPreflight(false, flags.Count, 0, 0, 0, 0, blacklisted,
+                $"{blacklisted} flag(s) blacklisted");
+
+        if (!IsAttached && !Attach())
+            return new InjectionPreflight(false, flags.Count, 0, 0, 0, 0, blacklisted,
+                "Roblox is not running");
+
+        int ready = 0, noOffset = 0, unsafeCount = 0, collision = 0;
+        var claimed = new Dictionary<nuint, string>();
+
+        foreach (var flag in candidates)
+        {
+            ulong? offset = _fuzzy
+                ? _offsets.ResolveFuzzy(flag.Name)
+                : _offsets.Resolve(flag.Name);
+
+            if (offset is null || offset.Value == 0
+                || (_mem.ModuleSize > 0 && offset.Value >= _mem.ModuleSize))
+            {
+                noOffset++;
+                continue;
+            }
+
+            nuint address = _mem.BaseAddress + (nuint)offset.Value;
+            byte[]? probe = _mem.Read(address, 8);
+            var buffer = ValueBuffer.Build(probe, flag.Value, flag.Type, boolSize);
+            if (buffer is null)
+            {
+                unsafeCount++;
+                continue;
+            }
+
+            if (_mem.ModuleSize > 0
+                && offset.Value + (ulong)buffer.Value.Data.Length > _mem.ModuleSize)
+            {
+                noOffset++;
+                continue;
+            }
+
+            if (claimed.ContainsKey(address))
+            {
+                collision++;
+                continue;
+            }
+
+            claimed[address] = flag.Name;
+            ready++;
+        }
+
+        return new InjectionPreflight(true, flags.Count, ready, noOffset,
+            unsafeCount, collision, blacklisted);
+    }
+
+    /// <summary>
+    /// The value currently at a flag's address, formatted for the row. Null
+    /// when there is no client, no offset, or the address cannot be read.
+    /// </summary>
+    public string? ReadCurrent(FlagEntry flag, int boolSize = 4)
+    {
+        if (!IsAttached || AddressOf(flag) is not { } address)
+            return null;
+
+        int length = flag.Type == "string"
+            ? Math.Clamp(ValueBuffer.ExpectedBytes(flag.Value, flag.Type, boolSize)
+                ?.Length ?? 1, 1, 256)
+            : flag.Type == "bool" && boolSize == 1 ? 1 : 4;
+
+        byte[]? bytes = _mem.Read(address, length);
+        return bytes is null ? null : ValueBuffer.Describe(bytes, flag.Type);
+    }
+
+    /// <summary>True when this exact flag has an undo baseline from the last run.</summary>
+    public bool HasUndoFor(FlagEntry flag) =>
+        AddressOf(flag) is { } address && _undo.Any(u => u.Address == address);
+
+    /// <summary>
+    /// Restore ONE flag's original bytes. UndoAsync is the bulk operation;
+    /// this is the same read-back-verified restore, scoped to one address, and
+    /// it removes only that baseline so the rest of the undo set survives.
+    /// </summary>
+    public Task<bool> UndoOneAsync(FlagEntry flag, CancellationToken ct = default)
+    {
+        if (!IsAttached || AddressOf(flag) is not { } address)
+            return Task.FromResult(false);
+
+        var entry = _undo.LastOrDefault(u => u.Address == address);
+        if (entry is null)
+            return Task.FromResult(false);
+
+        ct.ThrowIfCancellationRequested();
+        _engine.ForgetReassert(address);
+
+        bool ok = _mem.Write(address, entry.Previous);
+        if (!ok && _engine.UseVpex)
+            ok = _mem.WriteWithProtection(address, entry.Previous);
+
+        ok = ok && _mem.Read(address, entry.Previous.Length) is { } back
+            && back.AsSpan().SequenceEqual(entry.Previous);
+
+        flag.Status = ok ? FlagStatus.Pending : FlagStatus.Rejected;
+        flag.Detail = ok
+            ? "original restored"
+            : "restore failed — Roblox re-applied the value";
+
+        if (ok)
+            _undo.Remove(entry);
+
+        _log?.Ok($"undo: restored {flag.Name} individually");
+        return Task.FromResult(ok);
+    }
+
+    /// <summary>The address this flag resolves to right now, or null.</summary>
+    private nuint? AddressOf(FlagEntry flag)
+    {
+        if (!_mem.IsAttached || _mem.BaseAddress == 0)
+            return null;
+
+        ulong? offset = flag.Offset;
+        if (offset is null || offset.Value == 0)
+        {
+            offset = _fuzzy
+                ? _offsets.ResolveFuzzy(flag.Name)
+                : _offsets.Resolve(flag.Name);
+        }
+
+        if (offset is null || offset.Value == 0
+            || (_mem.ModuleSize > 0 && offset.Value >= _mem.ModuleSize))
+            return null;
+
+        return _mem.BaseAddress + (nuint)offset.Value;
     }
 
     /// <summary>Resolve, guard, write. Returns the outcome for one flag.</summary>
@@ -435,7 +630,8 @@ public sealed class InjectionService : IDisposable
             if (!actual.AsSpan().SequenceEqual(expected))
             {
                 flag.Status = FlagStatus.Reverted;
-                flag.Detail = "value differs — Roblox overwrote it";
+                flag.Detail = $"value differs — currently " +
+                    $"{ValueBuffer.Describe(actual, flag.Type)}; Roblox overwrote it";
                 changed++;
             }
         }

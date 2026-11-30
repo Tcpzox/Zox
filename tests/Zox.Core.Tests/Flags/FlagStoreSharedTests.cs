@@ -4,8 +4,8 @@ using Xunit;
 namespace Zox.Core.Tests;
 
 /// <summary>
-/// The flag list's shared-state rules. These lock in fixes for two bugs the
-/// owner reported as "the grid won't let me edit / remove flags": the list was
+/// The flag list's shared-state rules. These lock in fixes for two bugs
+/// reported as "the grid won't let me edit / remove flags": the list was
 /// not shared between the two flag pages, and saving re-read the file over the
 /// top of the in-memory edits.
 /// </summary>
@@ -79,7 +79,7 @@ public class FlagStoreSharedTests
         //
         // Deliberately READ-ONLY. FlagStore.Shared is the real user list on this
         // machine — the same object the running app edits — so a test that
-        // imports into it rewrites the owner's flags in memory, and any later
+        // imports into it rewrites the design's flags in memory, and any later
         // Save() anywhere in the process would write that to disk. Assert the
         // identity and the path; leave the contents alone.
         Assert.NotNull(FlagStore.Shared);

@@ -11,7 +11,7 @@ namespace Zox.App.Windows;
 
 /// <summary>
 /// The compact background window (wave 3): after a launch, the manager shell
-/// hands off to this instead of staying open. The owner asked for a small,
+/// hands off to this instead of staying open. The user asked for a small,
 /// light screen with the Zox wordmark, the words "leave this window in
 /// background for management", and a Settings button — because on a low-end
 /// machine the manager's grid, navigation and skin are weight the game feels.
@@ -51,6 +51,13 @@ public partial class CompactWindow : FluentWindow
         // takes over again.
         SetProcessPriority(ProcessPriorityClass.Idle);
         SetEfficiencyMode(true);
+        WorkingSet.SetMemoryPriorityLow(true);
+
+        // Every path into mini mode lands here, so the decoded skin is dropped
+        // in one place. In image mode that whole-frame bitmap is the single
+        // largest thing the process can be holding, and this window draws none
+        // of it. Reopening the manager reloads it (Skin.Load).
+        Skin.Release();
 
         // The manager's own close path is ours now (see MainWindow) — the
         // library's TitleBar closes an internally-captured window, which goes
@@ -66,13 +73,19 @@ public partial class CompactWindow : FluentWindow
         Dispatcher.BeginInvoke(
             System.Windows.Threading.DispatcherPriority.ApplicationIdle,
             WorkingSet.Trim);
-        // Periodic trim timer - runs every 30s at background priority.
-        // Keeps the process at the floor of what WPF can sustain without
-        // allocating new pages.
+        // Periodic trim timer - every 15s at background priority, and only
+        // while the window is actually on screen. Measure first: the trim is
+        // not cosmetic, it takes the working set from tens of MB to ~1 MB, and
+        // an idle window is the one place a blocking collect costs nothing.
+        // (NavProbe --compact-live prints both numbers.)
         _trimTimer = new DispatcherTimer(
-            TimeSpan.FromSeconds(30),
+            TimeSpan.FromSeconds(15),
             DispatcherPriority.Background,
-            (_, _) => WorkingSet.Trim(),
+            (_, _) =>
+            {
+                if (IsVisible)
+                    WorkingSet.Trim();
+            },
             Dispatcher.CurrentDispatcher);
         _trimTimer.Start();
     }
@@ -83,6 +96,7 @@ public partial class CompactWindow : FluentWindow
         _trimTimer?.Stop();
         _trimTimer = null;
         SetEfficiencyMode(false);
+        WorkingSet.SetMemoryPriorityLow(false);
         SetProcessPriority(ProcessPriorityClass.Normal);
         base.OnClosed(e);
     }
@@ -153,8 +167,16 @@ public partial class CompactWindow : FluentWindow
     }
 
     /// <summary>Fires on the watcher's thread; marshal before touching UI.</summary>
-    private void OnRobloxStatusChanged(bool running, uint pid) =>
-        Dispatcher.Invoke(UpdateStatus);
+    private void OnRobloxStatusChanged(bool running, uint pid) => Dispatcher.Invoke(() =>
+    {
+        UpdateStatus();
+
+        // A transition is the one moment this window allocates and repaints;
+        // trim right after it instead of waiting up to 30s for the timer.
+        Dispatcher.BeginInvoke(
+            System.Windows.Threading.DispatcherPriority.ApplicationIdle,
+            WorkingSet.Trim);
+    });
 
     private void UpdateStatus()
     {
@@ -162,9 +184,11 @@ public partial class CompactWindow : FluentWindow
         StatusDotRun.Foreground = running
             ? (Brush)FindResource("TextTertiary")
             : (Brush)FindResource("TextQuaternary");
+        // Two facts, no pid: the process id lives in the log, and in a 320px
+        // window the extra clause pushed the line wider than the window.
         StatusLabelRun.Text = running
-            ? $"Roblox running · managing (pid {InjectionHost.Pid})"
-            : "Waiting for Roblox — auto-inject is armed.";
+            ? "Roblox running"
+            : "Waiting for Roblox · auto-inject armed";
     }
 
     private void OnOpenSettings(object sender, RoutedEventArgs e)

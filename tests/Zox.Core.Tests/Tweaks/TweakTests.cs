@@ -32,7 +32,7 @@ internal sealed class FakeTweakHost
     public void Seed(bool machine, string path, string name, object value) =>
         Values[(machine, path, name)] = value;
 
-    public TweakApplier Build() => new(
+    public TweakApplier Build(int? powerValue = null, string? activePlan = null) => new(
         read: (m, p, n) => Values.TryGetValue((m, p, n), out var v) ? v : null,
         write: (m, p, n, v, _) =>
         {
@@ -57,7 +57,9 @@ internal sealed class FakeTweakHost
         {
             OpenedPages.Add(uri);
             return !FailToOpen;
-        });
+        },
+        readPower: (_, _) => powerValue,
+        readPlan: () => activePlan);
 }
 
 /// <summary>
@@ -101,6 +103,8 @@ public class TweakSetTests
         foreach (TweakDefinition tweak in TweakSet.All)
         {
             bool aSwitch = tweak.IsRegistry
+                || tweak.IsPack
+                || tweak.IsPower
                 || (tweak.Command.Length > 0 && tweak.CommandRevert is { Length: > 0 });
 
             Assert.True(aSwitch || tweak.IsAction,
@@ -110,18 +114,67 @@ public class TweakSetTests
     }
 
     [Fact]
-    public void OnlyOneEntryWritesOutsideTheCurrentUserHive()
+    public void MachineWideValuesAreTheDeclaredOnes()
     {
-        // UserPresenceQos is the single machine-wide value in the set, and it
-        // is machine-wide on purpose. If a second one appears it has to be a
-        // deliberate decision, which is what this makes it.
-        var machineWide = TweakSet.All
+        // Every HKLM value has to be a deliberate decision. The list below is
+        // that decision written down: a Windows policy or kernel setting, each
+        // one with an honest undo. A new one has to be added here, which is
+        // what makes the reviewer look at it.
+        string[] expected =
+        [
+            "AllowTelemetry",                 // diagnostic data policy
+            "Disabled",                       // Windows Error Reporting
+            "DisableUserPresenceQos",         // power throttling
+            "GlobalTimerResolutionRequests",  // kernel timer
+            "HiberbootEnabled",               // fast startup
+            "HwSchMode",                      // GPU scheduling
+            "PowerThrottlingOff",             // power throttling
+            "NtfsDisableLastAccessUpdate",     // NTFS bookkeeping
+            "NtfsDisable8dot3NameCreation",    // NTFS bookkeeping
+            "CacheHashTableBucketSize",        // DNS cache tuning
+            "CacheHashTableSize",              // DNS cache tuning
+            "MaxCacheEntryTtlLimit",           // DNS cache tuning
+            "MaxSOACacheEntryTtlLimit",        // DNS cache tuning
+        ];
+
+        var names = TweakSet.All
             .SelectMany(t => t.Values)
             .Where(v => v.IsMachineWide)
+            .Select(v => v.Name)
+            .OrderBy(n => n, StringComparer.Ordinal)
             .ToList();
 
-        Assert.Single(machineWide);
-        Assert.Contains(machineWide, v => v.Name == "DisableUserPresenceQos");
+        Assert.Equal(expected.OrderBy(n => n, StringComparer.Ordinal), names);
+    }
+
+    [Fact]
+    public void EveryPowerTweakNamesItsSettingOrPlan()
+    {
+        foreach (TweakDefinition tweak in TweakSet.All.Where(t => t.IsPower))
+        {
+            if (tweak.PowerPlan is { } plan)
+            {
+                Assert.Matches(
+                    "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+                    plan.OnGuid);
+                Assert.Matches(
+                    "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+                    plan.OffGuid);
+            }
+
+            if (tweak.PowerSetting is { } setting)
+            {
+                Assert.False(string.IsNullOrWhiteSpace(setting.Subgroup));
+                Assert.False(string.IsNullOrWhiteSpace(setting.Setting));
+                Assert.True(int.TryParse(setting.On, out _));
+                Assert.True(int.TryParse(setting.Off, out _));
+            }
+
+            // Mixing a power setting with registry values or a command would
+            // make the applier pick one path and silently ignore the other.
+            Assert.Empty(tweak.Values);
+            Assert.Empty(tweak.Command);
+        }
     }
 
     [Fact]
@@ -144,6 +197,60 @@ public class TweakSetTests
                 Assert.DoesNotContain(
                     banned,
                     b => value.Name.Contains(b, StringComparison.OrdinalIgnoreCase));
+            }
+        }
+    }
+
+    [Fact]
+    public void EveryPackNamesRealRegistryTweaksAndNeverAnotherPack()
+    {
+        // A pack is a list of ids, so a typo silently shrinks it. These
+        // invariants make the shrink loud. The registry-only rule matters most:
+        // a pack member that opens a page or runs a one-way command would mean
+        // switching the pack OFF does something other than undo.
+        foreach (TweakDefinition pack in TweakSet.All.Where(t => t.IsPack))
+        {
+            Assert.NotEmpty(pack.Includes);
+            Assert.Empty(pack.Values);
+            Assert.Empty(pack.Command);
+            Assert.Null(pack.PowerSetting);
+            Assert.Null(pack.PowerPlan);
+            Assert.False(pack.OpensPageOnly);
+
+            Assert.Equal(
+                pack.Includes.Count,
+                pack.Includes.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+
+            foreach (string id in pack.Includes)
+            {
+                TweakDefinition? member = TweakSet.Find(id);
+                Assert.NotNull(member);
+                Assert.False(member!.IsPack, $"{pack.Id} includes the pack {member.Id}.");
+                Assert.True(member.IsRegistry,
+                    $"{pack.Id} includes {member.Id}, which is not a registry tweak.");
+            }
+
+            // Members() is what the applier and the page actually use, so it
+            // must resolve every declared id and preserve the order.
+            Assert.Equal(pack.Includes, TweakSet.Members(pack).Select(m => m.Id));
+        }
+    }
+
+    [Fact]
+    public void NoTweakBelongsToTwoPacks()
+    {
+        // A shared member would make switching one pack off silently switch a
+        // value another pack shows as on. Honest, but confusing; keep packs
+        // disjoint while there are only a handful.
+        var seen = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (TweakDefinition pack in TweakSet.All.Where(t => t.IsPack))
+        {
+            foreach (string id in pack.Includes)
+            {
+                Assert.False(seen.TryGetValue(id, out string? other),
+                    $"{id} is in both {other} and {pack.Id}.");
+                seen[id] = pack.Id;
             }
         }
     }
@@ -208,7 +315,7 @@ public class TweakSetTests
 /// <summary>
 /// <see cref="TweakApplier"/>: reading state back, applying, reverting.
 ///
-/// The behaviour under test is the one the owner asked for by name — "if it
+/// The behaviour under test is the one the design asked for by name — "if it
 /// is already on, not by Zox, still show it on, and turning it off reverts it
 /// to the Windows default" — so most of these are really that one sentence,
 /// from several angles.
@@ -281,6 +388,24 @@ public class TweakApplierTests
         Assert.False(state.Enabled);
         Assert.True(state.Partial);
         Assert.Contains("B", state.Detail);
+    }
+
+    [Fact]
+    public void AWindowsManagedFormOfTheSameValueReadsAsOn()
+    {
+        // NTFS stores "user managed, disabled" as 0x80000001. Treating that as
+        // OFF would show a switch that lies on every current Windows install,
+        // even though last-access updates are already disabled.
+        var host = new FakeTweakHost();
+        host.Seed(true, Path, Name, 2147483649L);
+
+        TweakDefinition tweak = Registry(new TweakValue(
+            Path, Name, "1", IsMachineWide: true)
+        {
+            AlsoOn = ["-2147483647", "2147483649"],
+        });
+
+        Assert.True(host.Build().ReadState(tweak).Enabled);
     }
 
     [Fact]
@@ -454,6 +579,125 @@ public class TweakApplierTests
 
     // --------------------------------------------------------- settings page
 
+    // --------------------------------------------------------------- power
+
+    [Fact]
+    public void APowerSettingReadsAsOnWhenWindowsReportsTheOnValue()
+    {
+        TweakDefinition tweak = new()
+        {
+            Id = "test.power",
+            Title = "Core parking",
+            Description = "A power setting that exists only in tests.",
+            PowerSetting = new("SUB_PROCESSOR", "CPMINCORES", "100", "0"),
+        };
+
+        TweakState state = new FakeTweakHost().Build(powerValue: 100).ReadState(tweak);
+
+        Assert.True(state.Enabled);
+        Assert.Contains("CPMINCORES", state.Detail);
+    }
+
+    [Fact]
+    public void APowerSettingThatCannotBeReadIsReportedRatherThanGuessed()
+    {
+        TweakDefinition tweak = new()
+        {
+            Id = "test.power",
+            Title = "Core parking",
+            Description = "A power setting that exists only in tests.",
+            PowerSetting = new("SUB_PROCESSOR", "CPMINCORES", "100", "0"),
+        };
+
+        TweakState state = new FakeTweakHost().Build(powerValue: null).ReadState(tweak);
+
+        Assert.False(state.Enabled);
+        Assert.Contains("Could not read", state.Detail);
+    }
+
+    [Fact]
+    public void ApplyingAPowerSettingWritesTheAcValueThenActivatesThePlan()
+    {
+        var host = new FakeTweakHost();
+        TweakDefinition tweak = new()
+        {
+            Id = "test.power",
+            Title = "USB suspend",
+            Description = "A power setting that exists only in tests.",
+            PowerSetting = new("sub-usb", "usb-suspend", "0", "1"),
+        };
+
+        TweakResult result = host.Build().Apply(tweak, enabled: true);
+
+        Assert.True(result.Ok);
+        Assert.Equal(
+            [
+                "powercfg /setacvalueindex SCHEME_CURRENT sub-usb usb-suspend 0",
+                "powercfg /setactive SCHEME_CURRENT",
+            ],
+            host.Commands);
+    }
+
+    [Fact]
+    public void TurningAPowerSettingOffWritesTheDeclaredWindowsDefault()
+    {
+        var host = new FakeTweakHost();
+        TweakDefinition tweak = new()
+        {
+            Id = "test.power",
+            Title = "USB suspend",
+            Description = "A power setting that exists only in tests.",
+            PowerSetting = new("sub-usb", "usb-suspend", "0", "1"),
+        };
+
+        host.Build().Apply(tweak, enabled: false);
+
+        Assert.Contains(
+            "powercfg /setacvalueindex SCHEME_CURRENT sub-usb usb-suspend 1",
+            host.Commands);
+    }
+
+    [Fact]
+    public void APowerPlanReadsAsOnOnlyWhenItIsTheActivePlan()
+    {
+        const string high = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c";
+        const string balanced = "381b4222-f694-41f0-9685-ff5bb260df2e";
+
+        TweakDefinition tweak = new()
+        {
+            Id = "test.plan",
+            Title = "High performance",
+            Description = "A plan switch that exists only in tests.",
+            PowerPlan = new(high, balanced),
+        };
+
+        Assert.True(new FakeTweakHost().Build(activePlan: high).ReadState(tweak).Enabled);
+        Assert.False(new FakeTweakHost().Build(activePlan: balanced).ReadState(tweak).Enabled);
+    }
+
+    [Fact]
+    public void ApplyingAPowerPlanRunsPowercfgWithTheDeclaredGuid()
+    {
+        const string high = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c";
+        const string balanced = "381b4222-f694-41f0-9685-ff5bb260df2e";
+
+        var host = new FakeTweakHost();
+        TweakDefinition tweak = new()
+        {
+            Id = "test.plan",
+            Title = "High performance",
+            Description = "A plan switch that exists only in tests.",
+            PowerPlan = new(high, balanced),
+        };
+
+        host.Build().Apply(tweak, enabled: true);
+        host.Build().Apply(tweak, enabled: false);
+
+        Assert.Equal(
+            [$"powercfg /setactive {high}", $"powercfg /setactive {balanced}"],
+            host.Commands);
+    }
+
     [Fact]
     public void ASettingsPageEntryOpensThePageAndWritesNothing()
     {
@@ -526,7 +770,58 @@ public class TweakApplierTests
         // button code would still compile and nobody would notice until a
         // user asked where the flush-DNS button went.
         Assert.Contains(TweakSet.All, t => t.IsRegistry);
+        Assert.Contains(TweakSet.All, t => t.IsPack);
         Assert.Contains(TweakSet.All, t => t.OpensPageOnly);
         Assert.Contains(TweakSet.All, t => t.IsAction && !t.OpensPageOnly);
+    }
+
+    // ---------------------------------------------------------------- packs
+
+    [Fact]
+    public void APackIsOnOnlyWhenEveryMemberIsOn()
+    {
+        var host = new FakeTweakHost();
+        TweakApplier applier = host.Build();
+        TweakDefinition pack = TweakSet.Find("perf-gpu-profile")!;
+
+        Assert.False(applier.ReadState(pack).Enabled);
+
+        applier.Apply(pack, enabled: true);
+
+        Assert.True(applier.ReadState(pack).Enabled);
+        Assert.True(applier.ReadState(TweakSet.Find("hags")!).Enabled);
+
+        applier.Apply(pack, enabled: false);
+
+        Assert.False(applier.ReadState(pack).Enabled);
+    }
+
+    [Fact]
+    public void APackWithSomeMembersOnIsPartialRatherThanOff()
+    {
+        var host = new FakeTweakHost();
+        TweakApplier applier = host.Build();
+
+        // One member only, as if the user had flipped that row themselves.
+        applier.Apply(TweakSet.Find("transparency")!, enabled: true);
+
+        TweakState state = applier.ReadState(TweakSet.Find("perf-frame-rate")!);
+
+        Assert.False(state.Enabled);
+        Assert.True(state.Partial);
+        Assert.Contains("1 of", state.Detail);
+    }
+
+    [Fact]
+    public void APackReportsAMemberWindowsRefusedButStillSwitchesTheRest()
+    {
+        var host = new FakeTweakHost { RefuseWrites = { "GameDVR_Enabled" } };
+
+        TweakResult result = host.Build().Apply(
+            TweakSet.Find("perf-frame-rate")!, enabled: true);
+
+        Assert.False(result.Ok);
+        Assert.Contains("failed", result.Message);
+        Assert.Contains("Game DVR", result.Message);
     }
 }

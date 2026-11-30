@@ -190,6 +190,18 @@ public class ValueBufferTests
         Assert.Equal(BitConverter.GetBytes(1.5f), ValueBuffer.ExpectedBytes("1.5", "float", 1));
         Assert.Null(ValueBuffer.ExpectedBytes("not an int", "int", 1));
     }
+
+    [Fact]
+    public void Describe_reports_the_current_value_for_verify()
+    {
+        Assert.Equal("true", ValueBuffer.Describe(BitConverter.GetBytes(1), "bool"));
+        Assert.Equal("false", ValueBuffer.Describe(new byte[4], "bool"));
+        Assert.Equal("250", ValueBuffer.Describe(BitConverter.GetBytes(250), "int"));
+        Assert.Equal("1.5", ValueBuffer.Describe(
+            BitConverter.GetBytes(1.5f), "float"));
+        Assert.Equal("abc", ValueBuffer.Describe([(byte)'a', (byte)'b', (byte)'c', 0],
+            "string"));
+    }
 }
 
 /// <summary>Fake that always fails reads (simulates unreachable memory).</summary>

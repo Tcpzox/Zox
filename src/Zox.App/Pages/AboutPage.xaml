@@ -97,9 +97,9 @@
 
       <!-- Action buttons -->
       <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
-        <ui:Button Content="Open data folder" Click="OnOpenDataFolder"
+        <ui:Button x:Name="OpenDataFolderButton" Content="Open data folder" Click="OnOpenDataFolder"
                    Style="{StaticResource ZoxButtonSecondary}" Height="36" MinWidth="140" />
-        <ui:Button Content="Open logs" Margin="12,0,0,0" Click="OnOpenLogs"
+        <ui:Button x:Name="OpenLogsButton" Content="Open logs" Margin="12,0,0,0" Click="OnOpenLogs"
                    Style="{StaticResource ZoxButtonSecondary}" Height="36" MinWidth="100" />
       </StackPanel>
 

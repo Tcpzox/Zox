@@ -4,8 +4,12 @@ using System.Windows.Controls;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using Zox.App.Windows;
+using System.Net.Http;
+using Zox.Core.Deployment;
 using Zox.Core.Launch;
+using Zox.Core.Nvidia;
 using Zox.Core.Offsets;
+using Zox.Core.Presence;
 using Zox.Core.Storage;
 
 namespace Zox.App.Pages;
@@ -36,12 +40,17 @@ public partial class SettingsPage : UserControl
 {
     private readonly SettingsStore _store = new();
     private readonly BootstrapperScanner _scanner = new();
+    private static readonly HttpClient Http = new();
     private readonly CacheCleaner _cleaner = new();
     private readonly DispatcherTimer _commitTimer;
 
     private bool _loading = true;
     private bool _suppressSourceEvent;
     private bool _dirty;
+
+    /// <summary>True while the slider is being positioned from the driver, so
+    /// the ValueChanged handler does not treat it as a user move.</summary>
+    private bool _loadingTextureDetail;
 
     /// <summary>Combo entry: an install plus a label showing its version.</summary>
     private sealed record SourceItem(RobloxInstall Install, string Label)
@@ -71,6 +80,9 @@ public partial class SettingsPage : UserControl
         FillPriorityCombo();
         FillCleanerAgeCombo();
         FillSnapTapPriorityCombo();
+        ChannelCombo.ItemsSource = DeploymentChannel.All
+            .Select(DeploymentChannel.Label)
+            .ToList();
 
         // The logs filter is a closed vocabulary from Core, same as the rest.
         LogsFilterCombo.ItemsSource = ZoxSettings.LogFilterLabels;
@@ -91,7 +103,8 @@ public partial class SettingsPage : UserControl
                      DisableBackgroundWindowToggle, DisableCrashHandlerToggle,
                      LaunchFlagsToggle,
                      CleanerCacheToggle, CleanerLogsToggle, CleanerZoxLogsToggle,
-                     SnapTapToggle, PreferVersionToggle, FpsUncapToggle,
+                     SnapTapToggle, PreferVersionToggle, FpsUncapToggle, StreamModeToggle,
+                     DiscordPresenceToggle,
                  })
         {
             toggle.Checked += OnToggleChanged;
@@ -112,6 +125,8 @@ public partial class SettingsPage : UserControl
             box.LostMouseCapture += (_, _) => MarkDirty();
         }
 
+        DiscordClientIdBox.TextChanged += (_, _) => MarkDirty();
+
         Loaded += OnLoaded;
         Unloaded += (_, _) => Flush();
     }
@@ -120,7 +135,78 @@ public partial class SettingsPage : UserControl
     {
         LoadFrom(App.Settings);
         RescanInstalls();
+        LoadTextureDetail();
         _loading = false;
+    }
+
+    // ------------------------------------------------------- NVIDIA texture detail
+
+    /// <summary>
+    /// Read the current LOD bias off the NVIDIA profile. State is read back, not
+    /// remembered: someone can change it in the NVIDIA Control Panel and a
+    /// slider that lied about the driver would be worse than no slider.
+    /// </summary>
+    private void LoadTextureDetail()
+    {
+        if (!NvidiaTextureDetail.IsAvailable)
+        {
+            TextureDetailSlider.IsEnabled = false;
+            TextureDetailApplyButton.IsEnabled = false;
+            TextureDetailDescription.Text = "Needs an NVIDIA GPU — " +
+                NvidiaTextureDetail.UnavailableReason;
+            TextureDetailValue.Text = "Unavailable";
+            return;
+        }
+
+        int current = NvidiaTextureDetail.Read();
+        _loadingTextureDetail = true;
+        TextureDetailSlider.Value = current;
+        _loadingTextureDetail = false;
+        UpdateTextureDetailLabel(current);
+    }
+
+    private void UpdateTextureDetailLabel(int value) =>
+        TextureDetailValue.Text = NvidiaTextureDetail.Describe(value);
+
+    /// <summary>
+    /// Dragging only previews the number. Writing a driver profile on every tick
+    /// would hammer NVAPI and leave the profile in whichever half-slid state the
+    /// mouse passed through, so the Apply button is the commit.
+    /// </summary>
+    private void OnTextureDetailChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_loadingTextureDetail)
+            return;
+        UpdateTextureDetailLabel((int)Math.Round(e.NewValue));
+    }
+
+    private async void OnApplyTextureDetail(object sender, RoutedEventArgs e)
+    {
+        int value = (int)Math.Round(TextureDetailSlider.Value);
+
+        TextureDetailApplyButton.IsEnabled = false;
+        StatusText.Text = "Writing the NVIDIA profile…";
+
+        var (ok, message) = await Task.Run(() =>
+        {
+            bool applied = NvidiaTextureDetail.Apply(value, out string detail);
+            return (applied, detail);
+        });
+
+        TextureDetailApplyButton.IsEnabled = true;
+        StatusText.Text = message;
+
+        if (ok)
+        {
+            UpdateTextureDetailLabel(value);
+            App.Log.Info($"nvidia: texture detail -> {NvidiaTextureDetail.Describe(value)}");
+        }
+        else
+        {
+            App.Log.Error($"nvidia: texture detail apply failed — {message}");
+        }
+
+        ToastHost.Show(message, ok ? ToastKind.Ok : ToastKind.Warn);
     }
 
     // ------------------------------------------------------------- load / save
@@ -148,6 +234,8 @@ public partial class SettingsPage : UserControl
         FpsUncapTargetBox.Value = s.FpsUncapTarget;
         UpdateFpsUncapVisibility();
 
+        StreamModeToggle.IsChecked = s.StreamMode;
+
         ProxyDelayBox.Value = s.ProxyDelayMs;
         WriteDelayBox.Value = s.WriteDelayMs;
         BatchSizeBox.Value = s.BatchSize;
@@ -160,6 +248,11 @@ public partial class SettingsPage : UserControl
         SelectByContent(PriorityCombo, s.RobloxPriority);
         SelectByContent(CleanerAgeCombo, s.CleanerMaxAge);
         SelectByContent(SnapTapPriorityCombo, s.SnapTapPriority);
+        SelectByContent(ChannelCombo, DeploymentChannel.Label(s.RobloxChannel));
+
+        DiscordPresenceToggle.IsChecked = s.DiscordPresenceEnabled;
+        DiscordClientIdBox.Text = s.DiscordClientId;
+        UpdatePlayTimeText();
 
         SelectByContent(LogsFilterCombo, ZoxSettings.LogFilterLabel(s.LogsFilter));
 
@@ -400,10 +493,14 @@ public partial class SettingsPage : UserControl
         s.SnapTapEnabled = SnapTapToggle.IsChecked == true;
         s.FpsUncapEnabled = FpsUncapToggle.IsChecked == true;
         s.FpsUncapTarget = (int)(FpsUncapTargetBox.Value ?? 999);
+        s.StreamMode = StreamModeToggle.IsChecked == true;
 
         s.RobloxPriority = SelectedLabel(PriorityCombo);
         s.CleanerMaxAge = SelectedLabel(CleanerAgeCombo);
         s.SnapTapPriority = SelectedLabel(SnapTapPriorityCombo);
+        s.RobloxChannel = DeploymentChannel.IdForLabel(SelectedLabel(ChannelCombo));
+        s.DiscordPresenceEnabled = DiscordPresenceToggle.IsChecked == true;
+        s.DiscordClientId = DiscordClientIdBox.Text ?? "";
 
         // Label back to id — the stored form is the id ("injection"), the
         // combo shows the label ("Flag injection").
@@ -449,6 +546,99 @@ public partial class SettingsPage : UserControl
             StatusText.Text =
                 "Could not write settings.json — check permissions on the Zox data folder.";
         }
+    }
+
+    // ------------------------------------------------------ channel / presence
+
+    private void OnChannelChanged(object sender, SelectionChangedEventArgs e) => MarkDirty();
+
+    /// <summary>
+    /// Switch the install to another deployment channel. Fetch the channel's
+    /// build FIRST — an unknown channel or an unreachable CDN must change
+    /// nothing — then install it into the same versions folder the launcher
+    /// resolves, so the switch replaces the client instead of hiding a copy.
+    /// </summary>
+    private async void OnApplyChannel(object sender, RoutedEventArgs e)
+    {
+        string channel = DeploymentChannel.IdForLabel(SelectedLabel(ChannelCombo));
+        string label = DeploymentChannel.Label(channel);
+
+        var install = _scanner.Resolve(App.Settings.LaunchSource, App.Settings.CustomRobloxPath);
+        if (install is null)
+        {
+            StatusText.Text = "No Roblox installation found — nothing to switch.";
+            return;
+        }
+
+        if (_scanner.IsRobloxRunning())
+        {
+            StatusText.Text = "Close Roblox before switching channel.";
+            return;
+        }
+
+        var installer = RobloxInstaller.ForExistingInstall(
+            new CdnClient(Http), new VersionCheck(Http), install, App.Log);
+        installer.Channel = channel;
+
+        try
+        {
+            StatusText.Text = $"Checking the {label} deployment…";
+
+            ClientVersion version;
+            try
+            {
+                version = await installer.LatestVersionAsync();
+            }
+            catch (Exception ex)
+            {
+                StatusText.Text = $"Could not get the {label} build — {ex.Message}";
+                App.Log.Warn($"settings: channel {channel} lookup failed — {ex.Message}");
+                return;
+            }
+
+            if (!ConfirmDialog.Ask(this,
+                    $"Install the {label} client ({version.Version}) into\n" +
+                    $"{installer.VersionsDir}?\n\n" +
+                    "The other versions in that folder are deleted. This downloads a full client.",
+                    "Switch Roblox channel"))
+            {
+                StatusText.Text = "Channel switch cancelled.";
+                return;
+            }
+
+            var progress = new Progress<CdnProgress>(p =>
+                StatusText.Text = $"Downloading {p.PackageName} — {p.Fraction:P0}");
+
+            StatusText.Text = $"Installing the {label} client…";
+            var result = await Task.Run(() => installer.InstallAsync(
+                version.VersionGuid, progress, cleanOldVersions: true));
+
+            App.Settings.RobloxChannel = channel;
+            _store.Save(App.Settings);
+            InjectionHost.InvalidateClientVersion();
+            RescanInstalls();
+
+            StatusText.Text =
+                $"Installed {label} {version.Version} ({result.PackagesInstalled} package(s)).";
+            App.Log.Ok($"settings: channel -> {channel} ({version.VersionGuid})");
+            ToastHost.Show(StatusText.Text, ToastKind.Ok);
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = $"Channel switch failed — {ex.Message}";
+            App.Log.Error($"settings: channel switch failed — {ex}");
+        }
+    }
+
+    private void OnRefreshPlayTime(object sender, RoutedEventArgs e) => UpdatePlayTimeText();
+
+    private void UpdatePlayTimeText()
+    {
+        var play = PresenceHost.PlayTime;
+        PlayTimeText.Text = play.Total <= TimeSpan.Zero
+            ? "No sessions recorded yet. Time is counted while Zox is running."
+            : $"Today {DiscordActivityBuilder.Format(play.Today)} · all time " +
+              $"{DiscordActivityBuilder.Format(play.Total)}. Counted while Zox is running.";
     }
 
     // ------------------------------------------------------------- installs

@@ -16,7 +16,7 @@ using Zox.Core.Storage;
 namespace Zox.App.Windows;
 
 /// <summary>
-/// The launcher hub (reference/DESIGN.md "Window Z"): a fixed 640x400 window
+/// The launcher hub: a fixed 640x400 window
 /// holding the ZOX wordmark over a metal gradient, the version line with the
 /// accent rule under it, the About/Donate links in the top strip, the single
 /// primary pill with its two quiet links, and the source footer with its status line.
@@ -85,6 +85,16 @@ public partial class LauncherWindow : FluentWindow
 
         Rescan();
 
+        // Roblox can start or stop while this window is open — the watcher
+        // already knows, and the hub used to ignore it. That stale state is
+        // exactly what kept Force close hidden when a client came up behind
+        // the hub (log: hub shown 23:16:49, Roblox detected 23:16:57, button
+        // never appeared). Subscribe to the truth instead of sampling it.
+        InjectionHost.RobloxStatusChanged -= OnRobloxStatusChanged;
+        InjectionHost.RobloxStatusChanged += OnRobloxStatusChanged;
+        Activated -= OnActivated;
+        Activated += OnActivated;
+
         // Absolute BeginTime offsets (inside Motion.Enter), not chained
         // storyboards: one animation going wrong cannot stall the rest.
         Motion.Enter(WordMarkPath, delayMs: 0, blurRadius: 12, rise: 16);
@@ -100,6 +110,23 @@ public partial class LauncherWindow : FluentWindow
 
         App.Log.Info("launcher: hub shown");
     }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        InjectionHost.RobloxStatusChanged -= OnRobloxStatusChanged;
+        Activated -= OnActivated;
+        base.OnClosed(e);
+    }
+
+    /// <summary>Fires on the watcher's thread; marshal before touching UI.</summary>
+    private void OnRobloxStatusChanged(bool running, uint pid) =>
+        Dispatcher.BeginInvoke(UpdateSourceRow);
+
+    /// <summary>
+    /// Coming back to the hub also re-reads the machine: a client may have
+    /// started or closed while another window had focus.
+    /// </summary>
+    private void OnActivated(object? sender, EventArgs e) => UpdateSourceRow();
 
     private void OnRescan(object sender, RoutedEventArgs e)
     {
@@ -205,6 +232,13 @@ public partial class LauncherWindow : FluentWindow
     /// </summary>
     private void UpdateSourceRow()
     {
+        // Force close only exists while there is something to close. A client
+        // left in the background is the usual reason a launch does nothing:
+        // Roblox will not start a second RobloxPlayerBeta.
+        bool robloxRunning = _scanner.IsRobloxRunning();
+        CardCloseRoblox.Visibility = robloxRunning ? Visibility.Visible : Visibility.Collapsed;
+        App.Log.Debug($"launcher: force-close {(robloxRunning ? "shown" : "hidden")}");
+
         var item = Selected;
         if (item is null)
         {
@@ -294,7 +328,7 @@ public partial class LauncherWindow : FluentWindow
             Process.Start(new ProcessStartInfo(exe, "--app") { UseShellExecute = false });
             App.Log.Info($"launcher: launched {exe} --app");
 
-            // The owner's light-on-memory request: launching hands the screen
+            // The user's light-on-memory request: launching hands the screen
             // to the compact background window, not to the full manager. The
             // watcher and auto-inject keep running regardless — they are
             // process-wide. Show the compact window BEFORE closing the hub so
@@ -315,7 +349,7 @@ public partial class LauncherWindow : FluentWindow
 
     /// <summary>
     /// "Quick inject": the saved flag list, written into the client that is
-    /// already running, straight from the hub. The owner's ask, for players
+    /// already running, straight from the hub. The user's ask, for players
     /// who launched Roblox before opening Zox. Runs through the shared
     /// injection gate, so it cannot race an auto-inject that fires meanwhile.
     /// On success the screen hands off to mini mode — the same gesture every
@@ -371,12 +405,55 @@ public partial class LauncherWindow : FluentWindow
         }
     }
 
+    /// <summary>
+    /// End the Roblox left in the background. Confirmed first: a kill takes the
+    /// game session with it, and that is not something to do on a mis-click.
+    /// After the kill the hub rescans, so the status line and the button's own
+    /// visibility tell the truth about the machine.
+    /// </summary>
+    private void OnForceCloseRoblox(object sender, RoutedEventArgs e)
+    {
+        var closer = new RobloxCloser(log: App.Log);
+        int running = closer.Running;
+
+        if (running == 0)
+        {
+            UpdateSourceRow();
+            SetStatus("Roblox is not running");
+            return;
+        }
+
+        string count = running == 1 ? "Roblox" : $"{running} Roblox clients";
+        if (!ConfirmDialog.Ask(this,
+                $"Force close {count}?\n\nAny game session ends immediately.",
+                "Force close Roblox", ConfirmDialog.Danger.Destructive))
+            return;
+
+        int closed = closer.CloseAll();
+        App.Log.Ok($"launcher: force-closed {closed} of {running} Roblox client(s)");
+
+        Rescan();
+
+        if (closed > 0)
+        {
+            SetStatus("Closed Roblox",
+                closed == running ? "launch again when you are ready" : $"{running - closed} still running");
+            ToastHost.Show($"Closed {closed} Roblox client{(closed == 1 ? "" : "s")}.", ToastKind.Ok);
+        }
+        else
+        {
+            SetStatus("Could not close Roblox", "it may need administrator rights");
+            ToastHost.Show("Could not close Roblox — try running Zox as administrator.",
+                ToastKind.Error);
+        }
+    }
+
     private void OnOpenFlags(object sender, RoutedEventArgs e) => OpenManager("FastFlags");
     private void OnOpenSettings(object sender, RoutedEventArgs e) => OpenManager("Settings");
     private void OnAbout(object sender, RoutedEventArgs e) => OpenManager("About");
 
     /// <summary>
-    /// Hand off to the manager and CLOSE the hub — the owner asked for exactly
+    /// Hand off to the manager and CLOSE the hub — the user asked for exactly
     /// that: clicking FastFlags or Settings is a destination, not a second
     /// window stacking on top of the launcher.
     ///

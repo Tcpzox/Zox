@@ -144,6 +144,43 @@ public sealed class FlagStoreTests : IDisposable
     }
 
     [Fact]
+    public void MergeConflicts_lists_only_names_whose_value_would_change()
+    {
+        var store = new FlagStore(_path);
+        store.Import(FlagsImporter.Parse("""{"A":"1","B":"2"}"""));
+
+        // A changes, B is identical, C is new — one conflict, not three.
+        var conflicts = store.MergeConflicts(
+            FlagsImporter.Parse("""{"A":"9","B":"2","C":"3"}"""));
+
+        Assert.Equal(["A"], conflicts.Select(f => f.Name));
+    }
+
+    [Fact]
+    public void MergeConflicts_is_empty_when_nothing_collides()
+    {
+        var store = new FlagStore(_path);
+        store.Import(FlagsImporter.Parse("""{"A":"1"}"""));
+
+        Assert.Empty(store.MergeConflicts(FlagsImporter.Parse("""{"C":"3"}""")));
+    }
+
+    [Fact]
+    public void Merge_without_overwrite_keeps_existing_values_and_still_adds_new_flags()
+    {
+        var store = new FlagStore(_path);
+        store.Import(FlagsImporter.Parse("""{"A":"1"}"""));
+
+        int changed = store.Merge(FlagsImporter.Parse("""{"A":"9","C":"3"}"""),
+            overwriteExisting: false);
+
+        Assert.Equal(1, changed);                       // C added, A untouched
+        Assert.Equal("1", store.Flags[0].Value);
+        Assert.Equal(2, store.Flags.Count);
+        Assert.Equal("C", store.Flags[1].Name);
+    }
+
+    [Fact]
     public void Merging_a_changed_value_marks_it_pending_for_reinject()
     {
         var store = new FlagStore(_path);

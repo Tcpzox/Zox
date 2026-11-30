@@ -14,7 +14,23 @@
     <StackPanel Grid.Row="0">
       <TextBlock Text="Tweaks" Style="{StaticResource ZoxPageHeading}" />
       <TextBlock x:Name="Subtitle" Style="{StaticResource ZoxPageSubtitle}"
-                 Text="Small Windows tweaks, one toggle each." />
+                 Text="Small Windows tweaks, one toggle each. Everything can be undone." />
+
+      <!-- The catalog is long enough now that typing three letters is faster
+           than scrolling. The hint is a sibling TextBlock because WPF-UI 3.0.5
+           has no Watermark on TextBox (same pattern as Presets). -->
+      <Grid Margin="0,18,0,0" Width="360" HorizontalAlignment="Left">
+        <TextBlock x:Name="FilterHint" Text="Filter tweaks…" Margin="14,0,0,0"
+                   VerticalAlignment="Center" IsHitTestVisible="False"
+                   Style="{StaticResource ZoxCaption}" />
+        <TextBox x:Name="FilterBox" Padding="12,7" FontSize="13.5"
+                 Background="Transparent"
+                 Style="{StaticResource ZoxTextBox}"
+                 TextChanged="OnFilterChanged"
+                 ToolTip="Filter by title, description or category" />
+      </Grid>
+      <TextBlock x:Name="FilterCount" Style="{StaticResource ZoxCaption}"
+                 Margin="0,6,0,0" />
     </StackPanel>
 
     <!-- Tweaks list -->

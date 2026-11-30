@@ -107,7 +107,7 @@
   <DropShadowEffect x:Key="ShadowLevel4" Color="#FF000000" BlurRadius="0" ShadowDepth="0" Opacity="0" Direction="270" />
 
   <!-- ==================================================================
-       THE GLASS RECIPE — 4-layer stack (from projectreal.gg reference)
+       THE GLASS RECIPE — 4-layer stack
        Layer 1: Base — dark translucent foundation
        Layer 2: Film — top-lit gradient (brighter at top)
        Layer 3: Vignette — radial darkening at edges
@@ -530,7 +530,7 @@
   </Style>
 
   <!-- Outline Button: the ghost fill with a visible hairline. A row of eight
-       borderless actions read as plain text, not as controls (owner: "add border
+       borderless actions read as plain text, not as controls (design note: "add border
        to these buttons"). Kept separate from ZoxButtonSecondary so the toolbar
        stays flat on the page instead of becoming eight filled cards. -->
   <Style x:Key="ZoxButtonOutline" TargetType="ui:Button" BasedOn="{StaticResource ZoxButtonGhost}">

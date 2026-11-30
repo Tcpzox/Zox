@@ -8,8 +8,7 @@ namespace Zox.App;
 /// Snap Tap: holding two opposite movement keys does something useful instead
 /// of cancelling out.
 ///
-/// WHAT IT DOES — the behaviour of cafali/SnapKey, which is the tool the owner
-/// actually uses:
+/// WHAT IT DOES — the behaviour of a common Snap Tap utility:
 ///
 ///   hold A, press D   ->  A is released for you, so the game turns on a dime
 ///   release D         ->  A is pressed again, because you are still holding it

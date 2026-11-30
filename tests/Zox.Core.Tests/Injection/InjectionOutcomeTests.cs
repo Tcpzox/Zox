@@ -9,7 +9,7 @@ namespace Zox.Core.Tests;
 /// after an inject.
 ///
 /// It exists because "328 attempted · 0 OK" was four different failures wearing
-/// one sentence, and the owner's friend had no way to tell which one she had.
+/// one sentence, and a user had no way to tell which one she had.
 /// Each case below is one of those failures, and each asserts that the line
 /// now names it and says what to do about it.
 /// </summary>
@@ -118,7 +118,7 @@ public class InjectionOutcomeTests
     [Fact]
     public void TheBareCountsStillLeadTheLine()
     {
-        // Whatever else changes, the numbers the owner already reads stay at
+        // Whatever else changes, the numbers the design already reads stay at
         // the front — this replaces the old sentence, it does not hide it.
         string line = InjectionOutcome.Describe(With(FlagStatus.Rejected, 2), 2);
 

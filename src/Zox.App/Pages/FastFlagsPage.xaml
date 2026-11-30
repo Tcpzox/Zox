@@ -2,6 +2,39 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
+  <UserControl.Resources>
+    <!-- One value editor per flag family. A bool flag gets a real switch;
+         anything else keeps the text field, because int/float/string values
+         may be decimal, hex or free text and the engine parses all three. -->
+    <DataTemplate x:Key="ValueTextTemplate">
+      <TextBox Text="{Binding Value, UpdateSourceTrigger=PropertyChanged}"
+               Style="{StaticResource ZoxCellEditor}" Padding="12,4"
+               PreviewKeyDown="OnValueKeyDown"
+               GotFocus="OnValueGotFocus"
+               LostFocus="OnValueCommitted"
+               ToolTip="Edit the value — the type follows the value. Press Enter or double-click the row to inject this one flag." />
+    </DataTemplate>
+
+    <DataTemplate x:Key="ValueBoolTemplate">
+      <CheckBox Style="{StaticResource ZoxGridCheck}"
+                IsChecked="{Binding BoolValue, Mode=TwoWay}"
+                HorizontalAlignment="Left" VerticalAlignment="Center"
+                Margin="12,0,0,0"
+                Checked="OnBoolValueChanged"
+                Unchecked="OnBoolValueChanged"
+                ToolTip="true / false — toggling writes the new value to the list" />
+    </DataTemplate>
+
+    <Style x:Key="ValueEditorHost" TargetType="ContentControl">
+      <Setter Property="ContentTemplate" Value="{StaticResource ValueTextTemplate}" />
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding IsBoolFlag}" Value="True">
+          <Setter Property="ContentTemplate" Value="{StaticResource ValueBoolTemplate}" />
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+  </UserControl.Resources>
+
   <Grid Margin="{StaticResource PageMargin}" KeyDown="OnPageKeyDown">
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto" />
@@ -19,7 +52,7 @@
     </StackPanel>
 
     <!-- Toolbar: every action on the first line, the search field on its own
-         full-width second line (the owner reads actions first, filtering
+         full-width second line (the user reads actions first, filtering
          second). A WrapPanel so the row degrades instead of clipping when the
          manager is narrowed. -->
     <StackPanel x:Name="Toolbar" Grid.Row="1" Margin="0,24,0,0">
@@ -31,7 +64,7 @@
                    ToolTip="Copy the shown flags as JSON — filter first to copy a subset" />
         <ui:Button Content="Export…" Click="OnExportAsk" Height="36" Margin="8,0,0,0"
                    Style="{StaticResource ZoxButtonOutline}"
-                   ToolTip="Save flags as JSON — full list, passed only, or failed only" />
+                   ToolTip="Save flags as JSON — full list, passed only or failed only, in either file shape" />
         <ui:Button Content="Launch file" Click="OnWriteLaunchFile" Height="36" Margin="8,0,0,0"
                    Style="{StaticResource ZoxButtonOutline}"
                    ToolTip="Write ticked flags into ClientSettings\ClientAppSettings.json — the client reads them at startup" />
@@ -195,6 +228,8 @@
                   <TextBox Text="{Binding Value, UpdateSourceTrigger=PropertyChanged}"
                            Style="{StaticResource ZoxCellEditor}" Padding="12,4"
                            PreviewKeyDown="OnValueKeyDown"
+                           GotFocus="OnValueGotFocus"
+                           LostFocus="OnValueCommitted"
                            ToolTip="Edit the value — the type follows the value. Press Enter or double-click the row to inject this one flag." />
                 </DataTemplate>
               </DataGridTemplateColumn.CellTemplate>
@@ -203,6 +238,8 @@
                   <TextBox Text="{Binding Value, UpdateSourceTrigger=PropertyChanged}"
                            Style="{StaticResource ZoxCellEditor}" Padding="12,4"
                            PreviewKeyDown="OnValueKeyDown"
+                           GotFocus="OnValueGotFocus"
+                           LostFocus="OnValueCommitted"
                            ToolTip="Edit the value — the type follows the value. Press Enter or double-click the row to inject this one flag." />
                 </DataTemplate>
               </DataGridTemplateColumn.CellEditingTemplate>

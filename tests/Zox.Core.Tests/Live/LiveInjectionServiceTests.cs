@@ -224,6 +224,138 @@ public class InjectionStatusLadderTests
     }
 
     /// <summary>
+    /// Statuses are per client. After Roblox restarts, the old run's OK must
+    /// not filter the same flags out of the new run — that made Inject and
+    /// auto-inject silently write nothing into a freshly opened game.
+    /// A second run against the SAME pid must still skip an already-OK flag.
+    /// </summary>
+    [Fact]
+    public async Task A_new_client_resets_stale_ok_statuses_and_writes_again()
+    {
+        using var offsets = new Core.Offsets.OffsetManager(
+            cachePath: Path.Combine(Path.GetTempPath(),
+                "zox-reboot-" + Guid.NewGuid() + ".json"));
+        Assert.True(offsets.ImportText(
+            "uintptr_t FFlagReboot = 0x1;", out _));
+
+        var mem = new FakeMemory(@base: (nuint)0x140000000, size: 0x10000)
+            .With(0x1, new byte[8]);
+        using var svc = new InjectionService(offsets, mem, null, () => mem.CurrentPid);
+        var flags = FlagsImporter.Parse("""{"FFlagReboot":"true"}""");
+
+        var first = await svc.InjectAsync(flags);
+        Assert.Equal(FlagStatus.Ok, flags[0].Status);
+        Assert.Equal(1, first.Completed);
+        Assert.Single(mem.Wrote);
+
+        // Same client: nothing to do, so no second write.
+        var again = await svc.InjectAsync(flags);
+        Assert.Equal(0, again.Completed);
+        Assert.Single(mem.Wrote);
+
+        // New client, fresh memory (the value is gone), but the entry still
+        // says OK from the old process.
+        mem.CurrentPid = 2;
+        mem.WriteRaw(0x1, new byte[8]);
+
+        var restarted = await svc.InjectAsync(flags);
+
+        Assert.Equal(FlagStatus.Ok, flags[0].Status);
+        Assert.Equal(1, restarted.Completed);
+        Assert.Equal(2, mem.Wrote.Count);
+    }
+
+    [Fact]
+    public void Preflight_counts_ready_blacklisted_no_offset_and_collisions_without_writing()
+    {
+        using var offsets = new Core.Offsets.OffsetManager(
+            cachePath: Path.Combine(Path.GetTempPath(),
+                "zox-preflight-" + Guid.NewGuid() + ".json"));
+        Assert.True(offsets.ImportText("""
+            uintptr_t FFlagA = 0x1;
+            uintptr_t FFlagB = 0x2;
+            uintptr_t FFlagC = 0x3;
+            uintptr_t FFlagCollide = 0x1;
+            """, out _));
+
+        var mem = new FakeMemory(@base: (nuint)0x140000000, size: 0x10000)
+            .With(0x1, new byte[8])
+            .With(0x2, new byte[8])
+            .With(0x3, new byte[8]);
+        using var svc = new InjectionService(offsets, mem, null, () => 4242)
+        {
+            IsBlacklisted = name => name == "FFlagB",
+        };
+
+        var flags = FlagsImporter.Parse("""
+            [{"name":"FFlagA","value":"true","type":"bool"},
+             {"name":"FFlagB","value":"true","type":"bool"},
+             {"name":"FFlagC","value":"true","type":"bool"},
+             {"name":"FFlagCollide","value":"true","type":"bool"},
+             {"name":"FFlagMissing","value":"true","type":"bool"}]
+            """);
+
+        var report = svc.Inspect(flags);
+
+        Assert.True(report.Attached);
+        Assert.Equal(5, report.Total);
+        Assert.Equal(2, report.Ready);
+        Assert.Equal(1, report.Blacklisted);
+        Assert.Equal(1, report.NoOffset);
+        Assert.Equal(1, report.Collision);
+        Assert.Empty(mem.Wrote);          // preflight is read-only
+    }
+
+    [Fact]
+    public async Task ReadCurrent_reports_the_value_actually_in_memory()
+    {
+        using var offsets = new Core.Offsets.OffsetManager(
+            cachePath: Path.Combine(Path.GetTempPath(),
+                "zox-read-" + Guid.NewGuid() + ".json"));
+        Assert.True(offsets.ImportText("uintptr_t FFlagRead = 0x1;", out _));
+
+        var mem = new FakeMemory(@base: (nuint)0x140000000, size: 0x10000)
+            .With(0x1, new byte[8]);
+        using var svc = new InjectionService(offsets, mem, null, () => 4242);
+        var flags = FlagsImporter.Parse("""{"FFlagRead":"true"}""");
+
+        await svc.InjectAsync(flags);
+
+        Assert.Equal("true", svc.ReadCurrent(flags[0]));
+    }
+
+    [Fact]
+    public async Task UndoOne_restores_only_the_selected_flag_and_keeps_the_other_baseline()
+    {
+        using var offsets = new Core.Offsets.OffsetManager(
+            cachePath: Path.Combine(Path.GetTempPath(),
+                "zox-one-undo-" + Guid.NewGuid() + ".json"));
+        Assert.True(offsets.ImportText("""
+            uintptr_t FFlagOne = 0x1;
+            uintptr_t FFlagTwo = 0x2;
+            """, out _));
+
+        var mem = new FakeMemory(@base: (nuint)0x140000000, size: 0x10000)
+            .With(0x1, new byte[8])
+            .With(0x2, new byte[8]);
+        using var svc = new InjectionService(offsets, mem, null, () => 4242);
+        var flags = FlagsImporter.Parse("""
+            {"FFlagOne":"true","FFlagTwo":"true"}
+            """);
+
+        await svc.InjectAsync(flags);
+        Assert.True(svc.HasUndoFor(flags[0]));
+        Assert.True(svc.HasUndoFor(flags[1]));
+
+        Assert.True(await svc.UndoOneAsync(flags[0]));
+
+        Assert.Equal("false", svc.ReadCurrent(flags[0]));
+        Assert.Equal("true", svc.ReadCurrent(flags[1]));
+        Assert.False(svc.HasUndoFor(flags[0]));
+        Assert.True(svc.HasUndoFor(flags[1]));
+    }
+
+    /// <summary>
     /// A fake ProcessMemory so the service's attach/guard/write ladder runs
     /// without a real Roblox under test.
     /// </summary>
@@ -236,6 +368,10 @@ public class InjectionStatusLadderTests
 
         public List<(nuint addr, byte[] data)> Wrote { get; } = new();
 
+        /// <summary>Mutable so a test can simulate Roblox exiting and a new
+        /// client taking its place without a real process table.</summary>
+        public uint CurrentPid { get; set; } = 1;
+
         public FakeMemory(nuint @base, uint size)
         {
             _base = @base;
@@ -247,6 +383,10 @@ public class InjectionStatusLadderTests
             _mem[_base + offset] = bytes;
             return this;
         }
+
+        /// <summary>Overwrite bytes as if a new client started with its own memory.</summary>
+        public void WriteRaw(nuint offset, byte[] bytes) =>
+            _mem[_base + offset] = bytes;
 
         public override bool Attach(uint pid, int retries = 3)
         {
@@ -262,7 +402,7 @@ public class InjectionStatusLadderTests
 
         public override bool IsAlive() => true;
 
-        public override uint Pid => 1;
+        public override uint Pid => CurrentPid;
 
         public override byte[]? Read(nuint address, int size)
         {

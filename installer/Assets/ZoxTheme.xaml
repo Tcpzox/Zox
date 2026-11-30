@@ -77,7 +77,7 @@
   <!-- ==================================================================
        MATERIALS + TYPE — the "premium" layer, added 2026-10-02 on screen 0.
 
-       The owner asked for a minimal, Apple-like, premium look app-wide. The
+       The design asked for a minimal, Apple-like, premium look app-wide. The
        rule that makes that work is MATERIALS OVER BORDERS: a macOS surface is
        a translucent white film that catches light, not an outlined box. The
        old action cards were three hard 1px violet rectangles, which is the
@@ -104,7 +104,7 @@
   <SolidColorBrush x:Key="ZoxSurfaceProminentFillActive" Color="#0F0FFFFF" />
 
   <!-- Edges. Definition without a frame. Raised from 10% to 15% after the
-       owner looked at pass 2: at 10% over a scrimmed skin the cards had no
+       review looked at pass 2: at 10% over a scrimmed skin the cards had no
        readable edge at all and the row read as floating text. 15% is the
        point where the surface separates without becoming an outline. -->
   <SolidColorBrush x:Key="ZoxSurfaceEdge" Color="#26FFFFFF" />         <!-- 15% -->
@@ -169,13 +169,12 @@
   <CornerRadius x:Key="ZoxRadiusSmall">10</CornerRadius>
 
   <!-- ==================================================================
-       THE GLASS RECIPE, borrowed from a real reference.
+       THE GLASS RECIPE.
 
-       The owner named https://projectreal.gg as the quality bar after five
-       redesign passes of this hub were rejected. Its surfaces are not a flat
-       translucent film - they are FOUR stacked treatments, and the same
-       combination appears 91 times on that page, which is why it reads as a
-       considered system rather than decoration:
+       The quality bar was set after five redesign passes of this hub were
+       rejected. The surfaces are not a flat translucent film - they are FOUR
+       stacked treatments, which is why they read as a considered system
+       rather than decoration:
 
          base      rgba(0,0,0,0.72)
          film      linear-gradient(white 8.6% -> white 4.3%)   brighter at top
@@ -244,7 +243,7 @@
 
        This style used to be documented as the "+ Page" heading, and every page
        carried a literal "+" in front of its name ("+ Home", "+ Presets"). The
-       owner read it as a typo rather than a style, and it was one: the sign
+       review read it as a typo rather than a style, and it was one: the sign
        points at nothing, it is not in the reference's sidebar or its type
        ladder, and on Home it sat before the word rather than the design doing
        anything with it. The pages now spell their own names. This style is the
@@ -309,7 +308,7 @@
 
   <!-- ==================================================================
        DATA-GRID PIECES. The two flag tables were built on WPF-UI's stock
-       DataGrid, and the owner flagged both in one pass: the rows were
+       DataGrid, and the design flagged both in one pass: the rows were
        full-height blue blocks (the stock checked box is a saturated 22px
        fill behind the glyph) and the per-row buttons read as "ugly icons".
        These styles are the fix, shared by both tables so they stay in step.
@@ -320,7 +319,7 @@
        Recolouring WPF's CheckBox properly means REPLACING its template -
        foreground tricks cannot get rid of the stock chrome. This one is a
        rounded square that rests as a faint edge and fills with the brand
-       accent when checked, the way the reference apps draw selection. -->
+       accent when checked, the way the other apps draw selection. -->
   <Style x:Key="ZoxGridCheck" TargetType="CheckBox">
     <Setter Property="Width" Value="18" />
     <Setter Property="Height" Value="18" />
@@ -467,7 +466,7 @@
 
   <!-- The DataGrid itself is left to WPF-UI's implicit style (its chrome is
        already dark and themes the selection correctly); only the pieces the
-       owner called ugly — the tick boxes and the row buttons — are restyled
+       review called ugly — the tick boxes and the row buttons — are restyled
        above. If a row-hover tint is ever wanted, it goes on DataGridRow
        WITH a new ControlTemplate, not a bare Background setter: the stock
        template hard-codes its alt-row brush, so a bare setter either does

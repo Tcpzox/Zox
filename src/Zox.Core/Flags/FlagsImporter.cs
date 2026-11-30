@@ -357,8 +357,10 @@ public sealed class FlagStore
     }
 
     /// <summary>Add or update by name, keeping the existing order.
-    /// Returns the number actually changed or added.</summary>
-    public int Merge(IEnumerable<FlagEntry> incoming)
+    /// Returns the number actually changed or added.
+    /// <paramref name="overwriteExisting"/> false keeps the value already in the
+    /// list when a name collides; new flags are added either way.</summary>
+    public int Merge(IEnumerable<FlagEntry> incoming, bool overwriteExisting = true)
     {
         int changed = 0;
         foreach (var entry in incoming)
@@ -375,6 +377,9 @@ public sealed class FlagStore
 
             if (existing.Value != entry.Value || existing.Type != entry.Type)
             {
+                if (!overwriteExisting)
+                    continue;
+
                 existing.Value = entry.Value;
                 existing.Type = entry.Type;
                 existing.Status = FlagStatus.Pending;   // needs re-injecting
@@ -382,6 +387,37 @@ public sealed class FlagStore
             }
         }
         return changed;
+    }
+
+    /// <summary>
+    /// The incoming entries that would CHANGE an existing flag: same name, but a
+    /// different value or type. Empty when the merge collides with nothing, which
+    /// is what makes "overwrite the values you already have?" worth asking only
+    /// when it actually matters.
+    /// </summary>
+    public List<FlagEntry> MergeConflicts(IEnumerable<FlagEntry> incoming)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var conflicts = new List<FlagEntry>();
+
+        foreach (var entry in incoming)
+        {
+            // One question per name: a duplicate inside the incoming list is
+            // one conflict, not two.
+            if (!seen.Add(entry.Name))
+                continue;
+
+            var existing = Flags.FirstOrDefault(
+                f => string.Equals(f.Name, entry.Name, StringComparison.OrdinalIgnoreCase));
+
+            if (existing is not null
+                && (existing.Value != entry.Value || existing.Type != entry.Type))
+            {
+                conflicts.Add(entry);
+            }
+        }
+
+        return conflicts;
     }
 
     public void Clear() => Flags = [];

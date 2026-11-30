@@ -85,7 +85,7 @@
 
           <!-- Version: machine-facing, so mono. No rule under it: a 40px
                hairline that matched nothing read as a stray underline on the
-               version text (the owner flagged it as a rendering glitch). -->
+               version text (the user flagged it as a rendering glitch). -->
           <TextBlock x:Name="VersionText" Text="Version 0.0.0"
                      HorizontalAlignment="Center" Margin="0,12,0,0"
                      Style="{StaticResource ZoxMonoSmall}" />
@@ -113,8 +113,12 @@
         </StackPanel>
       </Grid>
 
-      <!-- ============ PRIMARY ACTION ============ -->
-      <StackPanel HorizontalAlignment="Center" Margin="0,20,0,0">
+      <!-- ============ PRIMARY ACTION ============
+           Force close sits beside Launch and is only drawn while a client is
+           running (see UpdateSourceRow). That is the one moment it means
+           anything, and it explains itself next to the button whose launch
+           that background client is blocking. -->
+      <StackPanel HorizontalAlignment="Center" Margin="0,20,0,0" Orientation="Horizontal">
         <ui:Button x:Name="CardLaunch" Style="{StaticResource ZoxButtonPrimary}"
                    Width="240" Height="44"
                    Click="OnLaunch" ToolTip="Start Roblox from the selected source">
@@ -124,6 +128,18 @@
             <TextBlock Text="Launch Roblox" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"
                        Margin="10,0,0,0"
                        Foreground="{StaticResource ZoxPrimaryActionTextBrush}" />
+          </StackPanel>
+        </ui:Button>
+
+        <ui:Button x:Name="CardCloseRoblox" Style="{StaticResource ZoxButtonSecondary}"
+                   Height="44" Padding="16,0" MinWidth="0" Margin="10,0,0,0"
+                   VerticalAlignment="Center" Visibility="Collapsed"
+                   Click="OnForceCloseRoblox"
+                   ToolTip="End the Roblox running in the background, so Launch can start a fresh one"
+                   AutomationProperties.Name="Force close Roblox">
+          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <ui:SymbolIcon Symbol="Dismiss16" FontSize="16" VerticalAlignment="Center" />
+            <TextBlock Text="Force close" FontSize="13" VerticalAlignment="Center" Margin="8,0,0,0" />
           </StackPanel>
         </ui:Button>
       </StackPanel>
@@ -202,7 +218,7 @@
 
           <!-- One TextBlock, not a dot shape beside a label: a 6px Ellipse
                centred against a 17px line box drifts up to a device pixel at
-               fractional DPI (the owner saw it sitting low). Runs share one
+               fractional DPI (the user saw it sitting low). Runs share one
                baseline, so the dot is centred by the font itself on every
                display. -->
           <TextBlock x:Name="StatusRow" Margin="0,10,0,0"

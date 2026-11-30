@@ -10,7 +10,7 @@ things that have actually gone wrong in this codebase before:
   * is there text-sized detail at all, or did a template silently render nothing
 
     pwsh -NoProfile -File tools/capture-window.ps1
-    python tools/inspect-shot.py reference/shots/*.png
+    python tools/inspect-shot.py artifacts/shots/*.png
     python tools/inspect-shot.py shot.png --map        # ASCII luminance map
     python tools/inspect-shot.py shot.png --rect 20,300,600,60
 

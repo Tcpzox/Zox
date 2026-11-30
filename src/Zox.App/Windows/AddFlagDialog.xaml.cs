@@ -11,7 +11,7 @@ namespace Zox.App.Windows;
 ///
 /// The list could already be built by importing a file or pasting JSON, but
 /// there was no way to type a single flag — which is what you do when a
-/// friend gives you one name over voice, or you are chasing one specific
+/// someone gives you one name over voice, or you are chasing one specific
 /// engine switch. The dialog validates the prefix up front because a name
 /// without one has no offset and no type, so accepting it would only produce
 /// a row that can never be injected.
@@ -58,7 +58,8 @@ public partial class AddFlagDialog : FluentWindow
         else if (!known)
         {
             NameHint.Text = "No known prefix — use FFlag/DFFlag/SFFlag, FInt/DFInt/SFInt, " +
-                            "FString/DFString/SFString or FLog/DFLog/SFLog.";
+                            "FFloat/DFFloat/SFFloat, FString/DFString/SFString or " +
+                            "FLog/DFLog/SFLog.";
             NameHint.Foreground = StatusPaletteBrushes.Failure;
         }
         else

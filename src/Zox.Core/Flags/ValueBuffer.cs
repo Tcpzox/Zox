@@ -158,6 +158,39 @@ public static class ValueBuffer
         }
     }
 
+    /// <summary>
+    /// Human-readable form of the bytes currently at a flag address, for the
+    /// "value differs" detail Verify shows. Read-only: this never builds a
+    /// write buffer and never runs the write guards.
+    /// </summary>
+    public static string Describe(byte[] bytes, string ftype)
+    {
+        if (bytes.Length == 0)
+            return "empty";
+
+        switch (ftype)
+        {
+            case "bool":
+                foreach (byte b in bytes)
+                {
+                    if (b != 0)
+                        return "true";
+                }
+                return "false";
+            case "int" when bytes.Length >= 4:
+                return BitConverter.ToInt32(bytes, 0)
+                    .ToString(System.Globalization.CultureInfo.InvariantCulture);
+            case "float" when bytes.Length >= 4:
+                return BitConverter.Int32BitsToSingle(BitConverter.ToInt32(bytes, 0))
+                    .ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+            default:
+                int end = Array.IndexOf(bytes, (byte)0);
+                if (end < 0)
+                    end = bytes.Length;
+                return System.Text.Encoding.UTF8.GetString(bytes, 0, end);
+        }
+    }
+
     private static bool TryParseInt(string s, out int value)
     {
         value = 0;

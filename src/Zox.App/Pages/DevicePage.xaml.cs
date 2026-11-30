@@ -7,9 +7,9 @@ using Zox.Core.Launch;
 namespace Zox.App.Pages;
 
 /// <summary>
-/// The Device page: your machine, as a message you could paste to a friend.
+/// The Device page: your machine, as a message you could paste into a support thread.
 ///
-/// The owner's ask: a tab that shows what device you are running and a copy
+/// The user's ask: a tab that shows what device you are running and a copy
 /// feature so you can tell others WITHOUT sharing sensitive data. So the
 /// report contains exactly five kinds of line — Windows, CPU, RAM, GPU,
 /// Roblox client — each read from a registry key or one memory-status call,

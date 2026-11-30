@@ -21,8 +21,8 @@ public readonly record struct SnapTapAction(SnapTapActionKind Kind, int VirtualK
 /// <summary>
 /// The Snap Tap rule, as a pure state machine.
 ///
-/// This is what cafali/SnapKey does — the tool the owner actually uses, and
-/// the behaviour the Settings page has been promising all along:
+/// This is what common Snap Tap utilities do, and the behaviour the Settings
+/// page has been promising all along:
 ///
 ///   hold A, press D  ->  A is RELEASED for you, D carries
 ///   release D        ->  A is PRESSED again, because you are still holding it
@@ -33,7 +33,7 @@ public readonly record struct SnapTapAction(SnapTapActionKind Kind, int VirtualK
 /// key-up, and never consulted the held-key set it was busy filling in — so
 /// the answer was always "let it through" and the hook swallowed nothing. It
 /// was a switch that saved a setting and changed no input, which is exactly
-/// the class of bug the owner asked to have hunted down.
+/// the class of bug this project treats as a defect.
 ///
 /// Keeping the rule here, away from Win32, is what makes it testable: the hook
 /// is a few lines of P/Invoke around these methods.
@@ -155,7 +155,7 @@ public sealed class SnapTapPolicy
         }
 
         // Releasing the newest key hands the input back to a key that is still
-        // held — SnapKey's "sticky keys". Skipped when the player let the
+        // held — the usual "sticky keys" behaviour. Skipped when the player let the
         // suspended key go themselves in the meantime.
         if (group.Suspended >= 0 && group.IsHeld(group.Suspended))
         {

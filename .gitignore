@@ -51,12 +51,9 @@ dist/setup-selftest.txt
 /.cloud-attachments/
 /memory/
 
-# Third-party reference material and a friend's private source code. These
-# are behavioural references for Zox.Core, not part of Zox and not ours to
-# publish. reference/DESIGN.md is Zox's own design spec and is published.
-reference/*
-!reference/DESIGN.md
-!reference/README.md
+# Third-party reference material and a friend's private source code: local
+# only, never published.
+/reference/
 
 # The owner's internal backlog, audit notes and phase plan. These stay on
 # the development machine; they are not published.
@@ -66,7 +63,6 @@ TODO.md
 /PLAN.md
 /CODEBASE.md
 /AGENTS.md
-/reference/README.md
 
 # vanta_injector.py is the Python injector being ported to C#; it is the
 # behavioural reference for Zox.Core and is deliberately NOT committed.

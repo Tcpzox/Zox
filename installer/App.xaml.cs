@@ -11,7 +11,7 @@ namespace Zox.Setup;
 ///
 /// NO DEFAULT DIALOGS. This used to pop the stock Windows MessageBox on an
 /// unhandled exception, which looked like a different program than the one
-/// the owner shipped — grey system chrome over a black Fluent window. Failures
+/// the design shipped — grey system chrome over a black Fluent window. Failures
 /// are now reported inside the window, in the same ink ladder as everything
 /// else, and always land in setup.log.
 /// </summary>

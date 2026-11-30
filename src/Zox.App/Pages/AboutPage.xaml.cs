@@ -20,8 +20,18 @@ public partial class AboutPage : UserControl
 
         VersionText.Text = AppVersion();
         RuntimeText.Text = Environment.Version.ToString();
-        DataPathText.Text = AppPaths.Instance.Root;
-        StatusText.Text = $"Log file: {AppPaths.Instance.ActiveLogFile}";
+        DataPathText.Text = App.Settings.StreamMode
+            ? "Data folder (location hidden in stream mode)"
+            : AppPaths.Instance.Root;
+        StatusText.Text = App.Settings.StreamMode
+            ? "Log file (location hidden in stream mode)"
+            : $"Log file: {AppPaths.Instance.ActiveLogFile}";
+
+        if (App.Settings.StreamMode)
+        {
+            OpenDataFolderButton.IsEnabled = false;
+            OpenLogsButton.IsEnabled = false;
+        }
     }
 
     private static string AppVersion()
@@ -40,11 +50,23 @@ public partial class AboutPage : UserControl
         return plus > 0 ? informational[..plus] : informational;
     }
 
-    private void OnOpenDataFolder(object sender, RoutedEventArgs e) =>
+    private void OnOpenDataFolder(object sender, RoutedEventArgs e)
+    {
+        if (App.Settings.StreamMode)
+        {
+            StatusText.Text = "Cannot open data folder in stream mode.";
+            return;
+        }
         OpenFolder(AppPaths.Instance.Root);
+    }
 
     private void OnOpenLogs(object sender, RoutedEventArgs e)
     {
+        if (App.Settings.StreamMode)
+        {
+            StatusText.Text = "Cannot open logs folder in stream mode.";
+            return;
+        }
         AppPaths.Instance.EnsureDirectories();
         OpenFolder(AppPaths.Instance.LogsDir);
     }

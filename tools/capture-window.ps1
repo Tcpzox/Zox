@@ -3,7 +3,7 @@
 # Usage:
 #   pwsh -NoProfile -File tools/capture-window.ps1                       # every Zox window
 #   pwsh -NoProfile -File tools/capture-window.ps1 -Title "Zox"          # only matching titles
-#   pwsh -NoProfile -File tools/capture-window.ps1 -Out reference/shots  # choose the folder
+#   pwsh -NoProfile -File tools/capture-window.ps1 -Out artifacts/shots  # choose the folder
 #
 # Why PrintWindow and not a screen grab: the app may be behind other
 # windows, on another virtual desktop, or on a machine with nobody sitting
@@ -14,7 +14,7 @@
 # TitleBar, the skin never loading) were invisible to the build and the
 # tests, so review the pixels rather than trust the code.
 #
-# Screenshots go to reference/shots/ which is NOT committed - the folder
+# Screenshots go to artifacts/shots/ which is NOT committed - the folder
 # is scratch space for a review pass, not documentation.
 #
 # PrintWindow is tried first because it captures the window even when it is
@@ -29,7 +29,7 @@
 param(
     [string]$ProcessName = "Zox",
     [string]$Title = "",
-    [string]$Out = (Join-Path (Split-Path $PSScriptRoot -Parent) "reference/shots")
+    [string]$Out = (Join-Path (Split-Path $PSScriptRoot -Parent) "artifacts/shots")
 )
 
 $ErrorActionPreference = "Stop"

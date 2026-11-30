@@ -193,4 +193,90 @@ public class FlagExporterTests
         Assert.NotEqual(FlagExporter.SuggestFileName(FlagExportKind.NotInjected), full);
         Assert.Equal("full list", FlagExporter.Label(FlagExportKind.Full));
     }
+
+    // ------------------------------------------------- name -> value shape
+
+    [Fact]
+    public void TypedListIsStillTheDefaultShape()
+    {
+        var flags = new[] { Entry("FFlagFoo", "true", FlagStatus.Ok) };
+
+        Assert.Equal(FlagExporter.ToJson(flags, FlagExportFormat.TypedList),
+            FlagExporter.ToJson(flags));
+    }
+
+    [Fact]
+    public void NameValueShapeIsOneObjectTheImporterReadsBack()
+    {
+        var flags = new[]
+        {
+            Entry("FFlagFoo", "true", FlagStatus.Ok),
+            Entry("DFIntBar", "60", FlagStatus.Ok),
+            Entry("SFStringBaz", "hello world", FlagStatus.Ok),
+        };
+
+        string json = FlagExporter.ToJson(flags, FlagExportFormat.NameValue);
+
+        Assert.StartsWith("{", json.TrimStart(), StringComparison.Ordinal);
+
+        var round = FlagsImporter.Parse(json);
+
+        Assert.Equal(3, round.Count);
+        Assert.Equal("true", round.Single(f => f.Name == "FFlagFoo").Value);
+        Assert.Equal("bool", round.Single(f => f.Name == "FFlagFoo").Type);
+        Assert.Equal("60", round.Single(f => f.Name == "DFIntBar").Value);
+        Assert.Equal("int", round.Single(f => f.Name == "DFIntBar").Type);
+        Assert.Equal("hello world", round.Single(f => f.Name == "SFStringBaz").Value);
+    }
+
+    [Fact]
+    public void NameValueShapeEscapesAValueRatherThanProducingBrokenJson()
+    {
+        var flags = new[] { Entry("SFStringFoo", "say \"hi\"", FlagStatus.Ok) };
+
+        var round = FlagsImporter.Parse(
+            FlagExporter.ToJson(flags, FlagExportFormat.NameValue));
+
+        Assert.Single(round);
+        Assert.Equal("say \"hi\"", round[0].Value);
+    }
+
+    [Fact]
+    public void NameValueShapeKeepsTheFirstOccurrenceOfARepeatedName()
+    {
+        // An object cannot carry the same property twice and mean two things;
+        // the first spelling wins, the same as a clipboard copy does.
+        var flags = new[]
+        {
+            Entry("FFlagFoo", "true", FlagStatus.Ok),
+            Entry("fflagfoo", "false", FlagStatus.Ok),
+        };
+
+        var round = FlagsImporter.Parse(
+            FlagExporter.ToJson(flags, FlagExportFormat.NameValue));
+
+        Assert.Single(round);
+        Assert.Equal("FFlagFoo", round[0].Name);
+        Assert.Equal("true", round[0].Value);
+    }
+
+    [Fact]
+    public void NameValueHasItsOwnFileNameSoAnExportCannotOverwriteTheTypedOne()
+    {
+        string typed = FlagExporter.SuggestFileName(
+            FlagExportKind.Full, FlagExportFormat.TypedList);
+        string simple = FlagExporter.SuggestFileName(
+            FlagExportKind.Full, FlagExportFormat.NameValue);
+
+        Assert.NotEqual(typed, simple);
+        Assert.EndsWith("-simple.json", simple, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void EachFormatHasItsOwnLabelForTheStatusLine()
+    {
+        Assert.NotEqual(
+            FlagExporter.FormatLabel(FlagExportFormat.TypedList),
+            FlagExporter.FormatLabel(FlagExportFormat.NameValue));
+    }
 }

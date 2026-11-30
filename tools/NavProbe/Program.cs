@@ -456,7 +456,7 @@ internal static class Program
     /// <summary>
     /// The launcher hub, measured off-screen.
     ///
-    /// This exists because of a real bug the owner found by clicking: a picker
+    /// This exists because of a real bug the design found by clicking: a picker
     /// that appeared on click grew the bottom row, the centre row ran out of
     /// height, and the top of the ZOX wordmark was sheared off. Build, tests
     /// and every screenshot at rest were green throughout.
@@ -974,7 +974,7 @@ internal static class Program
     /// does not decode, Background stays null, and Bind collapses the image. An
     /// early version of this capture came out as a flat 54%-pure-black rectangle
     /// for exactly that reason, where the live window
-    /// (reference/shots/Zox-*.png) has no pure black in it at all.
+    /// (a capture taken with tools/capture-window.ps1) has no pure black in it at all.
     ///
     /// Extracting it to a temp file and pointing the settings at that file keeps
     /// the real path - resolution, the missing-file fallback, and the
@@ -1081,13 +1081,13 @@ internal static class Program
     /// Measure the hub with its real window chrome, then optionally render it.
     ///
     /// The caption buttons only exist after Show(), so every prior off-screen
-    /// capture was blind to the one row the owner actually complained about
+    /// capture was blind to the one row the design actually complained about
     /// ("the header items are off center"). The window is positioned far off
     /// the desktop rather than hidden: a hidden window gets no layout pass.
     /// </summary>
     /// <summary>
     /// Mini mode with a real HWND, to check that the size in the XAML is the
-    /// size the user gets (the owner's screenshot showed dead space below the
+    /// size the user gets (the design's screenshot showed dead space below the
     /// button).
     /// </summary>
     /// <summary>
@@ -1112,6 +1112,12 @@ internal static class Program
                 "ValueInputDialog" => new ValueInputDialog("FFlagDebugDisplayFPS", "bool", "true"),
                 _ => throw new ArgumentException($"unknown dialog '{name}'"),
             };
+
+            // The caller always fills these before ShowDialog; measuring the
+            // dialog with three blank description lines understates its real
+            // height and hides a clipped action row.
+            if (dialog is ExportFlagsDialog export)
+                export.SetCounts(full: 46, working: 12, notInjected: 34);
 
             dialog.WindowStartupLocation = WindowStartupLocation.Manual;
             dialog.Left = -4000;
@@ -1194,7 +1200,7 @@ internal static class Program
         {
             App.Settings.BackgroundImagePath = artwork;
             App.Settings.AppearanceMode = ZoxSettings.AppearanceModes.Image;
-            // Review the artwork at the strength the owner reviews it: 100%, no blur.
+            // Review the artwork at the strength the design reviews it: 100%, no blur.
             // The settings defaults (35%, 20px) are for a fresh install, not a look.
             if (fullStrength)
             {
@@ -1354,6 +1360,22 @@ internal static class Program
                 Console.WriteLine(fits
                     ? "PASS: the mini block sits fully between the title bar and the bottom edge."
                     : "FAIL: the mini block is clipped by the title bar or the window edge.");
+
+                // Mini mode's memory claim, measured rather than asserted. This is
+                // the app's own WorkingSet.Trim path (via reflection, it is internal)
+                // on the real CompactWindow: whatever it prints is the floor this
+                // WPF process can honestly reach, not the number we would like.
+                var trim = typeof(CompactWindow).Assembly.GetType("Zox.App.WorkingSet")
+                    ?.GetMethod("Trim", System.Reflection.BindingFlags.Public |
+                                       System.Reflection.BindingFlags.Static);
+                var self = System.Diagnostics.Process.GetCurrentProcess();
+                long before = self.WorkingSet64;
+                trim?.Invoke(null, null);
+                self.Refresh();
+                long after = self.WorkingSet64;
+                Console.WriteLine($"  memory    : working set {before / 1048576} MB -> {after / 1048576} MB" +
+                                  $"  (private {self.PrivateMemorySize64 / 1048576} MB)" +
+                                  (trim is null ? "  [trim not found]" : ""));
             }
 
             if (path is not null)
@@ -1670,7 +1692,11 @@ internal static class Program
         var goTo = typeof(MainWindow).GetMethod("GoToPage",
             BindingFlags.NonPublic | BindingFlags.Instance);
         goTo?.Invoke(window, new object[] { page });
-        PumpDispatcher();
+        // ToggleSwitch moves its thumb with a storyboard, and a storyboard
+        // needs wall-clock ticks before RenderTargetBitmap sees the new
+        // position. One PumpDispatcher captured every switch at its OLD
+        // position, which is a screenshot that lies about state.
+        PumpFor(400);
         root.UpdateLayout();
 
         // Loaded is a DIRECT event: raising it on the window does nothing for a
@@ -1834,6 +1860,7 @@ internal static class Program
             grid.EnableColumnVirtualization = false;
             root.UpdateLayout();
         }
+
 
         FrameworkElement? target = FindByName<FrameworkElement>(root, elementName);
 

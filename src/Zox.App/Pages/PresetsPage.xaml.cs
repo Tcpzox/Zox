@@ -38,12 +38,67 @@ public partial class PresetsPage : UserControl
         Refresh();
     }
 
+    // ------------------------------------------------------------- pack
+
+    /// <summary>
+    /// Merge the shipped pack into the flag list.
+    ///
+    /// Merge, not replace: the user's own flags are why they opened this page,
+    /// and silently dropping them to install a preset is the same data-loss
+    /// shape the preset buttons already avoid. The confirmation names the count
+    /// and says that same-named values are overwritten, because that part IS
+    /// destructive.
+    /// </summary>
+    private void OnApplyPack(object sender, RoutedEventArgs e)
+    {
+        FlagPack pack = BuiltInPacks.All[0];
+
+        bool confirmed = ConfirmDialog.Ask(
+            this,
+            $"Merge {pack.Flags.Count} flags from the {pack.Name} into your flag list?\n\n"
+                + "Nothing already in your list is removed.",
+            pack.Name);
+
+        if (!confirmed)
+        {
+            StatusText.Text = "Cancelled. Your flag list is unchanged.";
+            return;
+        }
+
+        // Same name, different value is the user's call, not the pack's.
+        if (!MergePrompt.Confirm(this, _flags, pack.Flags,
+                out bool overwrite, out var conflicts))
+        {
+            StatusText.Text = "Cancelled. Your flag list is unchanged.";
+            return;
+        }
+
+        int changed = _flags.Merge(pack.Flags, overwrite);
+
+        if (!_flags.Save())
+        {
+            StatusText.Text = "Merged in memory, but the flag file could not be written.";
+            App.Log.Error($"presets: pack {pack.Id} merged but save failed");
+            return;
+        }
+
+        App.Log.Info($"presets: merged pack {pack.Id} ({changed} changed)");
+        Refresh();
+        StatusText.Text = $"Merged {pack.Name}: {changed} flag(s) added or updated."
+            + MergePrompt.DescribeKept(overwrite, conflicts);
+        ToastHost.Show(StatusText.Text, ToastKind.Ok);
+    }
+
     // ------------------------------------------------------------- list
 
     private void OnRefresh(object sender, RoutedEventArgs e) => Refresh();
 
     private void Refresh()
     {
+        FlagPack pack = BuiltInPacks.All[0];
+        PackTitle.Text = pack.Name;
+        PackDetail.Text = pack.Description;
+
         var rows = new List<PresetRow>();
 
         foreach (string name in _presets.List())
@@ -140,7 +195,19 @@ public partial class PresetsPage : UserControl
             return;
         }
 
-        int changed = merge ? _flags.Merge(entries) : _flags.Import(entries);
+        // Merge only: same-named flags with a different value are the user's call.
+        bool overwrite = true;
+        IReadOnlyList<FlagEntry> conflicts = [];
+        if (merge && !MergePrompt.Confirm(this, _flags, entries,
+                out overwrite, out conflicts))
+        {
+            StatusText.Text = "Load cancelled. Your flag list is unchanged.";
+            return;
+        }
+
+        int changed = merge
+            ? _flags.Merge(entries, overwrite)
+            : _flags.Import(entries);
 
         if (!_flags.Save())
         {
@@ -151,6 +218,7 @@ public partial class PresetsPage : UserControl
         Refresh();
         StatusText.Text = merge
             ? $"Merged {changed:N0} flag(s) from {row.Name}."
+                + MergePrompt.DescribeKept(overwrite, conflicts)
             : $"Loaded {changed:N0} flag(s) from {row.Name}. Your list was replaced.";
         ToastHost.Show(StatusText.Text, ToastKind.Ok);
     }
@@ -199,7 +267,7 @@ public partial class PresetsPage : UserControl
         if (!ConfirmDialog.Ask(this,
                 "Import flags, presets, offsets and settings from the Python " +
                 "injector? Your current flag list will be REPLACED by the imported one.",
-                "Import from Vanta"))
+                "Import from Python injector"))
         {
             return;
         }
@@ -213,7 +281,7 @@ public partial class PresetsPage : UserControl
         Refresh();
         UpdateVantaDetail(report);
 
-        App.Log.Info($"vanta: import — {report.Summary}");
+        App.Log.Info($"python-injector: import — {report.Summary}");
         StatusText.Text = report.Summary;
         ToastHost.Show(report.Summary, ToastKind.Ok);
     }

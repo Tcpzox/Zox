@@ -6,7 +6,7 @@ using Zox.Core.Flags;
 namespace Zox.App.Windows;
 
 /// <summary>
-/// The paste-JSON dialog (reference/DESIGN.md "Window P").
+/// The paste-JSON dialog.
 ///
 /// It used to be a bare <see cref="Window"/> with hand-picked hex colours and
 /// no preview: Apply ran a strict parse and answered "that didn't parse as a
