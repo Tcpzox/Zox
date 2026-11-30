@@ -9,7 +9,7 @@ Not affiliated with Roblox Corporation.
 ---
 
 
-## Unreleased — choose the export shape, and a Listfix tab for the crashing flag
+## 0.1.1 — choose the export shape, and a Listfix tab for the crashing flag
 
 **Export asks for a file shape now, not just a scope.** The same dialog offers
 **Zox JSON** — the array of name, value and type Zox already wrote — or **Name

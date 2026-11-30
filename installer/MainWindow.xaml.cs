@@ -484,8 +484,8 @@ public partial class MainWindow : FluentWindow
 
         key.SetValue("DisplayName", "Zox");
         key.SetValue("DisplayVersion", File.Exists(Path.Combine(InstallDir, InstallExeName))
-            ? FileVersionInfo.GetVersionInfo(Path.Combine(InstallDir, InstallExeName)).ProductVersion ?? "0.1.0"
-            : "0.1.0");
+            ? FileVersionInfo.GetVersionInfo(Path.Combine(InstallDir, InstallExeName)).ProductVersion ?? "0.1.1"
+            : "0.1.1");
         key.SetValue("Publisher", "Zox");
         key.SetValue("InstallLocation", InstallDir);
         key.SetValue("DisplayIcon", Path.Combine(InstallDir, InstallExeName));

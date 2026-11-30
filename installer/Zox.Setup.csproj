@@ -39,7 +39,7 @@
     <RootNamespace>Zox.Setup</RootNamespace>
     <AssemblyName>Zox.Setup</AssemblyName>
 
-    <Version>0.1.0</Version>
+    <Version>0.1.1</Version>
     <Product>Zox</Product>
     <Description>Zox installer and uninstaller</Description>
     <AssemblyTitle>Zox Setup</AssemblyTitle>
