@@ -1,0 +1,167 @@
+<UserControl x:Class="Zox.App.Pages.UnfairPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
+
+  <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="{StaticResource PageMargin}">
+    <StackPanel MaxWidth="900" HorizontalAlignment="Stretch" Margin="0,0,0,24">
+
+      <TextBlock Style="{StaticResource ZoxPageHeading}" Text="Unfair" />
+      <TextBlock Style="{StaticResource ZoxPageSubtitle}"
+                 Text="Input that plays differently to everyone else. Both switches work in any window, not just this one, and both pass the keys you press through to the game unchanged." />
+
+      <!-- ===================== SNAP TAP ===================== -->
+      <StackPanel Margin="0,24,0,0">
+        <TextBlock Style="{StaticResource ZoxSectionLabel}" Text="Snap Tap" />
+
+        <Border Style="{StaticResource ZoxCard}" Margin="0,8,0,0">
+          <StackPanel>
+
+            <Grid Margin="20,14">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Snap Tap" />
+                <TextBlock Style="{StaticResource ZoxRowDescription}"
+                           Text="Hold A and press D: A is released for you so the turn is instant, and it comes back when you let D go." />
+              </StackPanel>
+              <ui:ToggleSwitch x:Name="SnapTapToggle" Grid.Column="1"
+                               VerticalAlignment="Center"
+                               Checked="OnSnapTapChanged" Unchecked="OnSnapTapChanged"
+                               AutomationProperties.Name="Snap Tap" />
+            </Grid>
+            <Border Style="{StaticResource ZoxDivider}" Margin="20,0" />
+
+            <Grid Margin="20,14">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Priority" />
+                <TextBlock Style="{StaticResource ZoxRowDescription}"
+                           Text="What wins while two paired keys are held." />
+              </StackPanel>
+              <ComboBox Grid.Column="1" x:Name="SnapTapPriorityCombo" Width="210"
+                        VerticalAlignment="Center"
+                        Style="{StaticResource ZoxComboBox}"
+                        SelectionChanged="OnSnapTapPriorityChanged"
+                        ToolTip="What wins while two paired keys are held" />
+            </Grid>
+            <Border Style="{StaticResource ZoxDivider}" Margin="20,0" />
+
+            <Grid Margin="20,14">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Key groups" />
+                <TextBlock Style="{StaticResource ZoxRowDescription}"
+                           Text="Comma-separated groups; keys inside a group pair with each other." />
+              </StackPanel>
+              <ui:TextBox Grid.Column="1" x:Name="SnapTapGroupsBox" Width="210"
+                          VerticalAlignment="Center"
+                          Style="{StaticResource ZoxTextBox}"
+                          LostFocus="OnSnapTapGroupsChanged"
+                          ToolTip="Comma-separated groups, e.g. A D, W S" />
+            </Grid>
+
+          </StackPanel>
+        </Border>
+
+        <TextBlock Style="{StaticResource ZoxCaption}" Margin="0,10,0,0" TextWrapping="Wrap"
+                   Text="Keys are read from your keyboard layout, so on AZERTY you type Q D / Z S and bind the keys you actually press. A hook that sees no key change does nothing, which is why this is off until you want it." />
+      </StackPanel>
+
+      <!-- ===================== AUTO CLICKER ===================== -->
+      <StackPanel Margin="0,24,0,0">
+        <TextBlock Style="{StaticResource ZoxSectionLabel}" Text="Auto clicker" />
+
+        <Border Style="{StaticResource ZoxCard}" Margin="0,8,0,0">
+          <StackPanel>
+
+            <Grid Margin="20,14">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Auto clicker" />
+                <TextBlock Style="{StaticResource ZoxRowDescription}"
+                           Text="Click the left mouse button where the cursor is, at the rate below. Nothing happens until you press the hotkey." />
+              </StackPanel>
+              <ui:ToggleSwitch x:Name="ClickerToggle" Grid.Column="1"
+                               VerticalAlignment="Center"
+                               Checked="OnClickerChanged" Unchecked="OnClickerChanged"
+                               AutomationProperties.Name="Auto clicker" />
+            </Grid>
+            <Border Style="{StaticResource ZoxDivider}" Margin="20,0" />
+
+            <Grid Margin="20,14">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Hotkey" />
+                <TextBlock Style="{StaticResource ZoxRowDescription}"
+                           Text="Click the box and press the key you want to use." />
+              </StackPanel>
+              <ui:TextBox Grid.Column="1" x:Name="HotkeyBox" Width="210"
+                          VerticalAlignment="Center" IsReadOnly="True"
+                          Style="{StaticResource ZoxTextBox}"
+                          PreviewKeyDown="OnHotkeyKeyDown"
+                          ToolTip="Focus this box and press a key to bind it" />
+            </Grid>
+            <Border Style="{StaticResource ZoxDivider}" Margin="20,0" />
+
+            <Grid Margin="20,14">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Mode" />
+                <TextBlock Style="{StaticResource ZoxRowDescription}"
+                           Text="Press to start and press again to stop, or click only for as long as the hotkey is held." />
+              </StackPanel>
+              <ComboBox Grid.Column="1" x:Name="ModeCombo" Width="210"
+                        VerticalAlignment="Center"
+                        Style="{StaticResource ZoxComboBox}"
+                        SelectionChanged="OnModeChanged"
+                        ToolTip="How the hotkey starts and stops the clicker" />
+            </Grid>
+            <Border Style="{StaticResource ZoxDivider}" Margin="20,0" />
+
+            <Grid Margin="20,14">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Clicks per second" />
+                <TextBlock Style="{StaticResource ZoxRowDescription}"
+                           Text="Between 1 and 20. Faster is not smoother — the game drops clicks it cannot keep up with." />
+              </StackPanel>
+              <ui:NumberBox Grid.Column="1" x:Name="CpsBox" Width="120"
+                            Minimum="1" Maximum="20" VerticalAlignment="Center"
+                            SpinButtonPlacementMode="Hidden"
+                            Style="{StaticResource ZoxNumberBox}"
+                            LostFocus="OnCpsChanged" />
+            </Grid>
+
+          </StackPanel>
+        </Border>
+
+        <TextBlock x:Name="ClickerStatusText" Style="{StaticResource ZoxCaption}"
+                   Margin="0,10,0,0" TextWrapping="Wrap" Text="Off." />
+        <TextBlock x:Name="SaveStatusText" Style="{StaticResource ZoxCaption}"
+                   Margin="0,4,0,0" TextWrapping="Wrap" />
+      </StackPanel>
+
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

@@ -269,6 +269,7 @@ public partial class MainWindow : FluentWindow
             "FlagEditor" => PageUri("FlagEditorPage"),
             "Logs" => PageUri("LogsPage"),
             "Device" => PageUri("DevicePage"),
+            "Unfair" => PageUri("UnfairPage"),
             "Tweaks" => PageUri("TweaksPage"),
             _ => PageUri("PlaceholderPage"),
         };

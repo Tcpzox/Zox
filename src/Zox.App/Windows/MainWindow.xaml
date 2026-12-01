@@ -160,6 +160,8 @@
                                 Icon="{ui:SymbolIcon Symbol=Wrench20}" />
         <ui:NavigationViewItem Content="Device" TargetPageTag="Device"
                                 Icon="{ui:SymbolIcon Symbol=Desktop20}" />
+        <ui:NavigationViewItem Content="Unfair" TargetPageTag="Unfair"
+                                Icon="{ui:SymbolIcon Symbol=CursorClick24}" />
         <ui:NavigationViewItem Content="Logs" TargetPageTag="Logs"
                                 Icon="{ui:SymbolIcon Symbol=DocumentText20}" />
         <ui:NavigationViewItem Content="Updates" TargetPageTag="Updates"

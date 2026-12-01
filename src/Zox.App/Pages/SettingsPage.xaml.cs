@@ -79,7 +79,6 @@ public partial class SettingsPage : UserControl
         // ZoxSettings.Normalize would reject on the next save.
         FillPriorityCombo();
         FillCleanerAgeCombo();
-        FillSnapTapPriorityCombo();
         ChannelCombo.ItemsSource = DeploymentChannel.All
             .Select(DeploymentChannel.Label)
             .ToList();
@@ -103,7 +102,7 @@ public partial class SettingsPage : UserControl
                      DisableBackgroundWindowToggle, DisableCrashHandlerToggle,
                      LaunchFlagsToggle,
                      CleanerCacheToggle, CleanerLogsToggle, CleanerZoxLogsToggle,
-                     SnapTapToggle, PreferVersionToggle, FpsUncapToggle, StreamModeToggle,
+                     PreferVersionToggle, FpsUncapToggle, StreamModeToggle,
                      DiscordPresenceToggle,
                  })
         {
@@ -118,7 +117,7 @@ public partial class SettingsPage : UserControl
                  {
                      ProxyDelayBox, WriteDelayBox, BatchSizeBox,
                      ReassertIntervalBox, AnimationDurationBox,
-                     SnapTapGroupsBox, FpsUncapTargetBox,
+                     FpsUncapTargetBox,
                  })
         {
             box.LostFocus += (_, _) => MarkDirty();
@@ -229,7 +228,6 @@ public partial class SettingsPage : UserControl
         CleanerCacheToggle.IsChecked = s.CleanerCache;
         CleanerLogsToggle.IsChecked = s.CleanerLogs;
         CleanerZoxLogsToggle.IsChecked = s.CleanerZoxLogs;
-        SnapTapToggle.IsChecked = s.SnapTapEnabled;
         FpsUncapToggle.IsChecked = s.FpsUncapEnabled;
         FpsUncapTargetBox.Value = s.FpsUncapTarget;
         UpdateFpsUncapVisibility();
@@ -247,7 +245,6 @@ public partial class SettingsPage : UserControl
         // which looks like the control is broken.
         SelectByContent(PriorityCombo, s.RobloxPriority);
         SelectByContent(CleanerAgeCombo, s.CleanerMaxAge);
-        SelectByContent(SnapTapPriorityCombo, s.SnapTapPriority);
         SelectByContent(ChannelCombo, DeploymentChannel.Label(s.RobloxChannel));
 
         DiscordPresenceToggle.IsChecked = s.DiscordPresenceEnabled;
@@ -255,8 +252,6 @@ public partial class SettingsPage : UserControl
         UpdatePlayTimeText();
 
         SelectByContent(LogsFilterCombo, ZoxSettings.LogFilterLabel(s.LogsFilter));
-
-        SnapTapGroupsBox.Text = s.SnapTapKeyGroups;
 
         // Offsets section.
         SelectByContent(OffsetSourceCombo, s.OffsetSource);
@@ -299,9 +294,6 @@ public partial class SettingsPage : UserControl
 
     private void FillCleanerAgeCombo() =>
         FillCombo(CleanerAgeCombo, CleanerRetention.Labels);
-
-    private void FillSnapTapPriorityCombo() =>
-        FillCombo(SnapTapPriorityCombo, SnapTapPriorityMode.Labels);
 
     /// <summary>Select the item whose Tag matches. No match leaves the combo
     /// on its default rather than blank.</summary>
@@ -355,37 +347,6 @@ public partial class SettingsPage : UserControl
     {
         if (_loading)
             return;
-        MarkDirty();
-    }
-
-    private void OnSnapTapPriorityChanged(object sender, SelectionChangedEventArgs e) =>
-        MarkDirty();
-
-    /// <summary>
-    /// Normalise the key-groups text before it is stored.
-    ///
-    /// The box is free text, so what gets saved is the parsed-and-reformatted
-    /// version rather than whatever was typed. That way an unparseable group is
-    /// visibly dropped immediately instead of sitting in settings.json looking
-    /// like it works.
-    /// </summary>
-    private void OnSnapTapGroupsChanged(object sender, RoutedEventArgs e)
-    {
-        if (_loading)
-            return;
-
-        var groups = SnapTapGroups.Parse(SnapTapGroupsBox.Text);
-        string cleaned = SnapTapGroups.Format(groups);
-
-        if (!string.Equals(cleaned, SnapTapGroupsBox.Text?.Trim(), StringComparison.Ordinal))
-        {
-            if (groups.Count == 0 && !string.IsNullOrWhiteSpace(SnapTapGroupsBox.Text))
-                StatusText.Text =
-                    "No usable key groups there — each group needs at least two keys.";
-
-            SnapTapGroupsBox.Text = cleaned;
-        }
-
         MarkDirty();
     }
 
@@ -490,14 +451,12 @@ public partial class SettingsPage : UserControl
         s.CleanerCache = CleanerCacheToggle.IsChecked == true;
         s.CleanerLogs = CleanerLogsToggle.IsChecked == true;
         s.CleanerZoxLogs = CleanerZoxLogsToggle.IsChecked == true;
-        s.SnapTapEnabled = SnapTapToggle.IsChecked == true;
         s.FpsUncapEnabled = FpsUncapToggle.IsChecked == true;
         s.FpsUncapTarget = (int)(FpsUncapTargetBox.Value ?? 999);
         s.StreamMode = StreamModeToggle.IsChecked == true;
 
         s.RobloxPriority = SelectedLabel(PriorityCombo);
         s.CleanerMaxAge = SelectedLabel(CleanerAgeCombo);
-        s.SnapTapPriority = SelectedLabel(SnapTapPriorityCombo);
         s.RobloxChannel = DeploymentChannel.IdForLabel(SelectedLabel(ChannelCombo));
         s.DiscordPresenceEnabled = DiscordPresenceToggle.IsChecked == true;
         s.DiscordClientId = DiscordClientIdBox.Text ?? "";
@@ -507,7 +466,6 @@ public partial class SettingsPage : UserControl
         s.LogsFilter = ZoxSettings.LogFilterIds[
             Math.Max(0, Array.IndexOf(ZoxSettings.LogFilterLabels,
                 SelectedLabel(LogsFilterCombo)))];
-        s.SnapTapKeyGroups = SnapTapGroupsBox.Text ?? "";
 
         s.OffsetSource = SelectedLabel(OffsetSourceCombo);
         s.CustomOffsetUrl = CustomOffsetUrlBox.Text ?? "";
@@ -533,11 +491,6 @@ public partial class SettingsPage : UserControl
         // verify, auto-inject — hears it now rather than at next launch.
         if (ok)
             App.RaiseSettingsChanged(s);
-
-        // Snap Tap has to take effect the moment the toggle moves, not at the
-        // next launch — Apply installs or removes the keyboard hook depending
-        // on the value just committed, and is a no-op when nothing changed.
-        SnapTapService.Apply(s);
 
         if (!ok)
         {

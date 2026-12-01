@@ -326,6 +326,27 @@ public sealed class ZoxSettings
     /// </summary>
     public string SnapTapKeyGroups { get; set; } = "A D, W S";
 
+    // ---- auto clicker ----------------------------------------------------
+
+    /// <summary>
+    /// Send left clicks until the hotkey is pressed again, or only while it is
+    /// held. Off by default: a clicker that woke up because a game binding
+    /// collided with the hotkey would be worse than no clicker.
+    /// </summary>
+    public bool AutoClickerEnabled { get; set; } = false;
+
+    /// <summary>Virtual-key code of the on/off hotkey. F6 unless changed.</summary>
+    public int AutoClickerHotkey { get; set; } = Input.AutoClicker.DefaultHotkey;
+
+    /// <summary>
+    /// "Press to start and stop" or "Click while held" — see
+    /// <see cref="Input.AutoClickerModes"/>.
+    /// </summary>
+    public string AutoClickerMode { get; set; } = Input.AutoClickerModes.Toggle;
+
+    /// <summary>Clicks per second, 1-20.</summary>
+    public int AutoClickerCps { get; set; } = Input.AutoClicker.DefaultCps;
+
     /// <summary>Clamp out-of-range values back into safe bounds.</summary>
     public void Normalize()
     {
@@ -372,6 +393,16 @@ public sealed class ZoxSettings
         DiscordClientId = NormalizeClientId(DiscordClientId);
 
         SnapTapKeyGroups ??= "A D, W S";
+
+        AutoClickerMode = Input.AutoClickerModes.IsKnown(AutoClickerMode)
+            ? AutoClickerMode
+            : Input.AutoClickerModes.DefaultLabel;
+        AutoClickerCps = Input.AutoClicker.ClampCps(AutoClickerCps);
+
+        // 0 and out-of-range codes are not keys at all; a hook bound to one
+        // would never fire, which looks exactly like a broken toggle.
+        if (AutoClickerHotkey is < 1 or > 0xFF)
+            AutoClickerHotkey = Input.AutoClicker.DefaultHotkey;
 
         // An unknown logs filter would leave the Logs page showing nothing
         // with no way to tell why. Fall back to the default instead.

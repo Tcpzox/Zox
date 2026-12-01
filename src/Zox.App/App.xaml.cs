@@ -84,6 +84,10 @@ public partial class App : Application
         // Settings toggle can call it too and the two never fight.
         SnapTapService.Apply(Settings);
 
+        // Same story for the auto clicker's hotkey hook — rebind it every
+        // launch, since a hook cannot outlive the process that set it.
+        AutoClickerService.Apply(Settings);
+
         // One watcher for the process, and one injection engine behind it.
         // Until this existed, *Inject automatically* had no watcher to fire
         // it and every page built its own engine.
