@@ -71,3 +71,6 @@ vanta_injector.py
 # Python bytecode from the pixel-inspection helper in tools/
 __pycache__/
 *.pyc
+
+# The offset table is its own repo (zox-offsets); it is not part of Zox builds.
+/zox-offsets/
