@@ -230,6 +230,31 @@ public sealed class OffsetManager : IDisposable
         return (false, result.Summary);
     }
 
+    /// <summary>
+    /// True when the table is for a different build than the installed client —
+    /// i.e. a Roblox update has moved every RVA the table names.
+    ///
+    /// A table WITHOUT a version claim is not stale by this rule. That is what a
+    /// manual import writes when its dump names no build (see
+    /// <see cref="ApplyImported"/>: the claim follows the data), and quietly
+    /// replacing a table a person imported is worse than letting them press
+    /// Update Offsets. An empty table is always stale — there is nothing to lose.
+    /// </summary>
+    public static bool NeedsRefreshFor(string? tableClientVersion,
+        string? runningClientVersion, int count)
+    {
+        if (count == 0)
+            return true;
+
+        string running = OffsetSource.NormalizeVersion(runningClientVersion) ?? "";
+        string table = OffsetSource.NormalizeVersion(tableClientVersion) ?? "";
+
+        if (running.Length == 0 || table.Length == 0)
+            return false;
+
+        return !string.Equals(table, running, StringComparison.OrdinalIgnoreCase);
+    }
+
     /// <summary>Persist the current table to the last-good cache. The version
     /// stamp rides along because the setter above keeps the cache's copy in
     /// step — Save reads it off the cache, not off this manager.</summary>

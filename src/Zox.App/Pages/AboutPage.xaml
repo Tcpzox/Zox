@@ -62,6 +62,104 @@
         </StackPanel>
       </Border>
 
+      <!-- Links: the three places support and downloads actually live. Each
+           one is a Hyperlink with a real http URI and OnLinkNavigate, because
+           WPF's own handling silently does nothing for http. -->
+      <TextBlock Style="{StaticResource ZoxSectionLabel}" Text="Links"
+                 Margin="0,20,0,10" />
+      <Border Style="{StaticResource ZoxCard}">
+        <StackPanel>
+
+          <Grid Height="56" Margin="20,0">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,18,0">
+              <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Discord" />
+              <TextBlock Style="{StaticResource ZoxRowDescription}"
+                         Text="Support, updates and the community." />
+            </StackPanel>
+            <TextBlock Grid.Column="1" Style="{StaticResource ZoxBodySmall}"
+                       VerticalAlignment="Center">
+              <Hyperlink NavigateUri="https://discord.gg/jedng9tkrC"
+                         RequestNavigate="OnLinkNavigate">
+                <Run Text="discord.gg/jedng9tkrC"
+                     Foreground="{StaticResource ZoxAccentLightBrush}"
+                     TextDecorations="Underline" />
+              </Hyperlink>
+            </TextBlock>
+          </Grid>
+          <Border Style="{StaticResource ZoxDivider}" />
+
+          <Grid Height="56" Margin="20,0">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,18,0">
+              <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Download" />
+              <TextBlock Style="{StaticResource ZoxRowDescription}"
+                         Text="The releases page, with the setup and the standalone build." />
+            </StackPanel>
+            <TextBlock Grid.Column="1" Style="{StaticResource ZoxBodySmall}"
+                       VerticalAlignment="Center">
+              <Hyperlink NavigateUri="https://github.com/Tcpzox/Zox"
+                         RequestNavigate="OnLinkNavigate">
+                <Run Text="github.com/Tcpzox/Zox"
+                     Foreground="{StaticResource ZoxAccentLightBrush}"
+                     TextDecorations="Underline" />
+              </Hyperlink>
+            </TextBlock>
+          </Grid>
+          <Border Style="{StaticResource ZoxDivider}" />
+
+          <Grid Height="56" Margin="20,0">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,18,0">
+              <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Offsets" />
+              <TextBlock Style="{StaticResource ZoxRowDescription}"
+                         Text="The flag and struct tables Zox reads: published per build, checked against the client." />
+            </StackPanel>
+            <TextBlock Grid.Column="1" Style="{StaticResource ZoxBodySmall}"
+                       VerticalAlignment="Center">
+              <Hyperlink NavigateUri="https://github.com/Tcpzox/zox-offsets"
+                         RequestNavigate="OnLinkNavigate">
+                <Run Text="github.com/Tcpzox/zox-offsets"
+                     Foreground="{StaticResource ZoxAccentLightBrush}"
+                     TextDecorations="Underline" />
+              </Hyperlink>
+            </TextBlock>
+          </Grid>
+          <Border Style="{StaticResource ZoxDivider}" />
+
+          <Grid Height="56" Margin="20,0">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,18,0">
+              <TextBlock Style="{StaticResource ZoxRowTitle}" Text="YouTube" />
+              <TextBlock Style="{StaticResource ZoxRowDescription}"
+                         Text="Showcases and how-tos." />
+            </StackPanel>
+            <TextBlock Grid.Column="1" Style="{StaticResource ZoxBodySmall}"
+                       VerticalAlignment="Center">
+              <Hyperlink NavigateUri="https://www.youtube.com/@tcpzox"
+                         RequestNavigate="OnLinkNavigate">
+                <Run Text="youtube.com/@tcpzox"
+                     Foreground="{StaticResource ZoxAccentLightBrush}"
+                     TextDecorations="Underline" />
+              </Hyperlink>
+            </TextBlock>
+          </Grid>
+
+        </StackPanel>
+      </Border>
+
       <!-- Credits -->
       <TextBlock Style="{StaticResource ZoxSectionLabel}" Text="Credits"
                  Margin="0,20,0,10" />

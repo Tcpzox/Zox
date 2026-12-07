@@ -271,7 +271,7 @@ public class OffsetSourceTests
     [Fact]
     public void HostOf_extracts_the_host_or_falls_back_gracefully()
     {
-        // DefaultUrls now has 10 URLs (5 sources × 2 variants)
+        // DefaultUrls now has 11 URLs (5 community sources × 2 variants, plus ours)
         Assert.Equal("imtheo.lol", OffsetSource.HostOf(OffsetSource.DefaultUrls[0]));
         Assert.Equal("imtheo.lol", OffsetSource.HostOf(OffsetSource.DefaultUrls[1]));
         Assert.Equal("imtheo.lol", OffsetSource.HostOf(OffsetSource.DefaultUrls[2]));
@@ -288,14 +288,18 @@ public class OffsetSourceTests
     }
 
     [Fact]
-    public void DefaultUrls_are_the_ten_live_sources()
+    public void DefaultUrls_are_the_live_sources()
     {
         // Measured 2026-10-04: imtheo.lol 14,636 flags (JSON + HPP of the same
         // dump), NtReadVirtualMemory 14,341; union 15,244. The list now includes
         // FFlagsHex, Offsets, OffsetsHex variants for maximum coverage.
         // The two GitHub HPPs that used to sit here (AxoIsAxo/roblox-fflags,
         // luau/UniversalOffsetDumper) both return 404 and were removed.
-        Assert.Equal(10, OffsetSource.DefaultUrls.Length);
+        // Last entry is our own published table: appended, not prepended, so the
+        // per-key freshness stamps keep deciding the merge rather than position.
+        Assert.Equal(11, OffsetSource.DefaultUrls.Length);
+        Assert.Contains("Tcpzox/zox-offsets", OffsetSource.DefaultUrls[10]);
+        Assert.EndsWith("FFlags.json", OffsetSource.DefaultUrls[10]);
 
         // JSON first: its "Dumped At" stamp is what dates imtheo's flags.
         Assert.Contains("imtheo.lol", OffsetSource.DefaultUrls[0]);

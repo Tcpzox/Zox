@@ -14,6 +14,69 @@ public partial class App : Application
     public static ZoxSettings Settings { get; private set; } = new();
 
     /// <summary>
+    /// Set once the last real window has closed and shutdown has been asked for
+    /// explicitly, so the handler below cannot run twice.
+    /// </summary>
+    private static bool _closingForGood;
+
+    public App()
+    {
+        // A CLASS handler on Window.Loaded, registered before any window
+        // exists: every window in the process is covered without each one
+        // opting in. (Window.Closed is a plain CLR event, not a routed one, so
+        // it cannot be caught this way — Loaded can, and it is where each
+        // window gets its Closed subscription.)
+        //
+        // WHY THIS EXISTS. The ESP overlay is a WPF Window that is never closed
+        // — it hides, and its OnClosing cancels a real close. That is correct
+        // for the feature and fatal for the process: WPF's default
+        // ShutdownMode is OnLastWindowClose, and a hidden overlay still counts
+        // as an open window. So closing the hub left an invisible window alive
+        // and Zox kept running in Task Manager forever (the owner's report), and
+        // every relaunch stacked another process on top of the previous one.
+        EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent,
+            new RoutedEventHandler(OnWindowLoaded));
+    }
+
+    private static void OnWindowLoaded(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Window window || window is EspOverlayWindow)
+            return;
+
+        window.Closed -= OnWindowClosed;
+        window.Closed += OnWindowClosed;
+    }
+
+    /// <summary>
+    /// Shut the process down when the last window a person can see is gone.
+    /// The overlay never counts: it is an implementation detail of the ESP.
+    /// </summary>
+    private static void OnWindowClosed(object? sender, EventArgs e)
+    {
+        if (_closingForGood || sender is EspOverlayWindow)
+            return;
+
+        var app = Current;
+        if (app is null)
+            return;
+
+        foreach (Window window in app.Windows)
+        {
+            if (window is EspOverlayWindow)
+                continue;
+            if (window.IsVisible)
+                return;                 // a real window is still on screen
+        }
+
+        _closingForGood = true;
+
+        // Close the overlay for good first: it is the one window that would
+        // otherwise refuse to close and keep the dispatcher alive.
+        CheatHost.Stop();
+        app.Shutdown();
+    }
+
+    /// <summary>
     /// Raised after settings are successfully written.
     ///
     /// The engine reads App.Settings live, but some settings only mean
@@ -92,6 +155,22 @@ public partial class App : Application
         // Until this existed, *Inject automatically* had no watcher to fire
         // it and every page built its own engine.
         InjectionHost.Start();
+
+        // The external memory features (aimbot, ESP, camera FOV) and the flag
+        // proxy. Both are off by default; starting the host only starts the
+        // worker that watches for a client and for the settings to change.
+        CheatHost.Start();
+        FlagProxyHost.Start();
+
+        // The lag switch is a firewall rule, and one left by a killed session
+        // would look like "Roblox cannot connect". Clear it every launch: the
+        // saved switch only ARMS the hotkey now — a burst ends by itself, so
+        // nothing may be blocked just because Zox started.
+        LagSwitch.Remove();
+
+        // The hotkey works with every memory feature off — it is not part of the
+        // cheat worker's loop.
+        LagSwitchHost.Start();
 
         // Discord presence + play time ride on the same watcher, but on their
         // own thread: a stalled Discord pipe must never delay auto-inject.
@@ -294,11 +373,24 @@ public partial class App : Application
 
             // Stop the injection watcher (background thread)
             InjectionHost.Stop();
+
+            // Stop the cheat worker and the ESP overlay, and put back the
+            // hosts file / trust store the flag proxy changed.
+            CheatHost.Stop();
+            FlagProxyHost.Stop();
+
+            // Never leave the client blocked after Zox is gone.
+            LagSwitchHost.Stop();
+            LagSwitch.Remove();
             Log.Info("app: cleanup complete, shutting down");
         }
         catch (Exception ex)
         {
-            Log.Error($"app: cleanup failed — {ex.Message}");
+            // The whole exception, not just its Message: this catch runs after
+            // the proxy and the cheat worker are stopped, and a bare message
+            // ("Object reference not set…") names neither the failing step nor the
+            // line that failed, which is exactly what was needed and missing.
+            Log.Error($"app: cleanup failed — {ex}");
         }
         finally
         {

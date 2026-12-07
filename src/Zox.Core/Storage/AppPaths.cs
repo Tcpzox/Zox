@@ -30,6 +30,10 @@ public sealed class AppPaths
     public string PresetsDir => Path.Combine(Root, "presets");
     public string CacheDir => Path.Combine(Root, "cache");
     public string OffsetCacheFile => Path.Combine(CacheDir, "offset_cache.json");
+
+    /// <summary>Struct offsets (camera/instance/primitive) for the last build
+    /// they were dumped for — the table the aimbot and ESP read through.</summary>
+    public string CheatOffsetCacheFile => Path.Combine(CacheDir, "cheat_offsets.json");
     public string OfficialFlagsFile => Path.Combine(CacheDir, "official_flags.json");
     public string LogsDir => Path.Combine(Root, "logs");
 

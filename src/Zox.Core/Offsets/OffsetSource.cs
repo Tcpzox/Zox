@@ -77,6 +77,9 @@ public sealed class OffsetSource
         // NtReadVirtualMemory GitHub hosted
         "https://raw.githubusercontent.com/NtReadVirtualMemory/Roblox-Offsets-Website/main/FFlags.json",
         "https://raw.githubusercontent.com/NtReadVirtualMemory/Roblox-Offsets-Website/main/FFlags.hpp",
+        // Our own published table: validated against this app's required keys and
+        // stamped with the build in "metadata.client_version" (github.com/Tcpzox/zox-offsets).
+        "https://raw.githubusercontent.com/Tcpzox/zox-offsets/main/FFlags.json",
     ];
 
     private const string UserAgent =

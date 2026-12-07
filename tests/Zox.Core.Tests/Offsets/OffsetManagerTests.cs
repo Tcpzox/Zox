@@ -33,6 +33,25 @@ public sealed class OffsetManagerTests : IDisposable
 
     private static readonly string[] TwoUrls = [UrlA, UrlB];
 
+    // ------------------------------------------------------------- staleness
+
+    [Theory]
+    [InlineData("version-aaa", "version-aaa", 5, false)]  // same build
+    [InlineData("version-aaa", "version-bbb", 5, true)]   // client updated
+    [InlineData("version-AAA", "version-aaa", 5, false)]  // ids are case-blind
+    [InlineData("version-aaa", "", 5, false)]             // no client known
+    [InlineData("", "version-aaa", 5, false)]             // manual import: no claim
+    [InlineData("", "", 0, true)]                         // nothing at all
+    [InlineData("version-aaa", "version-aaa", 0, true)]   // empty table
+    public void NeedsRefreshFor_decides_from_the_build_stamp(string table,
+        string client, int count, bool expected)
+    {
+        // A table with no version claim is a manual import (its dump named no
+        // build), and replacing that behind the user's back would be wrong; an
+        // empty table has nothing to lose, so it is always worth fetching.
+        Assert.Equal(expected, OffsetManager.NeedsRefreshFor(table, client, count));
+    }
+
     // ------------------------------------------------------------- cache load
 
     [Fact]

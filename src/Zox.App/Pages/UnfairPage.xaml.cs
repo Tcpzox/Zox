@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using Zox.Core.Cheats;
 using Zox.Core.Input;
 using Zox.Core.Storage;
 
@@ -19,6 +20,11 @@ public partial class UnfairPage : UserControl
 {
     private bool _loading;
 
+    // The lag switch is toggled by a hotkey as well as by the page, so the
+    // bound key is kept here and copied into settings on every save — reading it
+    // back from the box would turn "F8" into nothing.
+    private int _lagHotkey;
+
     public UnfairPage()
     {
         InitializeComponent();
@@ -27,15 +33,28 @@ public partial class UnfairPage : UserControl
         // Normalize would reject on the next save.
         SnapTapPriorityCombo.ItemsSource = SnapTapPriorityMode.Labels.ToList();
         ModeCombo.ItemsSource = AutoClickerModes.Labels.ToList();
+        AimbotModeCombo.ItemsSource = AimModes.Labels.ToList();
+        AimbotPartCombo.ItemsSource = AimParts.Labels.ToList();
 
         _loading = true;
         LoadFrom(App.Settings);
         _loading = false;
 
         AutoClickerService.Changed += OnClickerStateChanged;
-        Unloaded += (_, _) => AutoClickerService.Changed -= OnClickerStateChanged;
+        CheatHost.Changed += OnCheatStateChanged;
+        FlagProxyHost.Changed += OnProxyStateChanged;
+        LagSwitchHost.Changed += OnLagSwitchChanged;
+        Unloaded += (_, _) =>
+        {
+            AutoClickerService.Changed -= OnClickerStateChanged;
+            CheatHost.Changed -= OnCheatStateChanged;
+            FlagProxyHost.Changed -= OnProxyStateChanged;
+            LagSwitchHost.Changed -= OnLagSwitchChanged;
+        };
 
         RenderClickerState();
+        RenderCheatState();
+        RenderProxyState();
     }
 
     private void LoadFrom(ZoxSettings s)
@@ -48,6 +67,45 @@ public partial class UnfairPage : UserControl
         ModeCombo.SelectedItem = s.AutoClickerMode;
         CpsBox.Value = s.AutoClickerCps;
         HotkeyBox.Text = AutoClicker.KeyName(s.AutoClickerHotkey);
+
+        AimbotToggle.IsChecked = s.AimbotEnabled;
+        AimbotHotkeyBox.Text = AutoClicker.KeyName(s.AimbotHotkey);
+        AimbotModeCombo.SelectedItem = s.AimbotMode;
+        AimbotPartCombo.SelectedItem = s.AimbotTargetPart;
+        AimbotFovBox.Value = s.AimbotFov;
+        UseFovToggle.IsChecked = s.AimbotUseFov;
+        SmoothingBox.Value = s.AimbotSmoothing;
+        PredictionToggle.IsChecked = s.AimbotPrediction;
+        PredictionFactorBox.Value = s.AimbotPredictionFactor;
+        HardLockToggle.IsChecked = s.AimbotHardLock;
+        AutoSwitchToggle.IsChecked = s.AimbotAutoSwitch;
+
+        EspToggle.IsChecked = s.EspEnabled;
+        EspBoxToggle.IsChecked = s.EspBox;
+        EspNameToggle.IsChecked = s.EspName;
+        EspHealthToggle.IsChecked = s.EspHealth;
+        EspDistanceToggle.IsChecked = s.EspDistance;
+        EspSkeletonToggle.IsChecked = s.EspSkeleton;
+        EspTracersToggle.IsChecked = s.EspTracers;
+        EspChamsToggle.IsChecked = s.EspChams;
+        EspDistanceBox.Value = s.EspMaxDistance;
+        EspFpsBox.Value = s.EspFps;
+
+        FovToggle.IsChecked = s.FovEnabled;
+        FovDegreesBox.Value = s.FovDegrees;
+
+        WalkSpeedToggle.IsChecked = s.WalkSpeedEnabled;
+        WalkSpeedBox.Value = s.WalkSpeedValue;
+        JumpPowerToggle.IsChecked = s.JumpPowerEnabled;
+        JumpPowerBox.Value = s.JumpPowerValue;
+
+        _lagHotkey = s.LagSwitchHotkey;
+        LagSwitchToggle.IsChecked = s.LagSwitchEnabled;
+        LagHotkeyBox.Text = AutoClicker.KeyName(s.LagSwitchHotkey);
+        LagSecondsBox.Value = s.LagSwitchSeconds;
+        LagSwitchText.Text = LagSwitchHost.Describe();
+
+        ProxyToggle.IsChecked = s.FlagProxyEnabled;
     }
 
     // ------------------------------------------------------------- snap tap
@@ -85,6 +143,12 @@ public partial class UnfairPage : UserControl
 
     private void OnClickerChanged(object sender, RoutedEventArgs e) => Commit();
 
+    /// <summary>Every toggle / number / text control in the new sections.</summary>
+    private void OnTraitChanged(object sender, RoutedEventArgs e) => Commit();
+
+    /// <summary>Combo boxes have their own event args, so their own handler.</summary>
+    private void OnComboChanged(object sender, SelectionChangedEventArgs e) => Commit();
+
     private void OnModeChanged(object sender, SelectionChangedEventArgs e) => Commit();
 
     private void OnCpsChanged(object sender, RoutedEventArgs e) => Commit();
@@ -120,6 +184,124 @@ public partial class UnfairPage : UserControl
     }
 
     private void OnClickerStateChanged() => Dispatcher.BeginInvoke(RenderClickerState);
+
+    private void OnCheatStateChanged() => Dispatcher.BeginInvoke(RenderCheatState);
+
+    private void OnProxyStateChanged() => Dispatcher.BeginInvoke(RenderProxyState);
+
+    /// <summary>
+    /// The one line that says whether the features are actually working. A
+    /// switch that is on while nothing is attached is the exact "saved and did
+    /// nothing" bug this repo keeps finding, so it is said out loud.
+    /// </summary>
+    private void RenderCheatState()
+    {
+        var s = App.Settings;
+
+        if (!s.AimbotEnabled && !s.EspEnabled && !s.FovEnabled &&
+            !s.WalkSpeedEnabled && !s.JumpPowerEnabled)
+        {
+            CheatStatusText.Text = "Aimbot, ESP, FOV and movement are off.";
+            return;
+        }
+
+        string offsets = CheatHost.HasOffsets
+            ? $"{CheatHost.OffsetCount} struct offsets"
+            : "the shipped struct offsets";
+
+        string status = $"{CheatHost.Status} · {offsets}";
+        if (CheatHost.OffsetVersion.Length > 0)
+            status += $" for {CheatHost.OffsetVersion}";
+
+        if (s.AimbotEnabled)
+        {
+            string key = AutoClicker.KeyName(s.AimbotHotkey);
+            status += AimModes.IsToggle(s.AimbotMode)
+                ? $" · press {key} to aim"
+                : $" · hold {key} to aim";
+        }
+
+        CheatStatusText.Text = status;
+    }
+
+    private void OnLagSwitchChanged() => Dispatcher.BeginInvoke(SyncLagSwitchState);
+
+    /// <summary>
+    /// Follow a hotkey toggle. The page's own switches were the only thing that
+    /// could change this before, so without this the caption kept saying "Off"
+    /// while the client was firewalled.
+    /// </summary>
+    private void SyncLagSwitchState()
+    {
+        _loading = true;
+        try
+        {
+            LagSwitchToggle.IsChecked = App.Settings.LagSwitchEnabled;
+        }
+        finally
+        {
+            _loading = false;
+        }
+
+        LagSwitchText.Text = LagSwitchHost.Describe();
+    }
+
+    private void RenderProxyState()
+    {
+        ProxyStatusText.Text = App.Settings.FlagProxyEnabled
+            ? FlagProxyHost.Status
+            : "Off.";
+    }
+
+    /// <summary>Bind the aimbot key; same key-catcher rules as the clicker's.</summary>
+    /// <summary>Bind the lag switch key; same key-catcher rules as the aimbot's.</summary>
+    private void OnLagHotkeyKeyDown(object sender, KeyEventArgs e)
+    {
+        if (_loading)
+            return;
+
+        if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            LagHotkeyBox.Text = AutoClicker.KeyName(App.Settings.LagSwitchHotkey);
+            return;
+        }
+
+        int virtualKey = KeyInterop.VirtualKeyFromKey(
+            e.Key == Key.System ? e.SystemKey : e.Key);
+
+        if (virtualKey <= 0)
+            return;
+
+        e.Handled = true;
+        _lagHotkey = virtualKey;
+        LagHotkeyBox.Text = AutoClicker.KeyName(virtualKey);
+        Commit();
+    }
+
+    private void OnAimbotHotkeyKeyDown(object sender, KeyEventArgs e)
+    {
+        if (_loading)
+            return;
+
+        if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            AimbotHotkeyBox.Text = AutoClicker.KeyName(App.Settings.AimbotHotkey);
+            return;
+        }
+
+        int virtualKey = KeyInterop.VirtualKeyFromKey(
+            e.Key == Key.System ? e.SystemKey : e.Key);
+
+        if (virtualKey <= 0)
+            return;
+
+        e.Handled = true;
+        App.Settings.AimbotHotkey = virtualKey;
+        AimbotHotkeyBox.Text = AutoClicker.KeyName(virtualKey);
+        Commit();
+    }
 
     private void RenderClickerState()
     {
@@ -178,6 +360,42 @@ public partial class UnfairPage : UserControl
         s.AutoClickerMode = ModeCombo.SelectedItem as string ?? AutoClickerModes.Toggle;
         s.AutoClickerCps = (int)(CpsBox.Value ?? AutoClicker.DefaultCps);
 
+        s.AimbotEnabled = AimbotToggle.IsChecked == true;
+        s.AimbotMode = AimbotModeCombo.SelectedItem as string ?? AimModes.Hold;
+        s.AimbotTargetPart = AimbotPartCombo.SelectedItem as string ?? AimParts.Head;
+        s.AimbotFov = (float)(AimbotFovBox.Value ?? 150);
+        s.AimbotUseFov = UseFovToggle.IsChecked == true;
+        s.AimbotSmoothing = (float)(SmoothingBox.Value ?? 1);
+        s.AimbotPrediction = PredictionToggle.IsChecked == true;
+        s.AimbotPredictionFactor = (float)(PredictionFactorBox.Value ?? 1);
+        s.AimbotHardLock = HardLockToggle.IsChecked == true;
+        s.AimbotAutoSwitch = AutoSwitchToggle.IsChecked == true;
+
+        s.EspEnabled = EspToggle.IsChecked == true;
+        s.EspBox = EspBoxToggle.IsChecked == true;
+        s.EspName = EspNameToggle.IsChecked == true;
+        s.EspHealth = EspHealthToggle.IsChecked == true;
+        s.EspDistance = EspDistanceToggle.IsChecked == true;
+        s.EspSkeleton = EspSkeletonToggle.IsChecked == true;
+        s.EspTracers = EspTracersToggle.IsChecked == true;
+        s.EspChams = EspChamsToggle.IsChecked == true;
+        s.EspMaxDistance = (int)(EspDistanceBox.Value ?? 2000);
+        s.EspFps = (int)(EspFpsBox.Value ?? 60);
+
+        s.FovEnabled = FovToggle.IsChecked == true;
+        s.FovDegrees = (float)(FovDegreesBox.Value ?? 90);
+
+        s.WalkSpeedEnabled = WalkSpeedToggle.IsChecked == true;
+        s.WalkSpeedValue = (float)(WalkSpeedBox.Value ?? 24);
+        s.JumpPowerEnabled = JumpPowerToggle.IsChecked == true;
+        s.JumpPowerValue = (float)(JumpPowerBox.Value ?? 65);
+
+        s.LagSwitchEnabled = LagSwitchToggle.IsChecked == true;
+        s.LagSwitchHotkey = _lagHotkey;
+        s.LagSwitchSeconds = (int)(LagSecondsBox.Value ?? 3);
+
+        s.FlagProxyEnabled = ProxyToggle.IsChecked == true;
+
         // Normalize is where the clamps live; re-reading afterwards makes a
         // clamped number visible instead of mysterious.
         s.Normalize();
@@ -199,10 +417,24 @@ public partial class UnfairPage : UserControl
         SnapTapService.Apply(s);
         AutoClickerService.Apply(s);
 
+        // The proxy and the injection host listen for this; the cheat worker
+        // reads App.Settings itself on every tick.
+        App.RaiseSettingsChanged(s);
+
         SaveStatusText.Text = ok
             ? ""
             : "Could not write settings.json — check permissions on the Zox data folder.";
 
+        // Arming blocks nothing by itself — the hotkey starts a burst. Turning
+        // it off has to end a burst that is running, right now.
+        if (!s.LagSwitchEnabled && LagSwitchHost.Active)
+        {
+            LagSwitchHost.Cancel();
+            LagSwitchText.Text = LagSwitchHost.Describe();
+        }
+
         RenderClickerState();
+        RenderCheatState();
+        RenderProxyState();
     }
 }

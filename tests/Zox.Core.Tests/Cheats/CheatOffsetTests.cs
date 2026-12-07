@@ -1,0 +1,371 @@
+using System.Text;
+using Zox.Core.Cheats;
+using Xunit;
+
+namespace Zox.Core.Tests;
+
+public class CheatOffsetParserTests
+{
+    [Fact]
+    public void Hpp_drops_the_wrapper_namespace_and_keeps_the_path()
+    {
+        const string hpp = """
+            namespace Offsets {
+                namespace Camera {
+                    constexpr uintptr_t Rotation = 0x1C;
+                    inline constexpr uintptr_t FieldOfView = 0x140;
+                }
+                namespace Primitive {
+                    constexpr uintptr_t Position = 0xEC;
+                }
+            }
+            """;
+
+        var map = CheatOffsetParser.ParseHpp(hpp);
+
+        Assert.Equal(0x1CUL, map["Camera.Rotation"]);
+        Assert.Equal(0x140UL, map["Camera.FieldOfView"]);
+        Assert.Equal(0xECUL, map["Primitive.Position"]);
+        Assert.DoesNotContain("Offsets.Camera.Rotation", map.Keys);
+    }
+
+    [Fact]
+    public void Hpp_with_a_single_namespace_keeps_the_bare_name()
+    {
+        var map = CheatOffsetParser.ParseHpp("""
+            namespace Offsets {
+                constexpr uintptr_t Rotation = 0x1C;
+            }
+            """);
+
+        Assert.Equal(0x1CUL, map["Rotation"]);
+    }
+
+    [Fact]
+    public void Json_reads_decimal_numbers_and_hex_strings()
+    {
+        const string json = """
+            { "offsets": { "Camera.Rotation": 216, "Primitive.Size": "0x1BC" } }
+            """;
+
+        var map = CheatOffsetParser.ParseJson(json);
+
+        Assert.Equal(216UL, map["Camera.Rotation"]);
+        Assert.Equal(0x1BCUL, map["Primitive.Size"]);
+    }
+
+    [Fact]
+    public void A_broken_json_body_is_an_empty_table_not_a_throw()
+    {
+        Assert.Empty(CheatOffsetParser.ParseJson("<html>rate limited</html>"));
+    }
+
+    [Fact]
+    public void A_version_header_is_read_back()
+    {
+        Assert.Equal("version-02c37bc51a384b8f",
+            CheatOffsetParser.FindVersion("// Roblox Version : version-02c37bc51a384b8f\n"));
+    }
+}
+
+public class CheatOffsetTableTests
+{
+    [Fact]
+    public void The_shipped_table_is_usable()
+    {
+        var table = CheatOffsetTable.Defaults;
+
+        Assert.True(table.IsUsable);
+        Assert.True(table.Count >= CheatOffsetTable.MinValidEntries);
+        Assert.Equal(216, table.CameraRotation);
+    }
+
+    [Fact]
+    public void Merge_overrides_by_name_and_counts_only_real_changes()
+    {
+        var table = CheatOffsetTable.Defaults;
+        ulong oldRotation = (ulong)table.CameraRotation;
+
+        Assert.Equal(1, table.Merge(new Dictionary<string, ulong>
+        {
+            ["Camera.Rotation"] = 0x777,
+        }));
+
+        Assert.Equal(0x777, table.CameraRotation);
+
+        // Merging the same value again changed nothing.
+        Assert.Equal(0, table.Merge(new Dictionary<string, ulong>
+        {
+            ["Camera.Rotation"] = 0x777,
+        }));
+
+        Assert.NotEqual(oldRotation, (ulong)table.CameraRotation);
+    }
+
+    [Fact]
+    public void A_zero_offset_is_a_real_offset_and_is_merged()
+    {
+        // `Instance.Name = 0x0` is how a real dump describes "the name starts at
+        // the container". Dropping zeros kept a stale 8 and every name read came
+        // out "unknown" — this test pins the fix.
+        var table = new CheatOffsetTable(new Dictionary<string, ulong>
+        {
+            ["Instance.Name"] = 8,
+        });
+
+        Assert.Equal(1, table.Merge(new Dictionary<string, ulong> { ["Instance.Name"] = 0 }));
+        Assert.Equal(0, table.InstanceName);
+    }
+
+    [Fact]
+    public void A_zero_in_a_critical_key_makes_the_table_unusable()
+    {
+        var table = CheatOffsetTable.Defaults;
+        table.Merge(new Dictionary<string, ulong> { ["VisualEngine.ViewMatrix"] = 0 });
+
+        Assert.False(table.IsUsable);
+    }
+
+    [Fact]
+    public void A_dump_with_no_camera_frame_is_still_usable()
+    {
+        // The live dump for version-a6be0dc9d0dd480e reports 0 for both camera
+        // CFrame fields (the object holds them at +192/+228, which GameSession
+        // resolves geometrically). Requiring the dump's number here made every
+        // attach fail with `win32 0` and switched off the aimbot, the ESP, the
+        // FOV and movement together.
+        var table = CheatOffsetTable.Defaults;
+        table.Merge(new Dictionary<string, ulong>
+        {
+            ["Camera.Rotation"] = 0,
+            ["Camera.Position"] = 0,
+        });
+
+        Assert.True(table.IsUsable);
+        Assert.Equal(0, table.CameraRotation);
+    }
+
+    [Fact]
+    public void A_table_missing_the_roots_is_not_usable()
+    {
+        var table = new CheatOffsetTable(new Dictionary<string, ulong>
+        {
+            ["Camera.Rotation"] = 0x1C,
+        });
+
+        Assert.False(table.IsUsable);
+    }
+
+    [Fact]
+    public void The_cache_round_trips_with_its_build_stamp()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "zox-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        string path = Path.Combine(dir, "cheat_offsets.json");
+
+        try
+        {
+            var table = CheatOffsetTable.Defaults;
+            table.Merge(new Dictionary<string, ulong> { ["Camera.Rotation"] = 0x321 });
+
+            var store = new CheatOffsetStore(path);
+            Assert.True(store.Save(table, "version-abc"));
+
+            var (loaded, version) = new CheatOffsetStore(path).Load();
+
+            Assert.NotNull(loaded);
+            Assert.Equal("version-abc", version);
+            Assert.Equal(0x321, loaded!.CameraRotation);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void A_corrupt_cache_loads_as_no_cache()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "zox-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        string path = Path.Combine(dir, "cheat_offsets.json");
+        File.WriteAllText(path, "{ not json");
+
+        try
+        {
+            var (loaded, _) = new CheatOffsetStore(path).Load();
+            Assert.Null(loaded);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void The_dump_urls_name_the_build_and_its_hash()
+    {
+        var urls = CheatOffsetFetcher.UrlsFor("version-02c37bc51a384b8f");
+
+        Assert.Equal(3, urls.Length);
+        // Our own published table comes first; the mirrors follow.
+        Assert.Contains("zox-offsets", urls[0]);
+        Assert.Contains("version-02c37bc51a384b8f", urls[0]);
+        Assert.Contains("version-02c37bc51a384b8f", urls[1]);
+        Assert.Contains("02c37bc51a384b8f", urls[2]);
+        Assert.Empty(CheatOffsetFetcher.UrlsFor(""));
+    }
+}
+
+public class AimGateTests
+{
+    [Fact]
+    public void Hold_is_active_only_while_the_key_is_down()
+    {
+        var gate = new AimGate();
+
+        Assert.True(gate.Update(true, toggleMode: false).Active);
+        Assert.False(gate.Update(false, toggleMode: false).Active);
+    }
+
+    [Fact]
+    public void Toggle_flips_once_per_real_press_and_ignores_auto_repeat()
+    {
+        var gate = new AimGate();
+
+        Assert.True(gate.Update(true, toggleMode: true).Active);
+        // Windows repeats key-down while held; none of those are presses.
+        for (int i = 0; i < 20; i++)
+            Assert.True(gate.Update(true, toggleMode: true).Active);
+
+        Assert.True(gate.Update(false, toggleMode: true).Active);    // still on after release
+        Assert.False(gate.Update(true, toggleMode: true).Active);    // a fresh press turns it off
+    }
+
+    [Fact]
+    public void Pressed_is_only_the_rising_edge()
+    {
+        var gate = new AimGate();
+
+        Assert.True(gate.Update(true, toggleMode: false).Pressed);
+        Assert.False(gate.Update(true, toggleMode: false).Pressed);
+        Assert.False(gate.Update(false, toggleMode: false).Pressed);
+    }
+
+    [Fact]
+    public void Reset_returns_it_to_idle()
+    {
+        var gate = new AimGate();
+        gate.Update(true, toggleMode: true);
+
+        gate.Reset();
+
+        Assert.False(gate.Update(false, toggleMode: true).Active);
+    }
+}
+
+/// <summary>Aim selection over plain data — no process, no screen.</summary>
+public class AimRulesTests
+{
+    private static PlayerSnapshot Player(string name, float x, float y,
+        params (string Name, float X, float Y)[] parts) =>
+        new()
+        {
+            Address = name.GetHashCode(),
+            Name = name,
+            Root = new Vec3(x, y, 0),
+            Parts = parts.Select(p => new PartInfo(p.Name, 0, new Vec3(p.X, p.Y, 0),
+                new Vec3(1, 1, 1), Vec3.Zero)).ToList(),
+        };
+
+    private static readonly AimOptions HeadOptions = new(AimParts.Head, 200f, true);
+
+    [Fact]
+    public void The_nearest_head_inside_the_circle_wins()
+    {
+        var players = new[]
+        {
+            Player("far", 400, 0, ("Head", 400, 0)),
+            Player("near", 60, 0, ("Head", 60, 0)),
+        };
+
+        var target = AimRules.PickBest(players, HeadOptions, new Vec2(0, 0),
+            world => new Vec2(world.X, world.Y));
+
+        Assert.NotNull(target);
+        Assert.Equal("near", target!.PlayerName);
+    }
+
+    [Fact]
+    public void A_target_outside_the_fov_circle_is_not_picked()
+    {
+        var players = new[] { Player("edge", 400, 0, ("Head", 400, 0)) };
+
+        Assert.Null(AimRules.PickBest(players, HeadOptions, new Vec2(0, 0),
+            world => new Vec2(world.X, world.Y)));
+    }
+
+    [Fact]
+    public void Without_the_circle_anything_visible_can_be_picked()
+    {
+        var players = new[] { Player("edge", 900, 0, ("Head", 900, 0)) };
+        var options = HeadOptions with { UseFov = false };
+
+        Assert.NotNull(AimRules.PickBest(players, options, new Vec2(0, 0),
+            world => new Vec2(world.X, world.Y)));
+    }
+
+    [Fact]
+    public void A_target_that_projects_off_screen_is_skipped()
+    {
+        var players = new[] { Player("behind", 0, 0, ("Head", 0, 0)) };
+
+        Assert.Null(AimRules.PickBest(players, HeadOptions, new Vec2(0, 0),
+            _ => null));
+    }
+
+    [Fact]
+    public void The_local_player_is_never_a_target()
+    {
+        var players = new[] { Player("me", 10, 0, ("Head", 10, 0)) };
+
+        Assert.Null(AimRules.PickBest(players, HeadOptions, new Vec2(0, 0),
+            world => new Vec2(world.X, world.Y), localPlayer: "me".GetHashCode()));
+    }
+
+    [Fact]
+    public void Nearest_part_falls_back_to_the_root_part()
+    {
+        var player = Player("p", 0, 10,
+            ("Head", 0, 15),
+            ("HumanoidRootPart", 0, 10));
+
+        var point = AimRules.AimPoint(player, new AimOptions(AimParts.Nearest, 100f, true));
+
+        Assert.NotNull(point);
+        Assert.Equal(10f, point!.Value.World.Y);
+    }
+
+    [Fact]
+    public void Prediction_moves_the_aim_point_along_the_velocity()
+    {
+        var player = new PlayerSnapshot
+        {
+            Address = 1,
+            Name = "runner",
+            Root = new Vec3(0, 0, 0),
+            Parts =
+            [
+                new PartInfo("Head", 0, new Vec3(0, 5, 0), new Vec3(1, 1, 1),
+                    new Vec3(100, 0, 0)),
+            ],
+        };
+
+        var still = AimRules.AimPoint(player, new AimOptions(AimParts.Head, 100f, true));
+        var led = AimRules.AimPoint(player, new AimOptions(AimParts.Head, 100f, true,
+            Prediction: true, PredictionFactor: 1f));
+
+        Assert.Equal(0f, still!.Value.World.X);
+        Assert.Equal(1.6f, led!.Value.World.X, 2);
+    }
+}

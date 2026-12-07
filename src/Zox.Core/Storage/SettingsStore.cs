@@ -17,7 +17,14 @@ public sealed class SettingsStore
     };
 
     private readonly string _path;
-    private readonly object _ioLock = new();
+
+    // PROCESS-WIDE, not per instance. Every caller builds its own
+    // `new SettingsStore()` (eleven of them), so an instance lock guards
+    // nothing: the pages save on the UI thread while the lag switch worker and
+    // other background owners save at the same time, and two writers sharing
+    // one `settings.json.tmp` path means one File.Move throws — which Save
+    // reports as false, i.e. a silently lost setting.
+    private static readonly object _ioLock = new();
 
     public SettingsStore(string path)
     {

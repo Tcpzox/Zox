@@ -284,7 +284,10 @@ public sealed class FlagStore
     };
 
     private readonly string _path;
-    private readonly object _ioLock = new();
+    // Process-wide: pages and background owners each build their own FlagStore,
+    // and a per-instance lock let two of them write `flags.json.tmp` at once —
+    // one of the two saves then fails and the edit is lost.
+    private static readonly object _ioLock = new();
 
     /// <summary>The file this store reads and writes.</summary>
     public string Path => _path;

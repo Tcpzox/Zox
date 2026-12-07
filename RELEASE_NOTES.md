@@ -9,6 +9,80 @@ Not affiliated with Roblox Corporation.
 ---
 
 
+## 0.1.2 — the Unfair tab goes external: mouse aim, ESP, camera FOV, movement and the lag switch
+
+**The offsets you get are Zox's own.** Flag addresses and the per-build struct
+layout now come from tables Zox publishes for the exact Roblox build you are
+running, and each one is checked against that client before it is served: the
+wrong build, a half-downloaded file, or a table missing a layout the app cannot
+start without is refused instead of shipped. It has its own entry in the
+Settings source list, it is tried first for the struct layout, and About links
+to it. On a brand-new Roblox build the other sources are still tried, so an
+update never leaves you with nothing.
+
+**The aimbot aims with the mouse now.** The old build turned the camera by writing its
+rotation matrix: exact, but the engine owns that object and is free to rebuild it from
+its own state, so on a build where it does the aim quietly does nothing. Zox now produces
+the input a person produces — a relative mouse move through `SendInput` — which needs no
+memory write at all. The one thing a mouse move lacks is units: "turn 12 degrees" means
+nothing to `SendInput`, and counts-per-degree depend on the game's sensitivity and your
+DPI. So Zox measures it: a known 40-count nudge, the camera's yaw read before and after,
+the ratio kept; the same for pitch. That takes two ticks when the key is pressed, is
+never saved, and is re-measured on the next press, so changing sensitivity just works.
+Smoothing, prediction and the target part all behave exactly as before. The aim only runs
+while Roblox has focus, because injected input goes to the focused window and would
+otherwise drag your cursor across Zox's own UI.
+
+**Zox now follows the game, not the app window.** `Launch` starts Roblox with `--app`, and
+that desktop app is `RobloxPlayerBeta` — the same executable as the game, with a real camera
+and a Players list. Joining a place starts a second, newer `RobloxPlayerBeta` for the game.
+Zox used to attach to whichever came first, i.e. the app shell: the FOV went into a camera
+nobody was looking through, and the ESP and aim saw `1 Player(s), 0 with a model` while the
+game ran fine one process over. It now attaches to the newest client and moves over when a
+newer one appears, logging the switch and the pid it is following.
+
+**Flags without memory, and no proxy.** The local HTTPS proxy is gone: the client
+completes the handshake and then rejects a locally signed certificate (its own log says
+`TlsVerificationFail`), so hijacking the settings host could only stop Roblox from
+launching. The switch now writes the two files the client reads before it starts —
+`ClientSettings\ClientAppSettings.json` and its flag cache — and puts the previous launch
+file back when switched off. No administrator, no hosts file, no certificate, and nothing
+that can fail a launch.
+
+**The process exits when you close it.** The hub was not the last window: the ESP overlay
+is a window too, hidden but open, so WPF's "shut down on last window close" never fired and
+every relaunch stacked another process. Zox now tracks every window it opens and shuts
+down - worker, proxy, cleanup - when the last one a person can see closes. Proven: closing
+the single visible window logs `worker stopped`, `flag proxy: stopped`, `cleanup complete`
+and the process is gone in under two seconds.
+
+**Aimbot, on the Unfair tab.** While its hotkey is held (or toggled), Zox reads the
+client's own tree — DataModel → Workspace → Players → each character — and turns the
+view onto the target with a measured relative mouse move, so the aim is input the game
+itself receives. Pick the part to aim at, the pixel circle around the cursor, smoothing from
+instant to 20, one-frame velocity prediction, and a hard lock that keeps the chosen
+player until you press the key again.
+
+**ESP.** A transparent, click-through overlay laid over the Roblox client draws a box
+per player with name, health bar, distance, skeleton, optional tracer lines and
+optional silhouettes, fading out with distance. It never touches the game's rendering,
+so turning it off leaves nothing behind.
+
+**Camera FOV override.** One write, in radians, clamped to the range the engine accepts —
+and the original value is put back when you switch it off.
+
+**Harder writes.** Writes now try `NtWriteVirtualMemory` before `WriteProcessMemory`,
+and the protection fallback always puts the page's protection back, even when the write
+fails.
+
+**What is NOT verified:** the ESP and the aim still need a spawned character to do
+anything. The struct offsets are one build's layout and are re-fetched per build; a dump
+that reports no camera CFrame is fine, because the camera's frame is resolved from the
+object itself at runtime. The aim's conversion is tested against a simulated camera; it
+has not yet been seen pulling a crosshair onto a player in a real game. Treat this build
+as "built and reviewed".
+
+
 ## 0.1.1 — choose the export shape, and a Listfix tab for the crashing flag
 
 **Export asks for a file shape now, not just a scope.** The same dialog offers

@@ -95,6 +95,17 @@ internal static class NativeMethods
     [DllImport("kernel32.dll", SetLastError = true)]
     public static extern bool GetExitCodeProcess(IntPtr h, out uint code);
 
+    /// <summary>
+    /// The native write, which succeeds on pages where WriteProcessMemory is
+    /// refused. Returns an NTSTATUS: 0 is success. This is the first attempt in
+    /// <see cref="ProcessMemory.Write"/> — the kernel path does not go through
+    /// the Win32 write's same checks, so it lands on a protected page that the
+    /// plain call fails on.
+    /// </summary>
+    [DllImport("ntdll.dll")]
+    public static extern int NtWriteVirtualMemory(
+        IntPtr process, nuint address, byte[] buffer, nint size, out nint written);
+
     [DllImport("kernel32.dll", SetLastError = true)]
     public static extern bool CloseHandle(IntPtr h);
 }

@@ -67,7 +67,10 @@ internal static class WorkingSet
     // this process's pages first, which is what keeps the trimmed number DOWN
     // instead of climbing as the app touches things. Process-wide, like the
     // priority class and EcoQoS; restored when the manager takes over.
-    private const uint ProcessMemoryPriorityClass = 5;
+    // PROCESS_INFORMATION_CLASS: ProcessMemoryPriority is 0. Passing 5 (which
+    // is ProcessReservedValue1) is why this call always failed with win32 87,
+    // "invalid parameter", and the log said so once per mini-mode entry.
+    private const uint ProcessMemoryPriorityClass = 0;
     private const uint MemoryPriorityVeryLow = 1;
     private const uint MemoryPriorityNormal = 5;
 

@@ -69,7 +69,35 @@ public partial class FastFlagsPage : UserControl
     {
         RebuildRows();
         StatusLine.Text = InjectionHost.AttachAndDescribe();
+
+        // The table can be replaced in the background now (a Roblox update is
+        // detected and the new build's offsets fetched). Rows that only failed
+        // because they had no offset are worth retrying then, without asking
+        // the user to press anything.
+        InjectionHost.OffsetsUpdated -= OnOffsetsUpdated;
+        InjectionHost.OffsetsUpdated += OnOffsetsUpdated;
+        Unloaded -= OnPageUnloaded;
+        Unloaded += OnPageUnloaded;
     }
+
+    private void OnPageUnloaded(object sender, RoutedEventArgs e) =>
+        InjectionHost.OffsetsUpdated -= OnOffsetsUpdated;
+
+    /// <summary>Background thread: the refresh runs off the UI.</summary>
+    private void OnOffsetsUpdated() => Dispatcher.BeginInvoke(() =>
+    {
+        foreach (var row in _all)
+        {
+            if (row.Entry.Status is FlagStatus.NoOffset or FlagStatus.Unsafe)
+                row.Entry.Status = FlagStatus.Pending;
+        }
+
+        UpdateSummary();
+        StatusLine.Text = InjectionHost.Offsets.TableClientVersion.Length > 0
+            ? $"Offsets updated for {InjectionHost.Offsets.TableClientVersion} — " +
+              "flags that had no offset can be injected now."
+            : "Offsets updated — flags that had no offset can be injected now.";
+    });
 
     private void RebuildRows()
     {

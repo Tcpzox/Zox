@@ -48,6 +48,13 @@ public static class InjectionHost
     /// </summary>
     public static event Action<bool, uint>? RobloxStatusChanged;
 
+    /// <summary>
+    /// Raised after an automatic refresh replaced the offset table, so an open
+    /// page can re-resolve its rows instead of showing "no offset" for flags
+    /// that now resolve. Fires on a background thread.
+    /// </summary>
+    public static event Action? OffsetsUpdated;
+
     /// <summary>The shared engine. Created on first use, never disposed.</summary>
     public static InjectionService Service
     {
@@ -201,6 +208,112 @@ public static class InjectionHost
             watcher.Start();
             App.Log.Info("injection: watcher started");
         }
+
+        // Fire and forget: this is network work and the hub must not wait for
+        // it. It only runs when the table is for another client build (or there
+        // is none), so a normal launch makes no request at all.
+        _ = Task.Run(() => EnsureOffsetsFreshAsync(TimeSpan.FromSeconds(30)));
+    }
+
+    /// <summary>
+    /// The build that is installed RIGHT NOW, read fresh rather than from
+    /// <see cref="ClientVersion"/>'s session cache: a Roblox update can land
+    /// while Zox is open, and the cached GUID would then say the old build and
+    /// hide the very staleness this check exists to find.
+    /// </summary>
+    private static string InstalledClientVersion()
+    {
+        try
+        {
+            var install = new BootstrapperScanner().Resolve(App.Settings.LaunchSource,
+                App.Settings.CustomRobloxPath);
+            return install?.VersionGuid ?? "";
+        }
+        catch (Exception ex)
+        {
+            App.Log.Warn($"offsets: could not resolve the install — {ex.Message}");
+            return "";
+        }
+    }
+
+    private static int _offsetsRefresh;
+
+    /// <summary>
+    /// Fetch the offset table when it was not dumped for the installed client,
+    /// instead of waiting for someone to press Update Offsets.
+    ///
+    /// WHY THIS EXISTS. Roblox moves every RVA in an update, and the table is
+    /// stamped with the build it came from. Before this, an updated client met a
+    /// stale table and every flag resolved to nothing — the user's job was to
+    /// know that and press a button on another page first. Now importing flags
+    /// and pressing Inject is enough: startup and the watcher's rising edge both
+    /// check, and Inject waits for the check before writing.
+    ///
+    /// A failed or timed-out fetch changes nothing: <see cref="OffsetManager"/>" +
+    /// " never clears a good table, so the last-good one keeps working and the log
+    /// says why. Single-flight because startup, the watcher and Inject can all ask
+    /// at the same moment.
+    ///
+    /// Returns true only when a fetch actually replaced the table.
+    /// </summary>
+    public static async Task<bool> EnsureOffsetsFreshAsync(TimeSpan? timeout = null,
+        CancellationToken ct = default)
+    {
+        string client = InstalledClientVersion();
+
+        if (!OffsetManager.NeedsRefreshFor(Offsets.TableClientVersion, client, Offsets.Count))
+            return false;
+
+        if (Interlocked.Exchange(ref _offsetsRefresh, 1) == 1)
+            return false;                       // a check is already running
+
+        try
+        {
+            App.Log.Info($"offsets: table is for " +
+                         $"{(Offsets.TableClientVersion.Length > 0 ? Offsets.TableClientVersion : "no build")}, " +
+                         $"client is {(client.Length > 0 ? client : "no build")} — updating automatically");
+
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            cts.CancelAfter(timeout ?? TimeSpan.FromSeconds(30));
+
+            var (ok, message) = await Offsets.FetchAsync(force: true,
+                urls: ChosenOffsetUrls,
+                clientVersion: App.Settings.PreferClientVersion ? client : null,
+                ct: cts.Token).ConfigureAwait(false);
+
+            if (!ok)
+            {
+                App.Log.Warn($"offsets: automatic update failed ({message}) — keeping the current table");
+                return false;
+            }
+
+            string table = Offsets.TableClientVersion;
+            if (!string.Equals(App.Settings.OffsetTableClientVersion, table,
+                    StringComparison.Ordinal))
+            {
+                App.Settings.OffsetTableClientVersion = table;
+                new SettingsStore().Save(App.Settings);
+            }
+
+            App.Log.Ok($"offsets: auto-updated · {message}" +
+                       (table.Length > 0 ? $" · for {table}" : ""));
+            OffsetsUpdated?.Invoke();
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            App.Log.Warn("offsets: automatic update timed out — keeping the current table");
+            return false;
+        }
+        catch (Exception ex)
+        {
+            App.Log.Warn($"offsets: automatic update failed — {ex.Message}");
+            return false;
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _offsetsRefresh, 0);
+        }
     }
 
     /// <summary>
@@ -246,6 +359,16 @@ public static class InjectionHost
         try
         {
             ApplySettings(App.Settings);
+
+            // A Roblox update invalidates every RVA in the table, and the table
+            // says which build it came from. Waiting here is what makes "import
+            // flags, inject" work after an update without touching Update
+            // Offsets — the first run gets the new table instead of writing
+            // every flag into the old build's addresses. Bounded so a dead
+            // network cannot hold the Inject button; the table we already have
+            // is kept on failure.
+            await EnsureOffsetsFreshAsync(TimeSpan.FromSeconds(15), ct).ConfigureAwait(false);
+
             var result = await Service.InjectAsync(flags, progress, App.Settings.BoolSize, ct)
                 .ConfigureAwait(false);
 
@@ -397,6 +520,10 @@ public static class InjectionHost
             {
                 _ = Task.Run(() => Service.Attach());
                 _ = Task.Run(ApplyLaunchTuning);
+
+                // A client that appeared after a Roblox update is on a new
+                // build; the offsets have to follow it, not the table we had.
+                _ = Task.Run(() => EnsureOffsetsFreshAsync(TimeSpan.FromSeconds(30)));
             }
             catch (Exception ex)
             {

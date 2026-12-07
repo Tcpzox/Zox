@@ -1,0 +1,253 @@
+using System.Net.Http;
+using System.Text.Json;
+using Zox.Core.Logging;
+using Zox.Core.Storage;
+
+namespace Zox.Core.Cheats;
+
+/// <summary>
+/// The per-version struct-offset dump, cached on disk.
+///
+/// WHY THE VERSION IS IN THE FILE: these offsets shift every Roblox build. A
+/// table loaded from yesterday's cache against today's client is not "a bit
+/// stale" — it is a set of addresses that now belong to something else, and
+/// the first write to one is a crash. So the cache records the build it was
+/// dumped for, and a different running build refuses to use it.
+/// </summary>
+public sealed class CheatOffsetStore
+{
+    private readonly string _path;
+    private readonly EventSink? _log;
+
+    public CheatOffsetStore(string? path = null, EventSink? log = null)
+    {
+        _path = path ?? AppPaths.Instance.CheatOffsetCacheFile;
+        _log = log;
+    }
+
+    public string Path => _path;
+
+    /// <summary>Load the cached table. A missing/corrupt file is not an error —
+    /// it just means "no cache", and the caller falls back to the defaults.</summary>
+    public (CheatOffsetTable? Table, string Version) Load()
+    {
+        try
+        {
+            if (!File.Exists(_path))
+                return (null, "");
+
+            using var doc = JsonDocument.Parse(File.ReadAllText(_path));
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+                return (null, "");
+
+            string version = root.TryGetProperty("version", out var v) &&
+                             v.ValueKind == JsonValueKind.String
+                ? v.GetString() ?? ""
+                : "";
+
+            if (!root.TryGetProperty("offsets", out var offsets) ||
+                offsets.ValueKind != JsonValueKind.Object)
+                return (null, version);
+
+            var map = new Dictionary<string, ulong>(StringComparer.Ordinal);
+            foreach (var prop in offsets.EnumerateObject())
+            {
+                // Zero is a legitimate field offset (`Instance.Name`), so it is
+                // kept; the critical keys are checked by CheatOffsetTable.IsUsable.
+                if (prop.Value.ValueKind == JsonValueKind.Number &&
+                    prop.Value.TryGetUInt64(out ulong value))
+                    map[prop.Name] = value;
+            }
+
+            if (map.Count < CheatOffsetTable.MinValidEntries)
+                return (null, version);
+
+            return (new CheatOffsetTable(map), version);
+        }
+        catch (Exception ex)
+        {
+            _log?.Warn($"cheat offsets: cache unreadable — {ex.Message}");
+            return (null, "");
+        }
+    }
+
+    /// <summary>Write atomically (tmp + move), like every other cache here.</summary>
+    public bool Save(CheatOffsetTable table, string version)
+    {
+        try
+        {
+            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(_path)!);
+            string tmp = _path + ".tmp";
+
+            var payload = new
+            {
+                version,
+                saved = DateTimeOffset.Now,
+                offsets = table.Snapshot(),
+            };
+
+            File.WriteAllText(tmp, JsonSerializer.Serialize(payload,
+                new JsonSerializerOptions { WriteIndented = true }));
+            File.Move(tmp, _path, overwrite: true);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _log?.Warn($"cheat offsets: could not save cache — {ex.Message}");
+            return false;
+        }
+    }
+
+    public void Clear()
+    {
+        try
+        {
+            if (File.Exists(_path))
+                File.Delete(_path);
+        }
+        catch (Exception ex)
+        {
+            _log?.Warn($"cheat offsets: could not clear cache — {ex.Message}");
+        }
+    }
+}
+
+/// <summary>
+/// Fetches the struct offsets for one Roblox build from the two community
+/// sources that publish them, in order, and keeps the first table that parses
+/// to a complete-looking layout.
+///
+/// The URLs are build-specific on purpose. There is no "latest" cheat table
+/// worth trusting: the numbers only mean anything against the client they were
+/// dumped from, so the build hash is part of the address.
+/// </summary>
+public sealed class CheatOffsetFetcher : IDisposable
+{
+    private readonly HttpClient _http;
+    private readonly bool _ownsHttp;
+
+    public CheatOffsetFetcher(HttpClient? http = null)
+    {
+        if (http is not null)
+        {
+            _http = http;
+            _ownsHttp = false;
+        }
+        else
+        {
+            _http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+            _ownsHttp = true;
+        }
+    }
+
+    /// <summary>Reports a human-readable description of what is happening.
+    /// Background: the wrapper is written to the log, never shown as a dialog.</summary>
+    public EventSink? Log { get; init; }
+
+    /// <summary>
+    /// The dump URLs for a build. <c>version-xxxxxxxxxxxxxxxx</c> is used
+    /// whole; the GitHub mirror names its file with the hash alone.
+    /// </summary>
+    public static string[] UrlsFor(string? clientVersion)
+    {
+        string version = (clientVersion ?? "").Trim();
+        if (version.Length == 0)
+            return [];
+
+        string hash = version.StartsWith("version-", StringComparison.OrdinalIgnoreCase)
+            ? version["version-".Length..]
+            : version;
+
+        return
+        [
+            // Our own table first: it is published only for the exact build, only
+            // after the app's own required keys validated, and it carries the
+            // build id in the path and in the file.
+            $"https://raw.githubusercontent.com/Tcpzox/zox-offsets/main/struct/{version}.json",
+            $"https://offsets.imtheo.lol/{version}/offsets.hpp",
+            $"https://raw.githubusercontent.com/svanidzedeme57-max/Flags/main/cheats%20version-{hash}.json",
+        ];
+    }
+
+    /// <summary>
+    /// Try each source in order. Returns the first table with at least
+    /// <see cref="CheatOffsetTable.MinValidEntries"/> entries, or null with the
+    /// errors that explain why not.
+    /// </summary>
+    public async Task<(CheatOffsetTable? Table, string Source, IReadOnlyList<string> Errors)>
+        FetchAsync(string? clientVersion, CancellationToken ct = default)
+    {
+        var errors = new List<string>();
+        var urls = UrlsFor(clientVersion);
+        if (urls.Length == 0)
+            return (null, "", ["no Roblox build known — using the shipped table"]);
+
+        foreach (string url in urls)
+        {
+            ct.ThrowIfCancellationRequested();
+
+            try
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get, url);
+                request.Headers.TryAddWithoutValidation("User-Agent",
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
+                request.Headers.TryAddWithoutValidation("Cache-Control", "no-cache");
+
+                using var response = await _http
+                    .SendAsync(request, HttpCompletionOption.ResponseContentRead, ct)
+                    .ConfigureAwait(false);
+
+                if (!response.IsSuccessStatusCode)
+                {
+                    errors.Add($"{NewSource(url)}: HTTP {(int)response.StatusCode}");
+                    continue;
+                }
+
+                string text = await response.Content.ReadAsStringAsync(ct)
+                    .ConfigureAwait(false);
+
+                var map = CheatOffsetParser.Parse(text);
+                if (map.Count < CheatOffsetTable.MinValidEntries)
+                {
+                    errors.Add($"{NewSource(url)}: {map.Count} entries, not a layout");
+                    continue;
+                }
+
+                string source = NewSource(url);
+                Log?.Ok($"cheat offsets: {map.Count} from {source}");
+                return (new CheatOffsetTable(map), source, errors);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                errors.Add($"{NewSource(url)}: {ex.Message}");
+            }
+        }
+
+        Log?.Warn($"cheat offsets: no dump for {clientVersion} — " +
+                  string.Join("; ", errors.Take(3)));
+        return (null, "", errors);
+    }
+
+    private static string NewSource(string url)
+    {
+        try
+        {
+            return new Uri(url).Host;
+        }
+        catch (UriFormatException)
+        {
+            return url;
+        }
+    }
+
+    public void Dispose()
+    {
+        if (_ownsHttp)
+            _http.Dispose();
+    }
+}

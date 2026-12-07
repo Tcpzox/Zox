@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Zox.Core.Logging;
 
 namespace Zox.Core.Memory;
@@ -6,6 +7,44 @@ namespace Zox.Core.Memory;
 public static class ProcessLocator
 {
     public const string RobloxProcessName = "RobloxPlayerBeta.exe";
+
+    /// <summary>
+    /// Every matching PID, NEWEST process first.
+    ///
+    /// WHY ORDER MATTERS. The Roblox desktop app (<c>RobloxPlayerBeta --app</c>,
+    /// which is what Zox launches) is the same executable as the game. Joining a
+    /// place starts a SECOND, newer process for the game and leaves the app
+    /// shell running. Attaching to "the first match" therefore attaches to the
+    /// shell — a client with a camera and a Players list that never has a
+    /// character — so the ESP and the aimbot see nobody while the game is fine
+    /// in the process next door.
+    /// </summary>
+    public static IReadOnlyList<uint> FindPids(string processName = RobloxProcessName)
+    {
+        string name = Path.GetFileNameWithoutExtension(processName);
+        var found = new List<(uint Pid, DateTime Started)>();
+
+        foreach (Process process in Process.GetProcessesByName(name))
+        {
+            try
+            {
+                found.Add(((uint)process.Id, process.StartTime));
+            }
+            catch (Exception)
+            {
+                // A process that vanished between enumeration and StartTime is
+                // still worth attaching to if it is the only one; order it last.
+                found.Add(((uint)process.Id, DateTime.MinValue));
+            }
+            finally
+            {
+                process.Dispose();
+            }
+        }
+
+        found.Sort((a, b) => b.Started.CompareTo(a.Started));
+        return found.ConvertAll(f => f.Pid);
+    }
 
     /// <summary>First PID whose exe name matches (case-insensitive), or 0.</summary>
     public static uint FindPid(string processName = RobloxProcessName)
@@ -194,14 +233,48 @@ public class ProcessMemory : IDisposable
         return buf;
     }
 
-    /// <summary>Plain WriteProcessMemory. Virtual so tests can fake the backend.</summary>
+    /// <summary>
+    /// Read into a caller-owned buffer, so hot loops (the ESP projects hundreds
+    /// of points a frame) do not allocate a byte[] per read. Virtual so tests
+    /// can fake the backend.
+    /// </summary>
+    public virtual bool ReadInto(nuint address, byte[] buffer, int count)
+    {
+        if (_handle == IntPtr.Zero || count <= 0 || buffer.Length < count)
+            return false;
+        return NativeMethods.ReadProcessMemory(
+                   _handle, address, buffer, count, out nint got)
+               && got == count;
+    }
+
+    /// <summary>
+    /// The write chain: NtWriteVirtualMemory first, then WriteProcessMemory.
+    /// Both return the same "all bytes landed" guarantee.
+    ///
+    /// WHY TWO. Roblox (and any anti-cheat in front of it) refuses a plain
+    /// WriteProcessMemory on some of its pages while the native call still
+    /// succeeds — the Win32 wrapper is the one being watched. NtWrite is tried
+    /// first because it also works on the pages the wrapper would refuse; the
+    /// Win32 call remains as the fallback for the (rare) handle where the
+    /// native path is blocked but the documented one is not.
+    ///
+    /// Virtual so tests can fake the backend.
+    /// </summary>
     public virtual bool Write(nuint address, ReadOnlySpan<byte> data)
     {
-        if (_handle == IntPtr.Zero)
+        if (_handle == IntPtr.Zero || data.Length == 0)
             return false;
+
+        byte[] bytes = data.ToArray();
+
+        int status = NativeMethods.NtWriteVirtualMemory(
+            _handle, address, bytes, bytes.Length, out nint nativeWritten);
+        if (status == 0 && nativeWritten == bytes.Length)
+            return true;
+
         bool ok = NativeMethods.WriteProcessMemory(
-            _handle, address, data.ToArray(), data.Length, out nint written);
-        ok = ok && written == data.Length;
+            _handle, address, bytes, bytes.Length, out nint written);
+        ok = ok && written == bytes.Length;
         if (!ok)
             _lastWin32Error = System.Runtime.InteropServices.Marshal.GetLastWin32Error();
         return ok;
@@ -210,13 +283,34 @@ public class ProcessMemory : IDisposable
     /// <summary>VirtualProtectEx to RWX, write, restore protection — the fallback path.</summary>
     public virtual bool WriteWithProtection(nuint address, ReadOnlySpan<byte> data)
     {
-        if (_handle == IntPtr.Zero)
+        if (_handle == IntPtr.Zero || data.Length == 0)
             return false;
-        if (!NativeMethods.VirtualProtectEx(_handle, address, data.Length,
+
+        byte[] bytes = data.ToArray();
+        if (!NativeMethods.VirtualProtectEx(_handle, address, bytes.Length,
                 NativeMethods.PAGE_EXECUTE_READWRITE, out uint oldProt))
             return false;
-        bool ok = Write(address, data);
-        NativeMethods.VirtualProtectEx(_handle, address, data.Length, oldProt, out _);
+
+        bool ok = false;
+        try
+        {
+            int status = NativeMethods.NtWriteVirtualMemory(
+                _handle, address, bytes, bytes.Length, out nint nativeWritten);
+            ok = status == 0 && nativeWritten == bytes.Length;
+
+            if (!ok)
+            {
+                ok = NativeMethods.WriteProcessMemory(
+                         _handle, address, bytes, bytes.Length, out nint written)
+                     && written == bytes.Length;
+            }
+        }
+        finally
+        {
+            // Always put the page back, even when the write failed: leaving a
+            // page executable-read-write is a bigger gift than the write.
+            NativeMethods.VirtualProtectEx(_handle, address, bytes.Length, oldProt, out _);
+        }
         return ok;
     }
 

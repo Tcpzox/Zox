@@ -1,0 +1,1030 @@
+using System.Windows;
+using Zox.Core.Cheats;
+using Zox.Core.Logging;
+using Zox.Core.Memory;
+using Zox.Core.Storage;
+
+namespace Zox.App;
+
+/// <summary>
+/// The one process-wide owner of the memory features: the attach, the aimbot,
+/// the camera override and the ESP overlay.
+///
+/// ONE WORKER THREAD, ON PURPOSE. The ESP, the aimbot and the FOV writer all
+/// read the same <see cref="GameSession"/>, whose character cache is not
+/// thread-safe. Three loops would need a lock around every read; one loop at
+/// ~250 Hz is fast enough for all three, and there is nothing to interleave.
+/// The overlay is the only UI object, and it is touched through the dispatcher.
+///
+/// The features read settings live on every tick, so a switch on the Unfair
+/// page takes effect on the next frame instead of at the next launch — the bug
+/// shape this repo keeps finding.
+/// </summary>
+public static class CheatHost
+{
+    private static readonly object Sync = new();
+    private static readonly AimGate Gate = new();
+
+    private static CheatOffsetTable _offsets = CheatOffsetTable.Defaults;
+    private static GameSession? _session;
+    private static Thread? _worker;
+    private static volatile bool _running;
+    private static EspOverlayWindow? _overlay;
+    private static AimTarget? _target;
+    private static uint _attachedPid;
+    private static DateTime _nextAttach = DateTime.MinValue;
+    private static DateTime _nextRootRefresh = DateTime.MinValue;
+    private static DateTime _nextEsp = DateTime.MinValue;
+    private static DateTime _lastAim = DateTime.UtcNow;
+
+    // Mouse aim: the planner measures counts-per-radian, the probe flag says a
+    // measurement is in flight, MaxAimStep caps one tick's move so a bad frame
+    // cannot spin the view.
+    private static readonly MouseAimPlanner MouseAim = new();
+    private static bool _aimActive;
+
+    // How long a client may stay characterless before a newer Roblox process is
+    // preferred over it. Covers a join in progress (no switch) versus the app
+    // shell (switch).
+    private static readonly TimeSpan CharacterlessSwitchSeconds = TimeSpan.FromSeconds(4);
+    private static DateTime _attachedAt;
+    private static bool _probeInFlight;
+    private const int MaxAimStep = 60;
+    private static bool _fovApplied;
+
+    // Process discovery is a full system enumeration, and the worker used to run
+    // it 250 times a second — that alone was load the game could feel. Half a
+    // second is still faster than anyone can launch a client.
+    private static IReadOnlyList<uint> _pids = [];
+    private static DateTime _nextPidScan = DateTime.MinValue;
+
+    // 250 Hz is only needed while the aimbot is live. ESP has its own draw-rate
+    // gate and movement is throttled to 250 ms, so they run on the slow tick.
+    private static bool _fastTick;
+
+    // Movement writes are throttled and remembered: the engine keeps its own
+    // copy, so re-writing four times a second is enough to survive a respawn,
+    // and the flag is what tells the "switch it off" path to put the game's
+    // numbers back.
+    private static bool _speedApplied;
+    private static bool _jumpApplied;
+    private static DateTime _nextMovement = DateTime.MinValue;
+    private static string _offsetVersion = "";
+    private static string _status = "Roblox is not running.";
+    private static int _offsetCount;
+
+    // Diagnostics are throttled PER MESSAGE: a broken chain is re-checked every
+    // 4 ms, and one shared slot made the ESP and the aim line alternate, so
+    // neither was ever "the same message" and both logged every tick — tens of
+    // thousands of lines an hour.
+    private static readonly Dictionary<string, DateTime> NextDiagnostic = new(StringComparer.Ordinal);
+
+    /// <summary>Human-readable state, for the Unfair page's status line.</summary>
+    public static string Status
+    {
+        get
+        {
+            lock (Sync)
+                return _status;
+        }
+    }
+
+    public static int OffsetCount
+    {
+        get
+        {
+            lock (Sync)
+                return _offsetCount;
+        }
+    }
+
+    public static string OffsetVersion
+    {
+        get
+        {
+            lock (Sync)
+                return _offsetVersion;
+        }
+    }
+
+    public static bool IsAttached
+    {
+        get
+        {
+            lock (Sync)
+                return _session is { IsAttached: true };
+        }
+    }
+
+    public static bool HasOffsets => OffsetCount >= CheatOffsetTable.MinValidEntries;
+
+    /// <summary>Raised when the status line changes meaning (attach, offsets).</summary>
+    public static event Action? Changed;
+
+    public static void Start()
+    {
+        lock (Sync)
+        {
+            if (_running)
+                return;
+            _running = true;
+        }
+
+        LoadCachedOffsets();
+
+        InjectionHost.RobloxStatusChanged += OnRobloxStatus;
+        App.SettingsChanged += OnSettingsChanged;
+
+        _worker = new Thread(WorkerLoop)
+        {
+            IsBackground = true,
+            Name = "Zox.Cheats",
+            Priority = ThreadPriority.AboveNormal,
+        };
+        _worker.Start();
+
+        _ = Task.Run(FetchOffsetsAsync);
+        App.Log.Info("cheats: worker started");
+    }
+
+    public static void Stop()
+    {
+        lock (Sync)
+        {
+            _running = false;
+        }
+
+        InjectionHost.RobloxStatusChanged -= OnRobloxStatus;
+        App.SettingsChanged -= OnSettingsChanged;
+
+        Teardown();
+        CloseOverlay();
+        _worker = null;
+        App.Log.Info("cheats: worker stopped");
+    }
+
+    /// <summary>Force a re-attach; the offset panel's Refresh button.</summary>
+    public static void Reattach()
+    {
+        Teardown();
+        _nextAttach = DateTime.MinValue;
+    }
+
+    /// <summary>
+    /// Load whatever cheat-offset table is cached for the running client. The
+    /// cache is per build, so a table for another build is deliberately NOT
+    /// used: those numbers point at different fields now.
+    /// </summary>
+    private static void LoadCachedOffsets()
+    {
+        try
+        {
+            var store = new CheatOffsetStore(log: App.Log);
+            var (table, version) = store.Load();
+            string running = InjectionHost.ClientVersion;
+
+            if (table is null)
+                return;
+
+            if (version.Length > 0 && running.Length > 0 &&
+                !string.Equals(version, running, StringComparison.OrdinalIgnoreCase))
+            {
+                App.Log.Warn($"cheats: cached offsets are for {version}, " +
+                             $"client is {running} — ignoring them");
+                return;
+            }
+
+            ApplyOffsets(table, version);
+        }
+        catch (Exception ex)
+        {
+            App.Log.Warn($"cheats: could not load cached offsets — {ex.Message}");
+        }
+    }
+
+    private static async Task FetchOffsetsAsync()
+    {
+        // Nothing needs the table while every memory feature is off, so a
+        // launch with the tab untouched makes no network request.
+        var settings = App.Settings;
+        if (!settings.AimbotEnabled && !settings.EspEnabled && !settings.FovEnabled &&
+            !settings.WalkSpeedEnabled && !settings.JumpPowerEnabled)
+            return;
+
+        string version = InjectionHost.ClientVersion;
+        if (version.Length == 0)
+        {
+            App.Log.Info("cheats: no client build known yet — using the shipped offset table");
+            return;
+        }
+
+        if (_offsetCount >= CheatOffsetTable.MinValidEntries &&
+            string.Equals(_offsetVersion, version, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        try
+        {
+            using var fetcher = new CheatOffsetFetcher { Log = App.Log };
+            var (table, source, _) = await fetcher.FetchAsync(version).ConfigureAwait(false);
+            if (table is null)
+                return;
+
+            ApplyOffsets(table, version);
+
+            var store = new CheatOffsetStore(log: App.Log);
+            store.Save(MergeWithDefaults(table), version);
+            App.Log.Ok($"cheats: offsets for {version} from {source}");
+        }
+        catch (Exception ex)
+        {
+            App.Log.Warn($"cheats: offset fetch failed — {ex.Message}");
+        }
+    }
+
+    private static CheatOffsetTable MergeWithDefaults(CheatOffsetTable table)
+    {
+        var merged = CheatOffsetTable.Defaults;
+        merged.Merge(table.Snapshot());
+        return merged;
+    }
+
+    private static void ApplyOffsets(CheatOffsetTable table, string version)
+    {
+        var merged = MergeWithDefaults(table);
+
+        lock (Sync)
+        {
+            _offsets = merged;
+            _offsetCount = merged.Count;
+            _offsetVersion = version;
+            _status = $"Attached offsets for {version}";
+        }
+
+        // A session built with the previous table must not keep using it.
+        Teardown();
+        _nextAttach = DateTime.MinValue;
+        Changed?.Invoke();
+    }
+
+    private static void OnSettingsChanged(ZoxSettings settings)
+    {
+        // The worker reads settings itself; the one thing worth reacting to now
+        // is the ESP being switched off, so the overlay disappears immediately
+        // instead of on the next redraw.
+        if (!settings.EspEnabled)
+            HideOverlay(close: false);
+
+        // Turning a feature on is the moment the offsets start mattering, so
+        // that is when the dump is fetched — not on every launch.
+        bool needsOffsets = settings.AimbotEnabled || settings.EspEnabled ||
+                            settings.FovEnabled || settings.WalkSpeedEnabled ||
+                            settings.JumpPowerEnabled;
+        if (needsOffsets &&
+            (OffsetCount < CheatOffsetTable.MinValidEntries ||
+             !string.Equals(OffsetVersion, InjectionHost.ClientVersion,
+                 StringComparison.OrdinalIgnoreCase)))
+        {
+            _ = Task.Run(FetchOffsetsAsync);
+        }
+    }
+
+    private static void OnRobloxStatus(bool running, uint pid)
+    {
+        // The lag switch blocks a program, so it has to follow the client: a new
+        // process needs the rule applied to it, and a dead one should not leave
+        // a block behind.
+        _ = Task.Run(() =>
+        {
+            if (running)
+            {
+                // A burst that was running when the client restarted has to
+                // follow the NEW process, or it would keep blocking a dead one.
+                if (LagSwitchHost.Active)
+                    LagSwitch.Apply(true);
+            }
+            else
+            {
+                LagSwitchHost.Cancel();
+            }
+        });
+
+        if (running)
+            return;
+
+        _ = Task.Run(() =>
+        {
+            Teardown();
+            HideOverlay(close: false);
+        });
+    }
+
+    // ------------------------------------------------------------- worker
+
+    private static void WorkerLoop()
+    {
+        while (_running)
+        {
+            try
+            {
+                Tick();
+            }
+            catch (Exception ex)
+            {
+                // A dead client mid-read throws from all sorts of places; log
+                // once, wait, and let the next tick re-attach.
+                App.Log.Error($"cheats: tick failed — {ex.Message}");
+                Teardown();
+                Thread.Sleep(1000);
+            }
+
+            Thread.Sleep(_fastTick ? 4 : 15);
+        }
+    }
+
+    private static void Tick()
+    {
+        var settings = App.Settings;
+
+        _fastTick = settings.AimbotEnabled || (settings.EspEnabled && settings.EspFps > 90);
+
+        if (!settings.AimbotEnabled && !settings.EspEnabled && !settings.FovEnabled &&
+            !settings.WalkSpeedEnabled && !settings.JumpPowerEnabled)
+        {
+            if (_session is not null)
+                Teardown();
+            Gate.Reset();
+            return;
+        }
+
+        // NEWEST first, not first-found. The Roblox desktop app
+        // (RobloxPlayerBeta --app, which is what Zox launches) is the same
+        // executable as the game: joining a place starts a SECOND, newer
+        // process for the game and leaves the app shell running. Attaching to
+        // "the first match" therefore attaches to the shell — a client with a
+        // camera and a Players list that never has a character. That is the
+        // exact shape of "FOV and ESP and the aimbot do nothing" while the game
+        // runs fine one process over.
+        if (DateTime.UtcNow >= _nextPidScan)
+        {
+            _nextPidScan = DateTime.UtcNow.AddMilliseconds(500);
+            _pids = ProcessLocator.FindPids();
+        }
+
+        IReadOnlyList<uint> candidates = _pids;
+
+        uint pid = candidates.Count > 0 ? candidates[0] : 0;
+        if (pid == 0)
+        {
+            if (_session is not null)
+            {
+                Teardown();
+                SetStatus("Roblox is not running.");
+                HideOverlay(close: false);
+            }
+            return;
+        }
+
+        // Move to the newer client once the one we hold has been characterless
+        // long enough that it is not merely still loading. Without a delay the
+        // app shell would be abandoned mid-join, before the game exists.
+        if (_session is not null && pid != _attachedPid &&
+            DateTime.UtcNow - _attachedAt > CharacterlessSwitchSeconds)
+        {
+            Diagnose($"switching to the newer Roblox (pid {pid}, {candidates.Count} running)");
+            Teardown();
+        }
+
+        GameSession? session = _session;
+        if (session is null || pid != _attachedPid)
+        {
+            if (DateTime.UtcNow < _nextAttach)
+                return;
+
+            _nextAttach = DateTime.UtcNow.AddSeconds(1.5);
+            Attach(pid);
+            _attachedAt = DateTime.UtcNow;
+            session = _session;
+            if (session is null)
+                return;
+        }
+
+        if (!session.IsAlive)
+        {
+            Teardown();
+            return;
+        }
+
+        // IsReady only covers DataModel/Workspace/Players, and the roots move
+        // UNDER a working session too: joining a place replaces the DataModel
+        // (the desktop app's LuaApp one is not the game), and leaving puts it
+        // back. So the roots are re-resolved on a timer, not only while one is
+        // missing — 700 ms is cheap and nothing here needs faster.
+        bool due = DateTime.UtcNow >= _nextRootRefresh;
+        if (due)
+            _nextRootRefresh = DateTime.UtcNow.AddMilliseconds(700);
+
+        if (!session.IsReady || session.NeedsRootRefresh || due)
+        {
+            session.Refresh();
+
+            if (!session.IsReady)
+            {
+                Diagnose($"roots not ready: {session.DescribeResolution()} · {session.LastVisualEngineNote}");
+                return;
+            }
+        }
+
+        ApplyFov(settings, session);
+        ApplyMovement(settings, session);
+        UpdateEsp(settings, session);
+        UpdateAim(settings, session);
+    }
+
+    private static void Attach(uint pid)
+    {
+        var memory = new ProcessMemory(App.Log);
+        var session = new GameSession(memory, _offsets, App.Log);
+
+        if (session.Attach(pid, retries: 1))
+        {
+            _session = session;
+            _attachedPid = pid;
+            SetStatus($"Attached to Roblox (pid {pid}) · {_offsets.Count} offsets");
+            App.Log.Ok($"cheats: attached (pid {pid}) · {session.DescribeResolution()} · " +
+                       $"{session.LastVisualEngineNote}");
+            return;
+        }
+
+        int error = memory.LastWin32Error;
+        session.Dispose();
+
+        SetStatus(ProcessLocator.FindPid() == 0
+            ? "Roblox is not running."
+            : "Could not open Roblox — the client may still be starting.");
+
+        // The status line covers the next window; the log is the only record
+        // after it scrolls away, and a refused OpenProcess is exactly what
+        // "attached and did nothing" looks like from the outside.
+        Diagnose($"attach to pid {pid} failed (win32 {error})");
+    }
+
+    private static void Teardown()
+    {
+        var session = _session;
+        _session = null;
+        _attachedPid = 0;
+        Gate.Reset();
+        _target = null;
+        _fovApplied = false;
+        _nextMovement = DateTime.MinValue;
+
+        // Put the game's own movement numbers back before dropping the handle:
+        // detaching while our speed is still in the client would leave it there
+        // for the rest of the session.
+        try
+        {
+            if (_speedApplied)
+                session?.RestoreWalkSpeed();
+            if (_jumpApplied)
+                session?.RestoreJumpPower();
+        }
+        catch (Exception ex)
+        {
+            App.Log.Warn($"cheats: movement restore failed — {ex.Message}");
+        }
+
+        _speedApplied = false;
+        _jumpApplied = false;
+
+        try
+        {
+            session?.Dispose();
+        }
+        catch (Exception ex)
+        {
+            App.Log.Warn($"cheats: detach failed — {ex.Message}");
+        }
+    }
+
+    private static void SetStatus(string status)
+    {
+        bool changed;
+        lock (Sync)
+        {
+            changed = !string.Equals(_status, status, StringComparison.Ordinal);
+            _status = status;
+        }
+
+        if (changed)
+            Changed?.Invoke();
+    }
+
+    // --------------------------------------------------------------- fov
+
+    private static void ApplyFov(ZoxSettings settings, GameSession session)
+    {
+        if (settings.FovEnabled)
+        {
+            if (session.TrySetFov(settings.FovDegrees))
+            {
+                if (!_fovApplied)
+                {
+                    App.Log.Ok($"cheats: FOV {settings.FovDegrees:0.#}° written to " +
+                               $"camera 0x{session.CameraAddress:X}");
+                }
+                _fovApplied = true;
+            }
+            else if (session.Workspace != 0)
+            {
+                Diagnose("FOV: Workspace has no CurrentCamera yet");
+            }
+            return;
+        }
+
+        // Switching it off must put the game's own FOV back, or the change is
+        // permanent for that client.
+        if (_fovApplied)
+        {
+            session.RestoreFov();
+            _fovApplied = false;
+        }
+    }
+
+    // ---------------------------------------------------------- movement
+
+    /// <summary>
+    /// WalkSpeed / JumpPower on the local Humanoid, restored when switched off.
+    ///
+    /// Both are plain floats at offsets the dump names, so this is a write and
+    /// nothing else — no injection. The write repeats every 250 ms because a
+    /// respawn hands you a fresh Humanoid with the game's own values, and a
+    /// single write at toggle time would silently stop applying after it.
+    /// </summary>
+    private static void ApplyMovement(ZoxSettings settings, GameSession session)
+    {
+        bool speed = settings.WalkSpeedEnabled;
+        bool jump = settings.JumpPowerEnabled;
+
+        if (!speed && !jump)
+        {
+            if (_speedApplied)
+            {
+                session.RestoreWalkSpeed();
+                _speedApplied = false;
+            }
+
+            if (_jumpApplied)
+            {
+                session.RestoreJumpPower();
+                _jumpApplied = false;
+            }
+
+            return;
+        }
+
+        var now = DateTime.UtcNow;
+        if (now < _nextMovement)
+            return;
+        _nextMovement = now.AddMilliseconds(250);
+
+        if (speed)
+        {
+            if (session.TrySetWalkSpeed(settings.WalkSpeedValue))
+            {
+                if (!_speedApplied)
+                    App.Log.Ok($"cheats: walk speed {settings.WalkSpeedValue:0.#} written " +
+                               $"(client reads {session.CurrentWalkSpeed:0.#}; " +
+                               $"{session.MovementNote})");
+                _speedApplied = true;
+            }
+        }
+        else if (_speedApplied)
+        {
+            session.RestoreWalkSpeed();
+            _speedApplied = false;
+        }
+
+        if (jump)
+        {
+            if (session.TrySetJumpPower(settings.JumpPowerValue))
+            {
+                if (!_jumpApplied)
+                    App.Log.Ok($"cheats: jump power {settings.JumpPowerValue:0.#} written " +
+                               $"(client reads {session.CurrentJumpPower:0.#}; " +
+                               $"{session.MovementNote})");
+                _jumpApplied = true;
+            }
+        }
+        else if (_jumpApplied)
+        {
+            session.RestoreJumpPower();
+            _jumpApplied = false;
+        }
+    }
+
+    // --------------------------------------------------------------- aim
+
+    private static void UpdateAim(ZoxSettings settings, GameSession session)
+    {
+        if (!settings.AimbotEnabled)
+        {
+            Gate.Reset();
+            _target = null;
+            return;
+        }
+
+        var gate = Gate.Update(RobloxWindow.IsKeyDown(settings.AimbotHotkey),
+            AimModes.IsToggle(settings.AimbotMode));
+
+        if (!gate.Active)
+        {
+            _target = null;
+            _aimActive = false;
+            return;
+        }
+
+        // Mouse input goes to the focused window. If Roblox is not it, aiming
+        // would move the cursor over Zox's own UI and the calibration probe
+        // would measure nothing (the game never received it).
+        if (!RobloxWindow.IsForeground)
+        {
+            // Mouse aim is delivered to the focused window. Holding the key
+            // with Zox in front therefore aims at nothing, and until now that
+            // was indistinguishable from a broken aimbot.
+            Diagnose("aim: Roblox is not the focused window", key: "aimfocus");
+            _target = null;
+            _aimActive = false;
+            _probeInFlight = false;
+            MouseAim.Reset();
+            return;
+        }
+
+        // A fresh press starts a fresh sensitivity measurement: the user may
+        // have changed the game's sensitivity or their DPI since last time.
+        if (!_aimActive)
+        {
+            _aimActive = true;
+            _probeInFlight = false;
+            MouseAim.Reset();
+        }
+
+        var (cursorX, cursorY) = RobloxWindow.CursorInClient();
+        if (cursorX < 0)
+            return;                              // cursor is off the client
+
+        var options = new AimOptions(
+            settings.AimbotTargetPart,
+            settings.AimbotFov,
+            settings.AimbotUseFov,
+            settings.AimbotPrediction,
+            settings.AimbotPredictionFactor);
+
+        var cursor = new Vec2(cursorX, cursorY);
+
+        // Hard lock: keep the chosen PLAYER until the key is pressed again or
+        // that character is gone, instead of re-picking every 4 ms. What is
+        // kept is the lock, not the point: the bone is re-read every tick, so a
+        // target that strafes is followed and a target that dies is dropped.
+        // Holding the picked world point froze the aim on empty ground — the
+        // exact spot the body fell, for as long as the key stayed on.
+        // "Switch to the closest" makes the lock yield to whoever is nearest
+        // the cursor: every tick re-picks, so a player who walks into the circle
+        // closer than the locked one is taken over instead of waited out.
+        bool keep = settings.AimbotHardLock && !settings.AimbotAutoSwitch &&
+                    _target is not null && !gate.Pressed;
+
+        if (keep && _target is not null)
+            _target = session.RefreshTarget(_target, options, cursor);
+
+        if (!keep || _target is null)
+            _target = session.PickTarget(options, cursor);
+
+        var target = _target;
+        if (target is null)
+        {
+            // Losing the target mid-probe would leave a stale "before" reading
+            // behind, so the next press measures again from a clean state.
+            MouseAim.Reset();
+            _probeInFlight = false;
+
+            Diagnose($"aim: no target in the circle ({session.LastPlayerCount} player(s), " +
+                     $"viewport {session.Viewport.X:0}x{session.Viewport.Y:0})");
+            return;
+        }
+
+        var now = DateTime.UtcNow;
+        float dt = Math.Clamp((float)(now - _lastAim).TotalSeconds, 0f, 0.1f);
+        _lastAim = now;
+
+        // MOUSE AIM, not the camera write. The target already has an exact
+        // screen position and the camera's own angles are readable, so the move
+        // is "turn the difference, measured", which needs no sensitivity
+        // setting — see MouseAimPlanner.
+        var current = GameMath.MatrixAngles(session.CameraRotation);
+        if (!float.IsFinite(current.Yaw) || !float.IsFinite(current.Pitch))
+            return;
+
+        if (!MouseAim.IsReady)
+        {
+            if (_probeInFlight)
+            {
+                // The planner needs several ticks to see the move applied — a
+                // single call 4 ms later measured an unapplied (or partial)
+                // turn and produced a wildly wrong gain.
+                if (MouseAim.CompleteProbe(current))
+                    _probeInFlight = false;
+
+                // A calibration that never completes leaves the aim sending
+                // nothing for as long as the key is held, which looks exactly
+                // like a dead aimbot. Record the measured gain when it lands.
+                if (MouseAim.IsReady)
+                {
+                    App.Log.Info($"cheats: aim: calibrated " +
+                                 $"{MouseAim.CountsPerRadianYaw:0}/rad yaw, " +
+                                 $"{MouseAim.CountsPerRadianPitch:0}/rad pitch");
+                }
+            }
+
+            if (!MouseAim.IsReady)
+            {
+                var (probeX, probeY) = MouseAim.NextProbe(current);
+                if (probeX != 0 || probeY != 0)
+                {
+                    MouseInput.MoveRelative(probeX, probeY);
+                    _probeInFlight = true;
+                    Diagnose($"aim: measuring mouse sensitivity ({MouseAim.Phase})",
+                        key: "aimprobe");
+                }
+            }
+
+            return;
+        }
+
+        Vec3 cameraPosition = session.CameraPosition;
+        if (cameraPosition.IsZero || !cameraPosition.IsFinite)
+            return;
+
+        var desired = GameMath.LookAngles(cameraPosition, target.World);
+        var (dx, dy) = MouseAim.Plan(current, desired, settings.AimbotSmoothing, dt, MaxAimStep);
+        MouseInput.MoveRelative(dx, dy);
+
+        // What the aim decided, once per five seconds: the gain it measured,
+        // the cursor, where the target projects and the counts it sent. "The
+        // view did not move" and "the view was never asked to move" are the
+        // same picture from outside, and this is the difference.
+        Diagnose(() =>
+            $"aim: '{target.PlayerName}' at {target.Screen.X:0},{target.Screen.Y:0} " +
+            $"(cursor {cursor.X:0},{cursor.Y:0}, {target.ScreenDistance:0}px), " +
+            $"yaw {current.Yaw:0.000} -> {desired.Yaw:0.000}, sending {dx},{dy} counts " +
+            $"(gain yaw {MouseAim.CountsPerRadianYaw:0}/rad, " +
+            $"pitch {MouseAim.CountsPerRadianPitch:0}/rad)", "aim");
+    }
+
+    // --------------------------------------------------------------- esp
+
+    private static void UpdateEsp(ZoxSettings settings, GameSession session)
+    {
+        if (!settings.EspEnabled)
+        {
+            HideOverlay(close: false);
+            return;
+        }
+
+        var now = DateTime.UtcNow;
+        if (now < _nextEsp)
+            return;
+
+        int fps = Math.Clamp(settings.EspFps, 5, 144);
+        _nextEsp = now.AddMilliseconds(1000.0 / fps);
+
+        if (!RobloxWindow.TryGetClientRect(out int rx, out int ry, out int rw, out int rh))
+        {
+            Diagnose("ESP: the Roblox window was not found (title \"Roblox\")");
+            HideOverlay(close: false);
+            return;
+        }
+
+        var options = new EspOptions
+        {
+            Box = settings.EspBox,
+            Name = settings.EspName,
+            Health = settings.EspHealth,
+            Distance = settings.EspDistance,
+            Skeleton = settings.EspSkeleton,
+            Tracers = settings.EspTracers,
+            Chams = settings.EspChams,
+            MaxDistance = settings.EspMaxDistance,
+
+            // The overlay draws the FOV circle itself — same pixels, same place.
+            ShowAimFov = settings.AimbotEnabled && settings.AimbotUseFov,
+            AimFovRadius = settings.AimbotFov,
+        };
+
+        // Client-relative projection: the overlay window sits exactly on the
+        // client area, so its origin is (0,0) rather than the desktop.
+        var frame = session.BuildEsp(options, Vec2.Zero);
+
+        // Projecting YOUR OWN head proves the view matrix on a solo server: the
+        // ESP skips you, so without this "nobody else here" and "the projection
+        // is broken" look exactly the same.
+        string self = "self head none";
+        if (!session.LocalHeadPosition.IsZero)
+        {
+            self = GameMath.WorldToScreen(session.ViewMatrix, session.Viewport,
+                       session.LocalHeadPosition, Vec2.Zero, out var projected)
+                ? $"self head {projected.X:0},{projected.Y:0}"
+                : "self head behind the camera";
+        }
+
+        // WHERE THE BOXES LANDED, not just that they exist. "5 players" in the
+        // frame and nothing on screen was the whole complaint, and it cannot be
+        // told from a count: a wrong view matrix still projects, it just
+        // projects outside the window. So the line carries the first box, in
+        // client pixels, and how many boxes actually overlap the window.
+        int inside = 0;
+        EspPlayer? first = null;
+        foreach (var player in frame.Players)
+        {
+            first ??= player;
+            if (player.BoxX + player.BoxW > 0 && player.BoxX < rw &&
+                player.BoxY + player.BoxH > 0 && player.BoxY < rh)
+                inside++;
+        }
+
+        string box = first is null
+            ? "no box"
+            : $"box {first.BoxX:0},{first.BoxY:0} {first.BoxW:0}x{first.BoxH:0} " +
+              $"'{first.Name}' alpha {first.Alpha:0.00}";
+
+        // The pid is in this line because there can be more than one Roblox:
+        // the desktop app shell and the game are separate processes, and which
+        // one is attached decides whether any of the numbers below can ever
+        // produce a box.
+        Diagnose(() =>
+            $"ESP: {frame.Players.Count} player(s), {inside} in the window, " +
+            $"{box}, viewport {frame.Viewport.X:0}x{frame.Viewport.Y:0}, " +
+            $"window {rw}x{rh} (pid {_attachedPid}; local " +
+            $"0x{session.LocalPlayerAddress:X} found={session.HasLocalPlayer}; " +
+            $"{session.LastPlayersNote}; {self}; " +
+            $"view finite={session.ViewMatrix.IsFinite}, " +
+            $"camera 0x{session.CameraAddress:X})", "esp");
+
+        var (cursorX, cursorY) = RobloxWindow.CursorInClient();
+        var cursor = cursorX < 0 ? new Vec2(0, 0) : new Vec2(cursorX, cursorY);
+
+        PostFrame(frame, cursor, new Rect(rx, ry, rw, rh));
+    }
+
+    /// <summary>
+    /// Log a state line at most every five seconds, and only when it says
+    /// something new. These features fail QUIETLY by nature — a rejected read
+    /// is just a zero — so without this the log shows "attached" and then
+    /// nothing, which is indistinguishable from "working and nothing to draw".
+    /// </summary>
+    /// <param name="key">Throttle slot when the message itself changes every
+    /// frame (a box's coordinates always do). Without it such a message is
+    /// always "new" and would be logged 250 times a second.</param>
+    private static void Diagnose(string message, string? key = null)
+    {
+        if (!TakeDiagnosticSlot(key ?? message))
+            return;
+
+        App.Log.Info($"cheats: {message}");
+    }
+
+    /// <summary>
+    /// The same, but the message is only BUILT when it will be kept. The ESP and
+    /// aim lines quote a dozen live values; formatting them on every tick and
+    /// throwing almost all of them away was allocation on the hot path.
+    /// </summary>
+    private static void Diagnose(Func<string> build, string key)
+    {
+        if (!TakeDiagnosticSlot(key))
+            return;
+
+        App.Log.Info($"cheats: {build()}");
+    }
+
+    private static bool TakeDiagnosticSlot(string slot)
+    {
+        var now = DateTime.UtcNow;
+
+        if (NextDiagnostic.TryGetValue(slot, out DateTime next) && now < next)
+            return false;
+
+        NextDiagnostic[slot] = now.AddSeconds(5);
+        if (NextDiagnostic.Count > 32)
+            NextDiagnostic.Clear();          // an ever-changing message cannot grow forever
+
+        return true;
+    }
+
+    // The worker can produce a frame every 6 ms, and one BeginInvoke per frame
+    // queues WITHOUT BOUND when the UI thread is busy (a repaint, a page load,
+    // the game taking the GPU): memory grows and the overlay falls further and
+    // further behind the game it is describing. Only the newest frame matters,
+    // so at most one paint is ever queued and it always draws the latest one.
+    //
+    // ONE immutable snapshot, not three fields: the worker writes this while the
+    // UI thread may still be reading the previous paint's arguments, and a Rect
+    // is 32 bytes, so separate fields would let a half-updated rectangle
+    // through. A reference swap is atomic.
+    private sealed record PendingFrame(EspFrame Frame, Vec2 Cursor, Rect Rect);
+
+    private static PendingFrame? _pendingFrame;
+    private static int _postQueued;
+
+    private static void PostFrame(EspFrame frame, Vec2 cursor, Rect rect)
+    {
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher is null)
+            return;
+
+        _pendingFrame = new PendingFrame(frame, cursor, rect);
+
+        if (Interlocked.Exchange(ref _postQueued, 1) == 1)
+            return;                      // a paint is already on its way
+
+        dispatcher.BeginInvoke(() =>
+        {
+            // Cleared BEFORE painting: a frame produced during the paint must
+            // queue the next one rather than be dropped.
+            Interlocked.Exchange(ref _postQueued, 0);
+
+            if (_pendingFrame is not { } pending)
+                return;
+
+            try
+            {
+                _overlay ??= new EspOverlayWindow();
+                _overlay.UpdateFrame(pending.Frame, pending.Cursor, pending.Rect);
+            }
+            catch (Exception ex)
+            {
+                App.Log.Warn($"esp: overlay update failed — {ex.Message}");
+            }
+        });
+    }
+
+    /// <summary>
+    /// Close the overlay for good, synchronously when called on the UI thread.
+    ///
+    /// This is the shutdown path, and a BeginInvoke there is not guaranteed to
+    /// run: the dispatcher is already going away, so the overlay window would
+    /// stay open and keep the process alive after every visible window closed.
+    /// </summary>
+    private static void CloseOverlay()
+    {
+        var overlay = _overlay;
+        _overlay = null;
+        if (overlay is null)
+            return;
+
+        void Close()
+        {
+            try
+            {
+                overlay.CloseForGood();
+            }
+            catch (Exception ex)
+            {
+                App.Log.Warn($"esp: could not close the overlay — {ex.Message}");
+            }
+        }
+
+        if (overlay.Dispatcher.CheckAccess())
+            Close();
+        else
+            overlay.Dispatcher.BeginInvoke(Close);
+    }
+
+    private static void HideOverlay(bool close)
+    {
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher is null)
+            return;
+
+        dispatcher.BeginInvoke(() =>
+        {
+            try
+            {
+                if (_overlay is null)
+                    return;
+
+                if (close)
+                {
+                    _overlay.CloseForGood();
+                    _overlay = null;
+                }
+                else
+                {
+                    _overlay.Hide();
+                }
+            }
+            catch (Exception ex)
+            {
+                App.Log.Warn($"esp: could not hide the overlay — {ex.Message}");
+            }
+        });
+    }
+}

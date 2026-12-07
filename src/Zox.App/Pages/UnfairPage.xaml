@@ -162,6 +162,512 @@
                    Margin="0,4,0,0" TextWrapping="Wrap" />
       </StackPanel>
 
+      <!-- ===================== AIMBOT ===================== -->
+      <StackPanel Margin="0,24,0,0">
+        <TextBlock Style="{StaticResource ZoxSectionLabel}" Text="Aimbot" />
+
+        <Border Style="{StaticResource ZoxCard}" Margin="0,8,0,0">
+          <StackPanel>
+
+            <Grid Margin="20,14">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Aimbot" />
+                <TextBlock Style="{StaticResource ZoxRowDescription}"
+                           Text="Turn the camera onto the nearest player inside the circle while the hotkey is held. Nothing happens without Roblox running." />
+              </StackPanel>
+              <ui:ToggleSwitch x:Name="AimbotToggle" Grid.Column="1"
+                               VerticalAlignment="Center"
+                               Checked="OnTraitChanged" Unchecked="OnTraitChanged"
+                               AutomationProperties.Name="Aimbot" />
+            </Grid>
+            <Border Style="{StaticResource ZoxDivider}" Margin="20,0" />
+
+            <Grid Margin="20,14">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Hotkey" />
+                <TextBlock Style="{StaticResource ZoxRowDescription}"
+                           Text="Right mouse by default. Click the box and press the key you want." />
+              </StackPanel>
+              <ui:TextBox Grid.Column="1" x:Name="AimbotHotkeyBox" Width="210"
+                          VerticalAlignment="Center" IsReadOnly="True"
+                          Style="{StaticResource ZoxTextBox}"
+                          PreviewKeyDown="OnAimbotHotkeyKeyDown"
+                          ToolTip="Focus this box and press a key to bind it" />
+            </Grid>
+            <Border Style="{StaticResource ZoxDivider}" Margin="20,0" />
+
+            <Grid Margin="20,14">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Mode" />
+                <TextBlock Style="{StaticResource ZoxRowDescription}"
+                           Text="Hold aims while the key is down; toggle flips on one press and off on the next." />
+              </StackPanel>
+              <ComboBox Grid.Column="1" x:Name="AimbotModeCombo" Width="210"
+                        VerticalAlignment="Center"
+                        Style="{StaticResource ZoxComboBox}"
+                        SelectionChanged="OnComboChanged" />
+            </Grid>
+            <Border Style="{StaticResource ZoxDivider}" Margin="20,0" />
+
+            <Grid Margin="20,14">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Aim at" />
+                <TextBlock Style="{StaticResource ZoxRowDescription}"
+                           Text="Which part of the character to point at. Head is the usual choice." />
+              </StackPanel>
+              <ComboBox Grid.Column="1" x:Name="AimbotPartCombo" Width="210"
+                        VerticalAlignment="Center"
+                        Style="{StaticResource ZoxComboBox}"
+                        SelectionChanged="OnComboChanged" />
+            </Grid>
+            <Border Style="{StaticResource ZoxDivider}" Margin="20,0" />
+
+            <Grid Margin="20,14">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Circle radius" />
+                <TextBlock Style="{StaticResource ZoxRowDescription}"
+                           Text="Pixels around the cursor. Only players inside it are considered; the circle is drawn by the overlay." />
+              </StackPanel>
+              <ui:NumberBox Grid.Column="1" x:Name="AimbotFovBox" Width="120"
+                            Minimum="0" Maximum="1000"
+                            SpinButtonPlacementMode="Hidden" VerticalAlignment="Center"
+                            Style="{StaticResource ZoxNumberBox}"
+                            LostFocus="OnTraitChanged" />
+            </Grid>
+            <Border Style="{StaticResource ZoxDivider}" Margin="20,0" />
+
+            <Grid Margin="20,14">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Require the circle" />
+                <TextBlock Style="{StaticResource ZoxRowDescription}"
+                           Text="Off means any visible player can be picked, however far from the cursor." />
+              </StackPanel>
+              <ui:ToggleSwitch x:Name="UseFovToggle" Grid.Column="1"
+                               VerticalAlignment="Center"
+                               Checked="OnTraitChanged" Unchecked="OnTraitChanged" />
+            </Grid>
+            <Border Style="{StaticResource ZoxDivider}" Margin="20,0" />
+
+            <Grid Margin="20,14">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Smoothing" />
+                <TextBlock Style="{StaticResource ZoxRowDescription}"
+                           Text="1 snaps straight to the target; up to 20 eases onto it. Higher is less obvious and slower." />
+              </StackPanel>
+              <ui:NumberBox Grid.Column="1" x:Name="SmoothingBox" Width="120"
+                            Minimum="1" Maximum="20"
+                            SpinButtonPlacementMode="Hidden" VerticalAlignment="Center"
+                            Style="{StaticResource ZoxNumberBox}"
+                            LostFocus="OnTraitChanged" />
+            </Grid>
+            <Border Style="{StaticResource ZoxDivider}" Margin="20,0" />
+
+            <Grid Margin="20,14">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Prediction" />
+                <TextBlock Style="{StaticResource ZoxRowDescription}"
+                           Text="Lead a moving target by one frame of its velocity, so a sprinting player is not aimed at where they were." />
+              </StackPanel>
+              <ui:ToggleSwitch x:Name="PredictionToggle" Grid.Column="1"
+                               VerticalAlignment="Center"
+                               Checked="OnTraitChanged" Unchecked="OnTraitChanged" />
+            </Grid>
+            <Border Style="{StaticResource ZoxDivider}" Margin="20,0" />
+
+            <Grid Margin="20,14">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Prediction amount" />
+                <TextBlock Style="{StaticResource ZoxRowDescription}"
+                           Text="How many frames of lead to add. 1 is one 60 Hz frame." />
+              </StackPanel>
+              <ui:NumberBox Grid.Column="1" x:Name="PredictionFactorBox" Width="120"
+                            Minimum="0.1" Maximum="10"
+                            SpinButtonPlacementMode="Hidden" VerticalAlignment="Center"
+                            Style="{StaticResource ZoxNumberBox}"
+                            LostFocus="OnTraitChanged" />
+            </Grid>
+            <Border Style="{StaticResource ZoxDivider}" Margin="20,0" />
+
+            <Grid Margin="20,14">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Hard lock" />
+                <TextBlock Style="{StaticResource ZoxRowDescription}"
+                           Text="Stay on the chosen player until the key is pressed again instead of jumping to whoever is nearest." />
+              </StackPanel>
+              <ui:ToggleSwitch x:Name="HardLockToggle" Grid.Column="1"
+                               VerticalAlignment="Center"
+                               Checked="OnTraitChanged" Unchecked="OnTraitChanged" />
+            </Grid>
+            <Border Style="{StaticResource ZoxDivider}" Margin="20,0" />
+
+            <Grid Margin="20,14">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Switch to the closest" />
+                <TextBlock Style="{StaticResource ZoxRowDescription}"
+                           Text="Keep following whoever is nearest the mouse, even with hard lock on. Off holds one player until the key is pressed again." />
+              </StackPanel>
+              <ui:ToggleSwitch x:Name="AutoSwitchToggle" Grid.Column="1"
+                               VerticalAlignment="Center"
+                               Checked="OnTraitChanged" Unchecked="OnTraitChanged" />
+            </Grid>
+
+          </StackPanel>
+        </Border>
+
+        <TextBlock x:Name="CheatStatusText" Style="{StaticResource ZoxCaption}"
+                   Margin="0,10,0,0" TextWrapping="Wrap" Text="Roblox is not running." />
+      </StackPanel>
+
+      <!-- ===================== ESP ===================== -->
+      <StackPanel Margin="0,24,0,0">
+        <TextBlock Style="{StaticResource ZoxSectionLabel}" Text="ESP" />
+
+        <Border Style="{StaticResource ZoxCard}" Margin="0,8,0,0">
+          <StackPanel>
+
+            <Grid Margin="20,14">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Player boxes" />
+                <TextBlock Style="{StaticResource ZoxRowDescription}"
+                           Text="Draw every other player through a click-through overlay laid over the Roblox window." />
+              </StackPanel>
+              <ui:ToggleSwitch x:Name="EspToggle" Grid.Column="1"
+                               VerticalAlignment="Center"
+                               Checked="OnTraitChanged" Unchecked="OnTraitChanged"
+                               AutomationProperties.Name="ESP" />
+            </Grid>
+            <Border Style="{StaticResource ZoxDivider}" Margin="20,0" />
+
+            <WrapPanel Margin="20,14">
+              <ui:ToggleSwitch x:Name="EspBoxToggle" Content="Box" Margin="0,0,20,10"
+                               Checked="OnTraitChanged" Unchecked="OnTraitChanged" />
+              <ui:ToggleSwitch x:Name="EspNameToggle" Content="Name" Margin="0,0,20,10"
+                               Checked="OnTraitChanged" Unchecked="OnTraitChanged" />
+              <ui:ToggleSwitch x:Name="EspHealthToggle" Content="Health" Margin="0,0,20,10"
+                               Checked="OnTraitChanged" Unchecked="OnTraitChanged" />
+              <ui:ToggleSwitch x:Name="EspDistanceToggle" Content="Distance" Margin="0,0,20,10"
+                               Checked="OnTraitChanged" Unchecked="OnTraitChanged" />
+              <ui:ToggleSwitch x:Name="EspSkeletonToggle" Content="Skeleton" Margin="0,0,20,10"
+                               Checked="OnTraitChanged" Unchecked="OnTraitChanged" />
+              <ui:ToggleSwitch x:Name="EspTracersToggle" Content="Tracers" Margin="0,0,20,10"
+                               Checked="OnTraitChanged" Unchecked="OnTraitChanged" />
+              <ui:ToggleSwitch x:Name="EspChamsToggle" Content="Silhouettes" Margin="0,0,20,10"
+                               Checked="OnTraitChanged" Unchecked="OnTraitChanged" />
+            </WrapPanel>
+            <Border Style="{StaticResource ZoxDivider}" Margin="20,0" />
+
+            <Grid Margin="20,14">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Max distance" />
+                <TextBlock Style="{StaticResource ZoxRowDescription}"
+                           Text="Studs. Boxes fade out over the last 30 % and stop here." />
+              </StackPanel>
+              <ui:NumberBox Grid.Column="1" x:Name="EspDistanceBox" Width="120"
+                            Minimum="50" Maximum="5000"
+                            SpinButtonPlacementMode="Hidden" VerticalAlignment="Center"
+                            Style="{StaticResource ZoxNumberBox}"
+                            LostFocus="OnTraitChanged" />
+            </Grid>
+            <Border Style="{StaticResource ZoxDivider}" Margin="20,0" />
+
+            <Grid Margin="20,14">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Draw rate" />
+                <TextBlock Style="{StaticResource ZoxRowDescription}"
+                           Text="Overlay frames per second, 5 to 144. 60 is enough for boxes." />
+              </StackPanel>
+              <ui:NumberBox Grid.Column="1" x:Name="EspFpsBox" Width="120"
+                            Minimum="5" Maximum="144"
+                            SpinButtonPlacementMode="Hidden" VerticalAlignment="Center"
+                            Style="{StaticResource ZoxNumberBox}"
+                            LostFocus="OnTraitChanged" />
+            </Grid>
+
+          </StackPanel>
+        </Border>
+      </StackPanel>
+
+      <!-- ===================== CAMERA ===================== -->
+      <StackPanel Margin="0,24,0,0">
+        <TextBlock Style="{StaticResource ZoxSectionLabel}" Text="Camera" />
+
+        <Border Style="{StaticResource ZoxCard}" Margin="0,8,0,0">
+          <StackPanel>
+
+            <Grid Margin="20,14">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Field of view" />
+                <TextBlock Style="{StaticResource ZoxRowDescription}"
+                           Text="Override the game's FOV. The original value is put back when this is switched off." />
+              </StackPanel>
+              <ui:ToggleSwitch x:Name="FovToggle" Grid.Column="1"
+                               VerticalAlignment="Center"
+                               Checked="OnTraitChanged" Unchecked="OnTraitChanged" />
+            </Grid>
+            <Border Style="{StaticResource ZoxDivider}" Margin="20,0" />
+
+            <Grid Margin="20,14">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Degrees" />
+                <TextBlock Style="{StaticResource ZoxRowDescription}"
+                           Text="10 to 120. Wider than the game allows will be clamped by the engine." />
+              </StackPanel>
+              <ui:NumberBox Grid.Column="1" x:Name="FovDegreesBox" Width="120"
+                            Minimum="10" Maximum="120"
+                            SpinButtonPlacementMode="Hidden" VerticalAlignment="Center"
+                            Style="{StaticResource ZoxNumberBox}"
+                            LostFocus="OnTraitChanged" />
+            </Grid>
+
+          </StackPanel>
+        </Border>
+      </StackPanel>
+
+      <!-- ===================== MOVEMENT ===================== -->
+      <StackPanel Margin="0,24,0,0">
+        <TextBlock Style="{StaticResource ZoxSectionLabel}" Text="Movement" />
+
+        <Border Style="{StaticResource ZoxCard}" Margin="0,8,0,0">
+          <StackPanel>
+
+            <Grid Margin="20,14">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Walk speed" />
+                <TextBlock Style="{StaticResource ZoxRowDescription}"
+                           Text="Writes the local character's WalkSpeed. The game's own value is put back when this is switched off." />
+              </StackPanel>
+              <ui:ToggleSwitch x:Name="WalkSpeedToggle" Grid.Column="1"
+                               VerticalAlignment="Center"
+                               Checked="OnTraitChanged" Unchecked="OnTraitChanged" />
+            </Grid>
+            <Border Style="{StaticResource ZoxDivider}" Margin="20,0" />
+
+            <Grid Margin="20,14">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Studs per second" />
+                <TextBlock Style="{StaticResource ZoxRowDescription}"
+                           Text="8 to 64. Roblox walks at 16 by default — a nudge is enough. See the note under this card." />
+              </StackPanel>
+              <ui:NumberBox Grid.Column="1" x:Name="WalkSpeedBox" Width="120"
+                            Minimum="8" Maximum="64"
+                            SpinButtonPlacementMode="Hidden" VerticalAlignment="Center"
+                            Style="{StaticResource ZoxNumberBox}"
+                            LostFocus="OnTraitChanged" />
+            </Grid>
+            <Border Style="{StaticResource ZoxDivider}" Margin="20,0" />
+
+            <Grid Margin="20,14">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Jump power" />
+                <TextBlock Style="{StaticResource ZoxRowDescription}"
+                           Text="Writes the local character's JumpPower. Games that set a jump height instead ignore it — the status line says so rather than pretending." />
+              </StackPanel>
+              <ui:ToggleSwitch x:Name="JumpPowerToggle" Grid.Column="1"
+                               VerticalAlignment="Center"
+                               Checked="OnTraitChanged" Unchecked="OnTraitChanged" />
+            </Grid>
+            <Border Style="{StaticResource ZoxDivider}" Margin="20,0" />
+
+            <Grid Margin="20,14">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Jump strength" />
+                <TextBlock Style="{StaticResource ZoxRowDescription}"
+                           Text="40 to 120. Roblox jumps at 50 by default; a jump tall enough to skip geometry is the most obvious thing to detect." />
+              </StackPanel>
+              <ui:NumberBox Grid.Column="1" x:Name="JumpPowerBox" Width="120"
+                            Minimum="40" Maximum="120"
+                            SpinButtonPlacementMode="Hidden" VerticalAlignment="Center"
+                            Style="{StaticResource ZoxNumberBox}"
+                            LostFocus="OnTraitChanged" />
+            </Grid>
+
+          </StackPanel>
+        </Border>
+
+        <TextBlock Style="{StaticResource ZoxCaption}" Margin="0,10,0,0" TextWrapping="Wrap"
+                   Text="Honest limit: movement values live on your character, and the game's server validates them. Any client-side speed or jump change can be detected — games that check it will kick for 'unexpected client behaviour' regardless of how small the change is. Keep the numbers close to the game's own, use it briefly, and leave it off where the server enforces movement." />
+      </StackPanel>
+
+      <!-- ===================== NETWORK ===================== -->
+      <StackPanel Margin="0,24,0,0">
+        <TextBlock Style="{StaticResource ZoxSectionLabel}" Text="Network" />
+
+        <Border Style="{StaticResource ZoxCard}" Margin="0,8,0,0">
+          <StackPanel>
+
+            <Grid Margin="20,14">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Lag switch" />
+                <TextBlock Style="{StaticResource ZoxRowDescription}"
+                           Text="Arm it, then press the hotkey in game: the client's outbound traffic is blocked for the length below and comes back on its own. One Windows Firewall rule, removed when the burst ends, when Roblox exits and when Zox closes." />
+              </StackPanel>
+              <ui:ToggleSwitch x:Name="LagSwitchToggle" Grid.Column="1"
+                               VerticalAlignment="Center"
+                               Checked="OnTraitChanged" Unchecked="OnTraitChanged"
+                               AutomationProperties.Name="Lag switch" />
+            </Grid>
+            <Border Style="{StaticResource ZoxDivider}" Margin="20,0" />
+
+            <Grid Margin="20,14">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Hotkey" />
+                <TextBlock Style="{StaticResource ZoxRowDescription}"
+                           Text="F8 by default. Works while Roblox has the focus; press it again during a burst to end it early. Click the box and press the key you want." />
+              </StackPanel>
+              <ui:TextBox Grid.Column="1" x:Name="LagHotkeyBox" Width="210"
+                          VerticalAlignment="Center" IsReadOnly="True"
+                          Style="{StaticResource ZoxTextBox}"
+                          PreviewKeyDown="OnLagHotkeyKeyDown"
+                          ToolTip="Focus this box and press a key to bind it" />
+            </Grid>
+            <Border Style="{StaticResource ZoxDivider}" Margin="20,0" />
+
+            <Grid Margin="20,14">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Length" />
+                <TextBlock Style="{StaticResource ZoxRowDescription}"
+                           Text="Seconds one press blocks traffic, 1 to 20. Three is enough to drop an update; long enough for the client to give up on the server is a disconnect, not lag." />
+              </StackPanel>
+              <ui:NumberBox Grid.Column="1" x:Name="LagSecondsBox" Width="120"
+                            Minimum="1" Maximum="20"
+                            SpinButtonPlacementMode="Hidden" VerticalAlignment="Center"
+                            Style="{StaticResource ZoxNumberBox}"
+                            LostFocus="OnTraitChanged" />
+            </Grid>
+
+          </StackPanel>
+        </Border>
+
+        <TextBlock x:Name="LagSwitchText" Style="{StaticResource ZoxCaption}"
+                   Margin="0,10,0,0" TextWrapping="Wrap" Text="Off — switch it on above to use the hotkey." />
+        <TextBlock Style="{StaticResource ZoxCaption}" Margin="0,4,0,0" TextWrapping="Wrap"
+                   Text="A burst ends by itself — nothing here can leave the client blocked. It needs Windows Firewall on: the switch IS a firewall rule, so with the firewall disabled it can only tell you that rather than pretend." />
+      </StackPanel>
+
+      <!-- ===================== FLAG PROXY ===================== -->
+      <StackPanel Margin="0,24,0,0">
+        <TextBlock Style="{StaticResource ZoxSectionLabel}" Text="Flags without memory" />
+
+        <Border Style="{StaticResource ZoxCard}" Margin="0,8,0,0">
+          <StackPanel>
+
+            <Grid Margin="20,14">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Apply flags at launch" />
+                <TextBlock Style="{StaticResource ZoxRowDescription}"
+                           Text="Writes your flags into the client's own ClientSettings\ClientAppSettings.json and its flag cache. No memory writes and no network changes, so it works across a Roblox update that invalidates the offsets." />
+              </StackPanel>
+              <ui:ToggleSwitch x:Name="ProxyToggle" Grid.Column="1"
+                               VerticalAlignment="Center"
+                               Checked="OnTraitChanged" Unchecked="OnTraitChanged"
+                               AutomationProperties.Name="Settings proxy" />
+            </Grid>
+
+          </StackPanel>
+        </Border>
+
+        <TextBlock x:Name="ProxyStatusText" Style="{StaticResource ZoxCaption}"
+                   Margin="0,10,0,0" TextWrapping="Wrap" Text="Off." />
+        <TextBlock Style="{StaticResource ZoxCaption}" Margin="0,4,0,0" TextWrapping="Wrap"
+                   Text="No administrator, no hosts file and no certificate: the client reads these two files itself, so nothing here can stop Roblox from starting. Switching it off puts the previous launch file back. Use the Fast Flags tab to choose the flags." />
+      </StackPanel>
+
     </StackPanel>
   </ScrollViewer>
 </UserControl>

@@ -15,7 +15,7 @@
          Version + Windows metadata (SINGLE authoritative source).
          Override on the CLI / CI:  -p:Version=1.2.3
          ============================================================ -->
-    <Version>0.1.1</Version>
+    <Version>0.1.2</Version>
     <VersionSuffix Condition="'$(VersionSuffix)' == ''"></VersionSuffix>
     <Product>Zox</Product>
     <Description>Zox Roblox Launcher and FastFlag Manager</Description>

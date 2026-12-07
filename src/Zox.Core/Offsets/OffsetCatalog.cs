@@ -35,6 +35,14 @@ public static class OffsetCatalog
     /// </summary>
     public static readonly OffsetCatalogEntry[] Sources =
     [
+        // Our own table (github.com/Tcpzox/zox-offsets): published only after it
+        // validated, only for the build it was dumped from, and with the build id
+        // in the metadata — so it wins the merge against undated mirrors.
+        new("zox",
+            "zox-offsets — validated per-build tables",
+            [
+                "https://raw.githubusercontent.com/Tcpzox/zox-offsets/main/FFlags.json",
+            ]),
         // imtheo.lol - primary source with JSON timestamp
         new("imtheo",
             "imtheo.lol — full flag dumps",
