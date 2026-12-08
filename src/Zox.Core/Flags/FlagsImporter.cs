@@ -260,6 +260,31 @@ public static class FlagsImporter
 /// </summary>
 public sealed class FlagStore
 {
+    private static readonly JsonSerializerOptions JsonOpts = new()
+    {
+        WriteIndented = true,
+    };
+
+    // Process-wide: pages and background owners each build their own FlagStore,
+    // and a per-instance lock let two of them write `flags.json.tmp` at once —
+    // one of the two saves then fails and the edit is lost.
+    private static readonly object _ioLock = new();
+
+    /// <summary>
+    /// Created OUTSIDE the type initializer, on purpose.
+    ///
+    /// It used to be <c>public static FlagStore Shared { get; } = new();</c>
+    /// declared above <see cref="_ioLock"/>. Static field initializers run in
+    /// declaration order, so constructing the shared store ran its constructor
+    /// (and Load) while <c>_ioLock</c> was still null: <c>lock(_ioLock)</c>
+    /// threw "Value cannot be null", <c>Load</c>'s catch turned that into an
+    /// EMPTY list, and the whole app — auto-inject, every page, Save — behaved
+    /// as if flags.json were empty. Saving from that state overwrote the real
+    /// file with <c>[]</c>. A Lazy defers the construction past the type
+    /// initializer, so the lock always exists first.
+    /// </summary>
+    private static readonly Lazy<FlagStore> Instance = new(() => new FlagStore());
+
     /// <summary>
     /// The one flag list the whole UI shares.
     ///
@@ -276,18 +301,9 @@ public sealed class FlagStore
     /// Tests construct their own store with an explicit path and never touch
     /// this.
     /// </summary>
-    public static FlagStore Shared { get; } = new();
-
-    private static readonly JsonSerializerOptions JsonOpts = new()
-    {
-        WriteIndented = true,
-    };
+    public static FlagStore Shared => Instance.Value;
 
     private readonly string _path;
-    // Process-wide: pages and background owners each build their own FlagStore,
-    // and a per-instance lock let two of them write `flags.json.tmp` at once —
-    // one of the two saves then fails and the edit is lost.
-    private static readonly object _ioLock = new();
 
     /// <summary>The file this store reads and writes.</summary>
     public string Path => _path;
@@ -304,9 +320,28 @@ public sealed class FlagStore
 
     public List<FlagEntry> Flags { get; private set; } = [];
 
+    /// <summary>
+    /// Why the last <see cref="Load"/> produced an empty list, or null when it
+    /// read the file. A missing file is not an error (first run) and says so;
+    /// anything else is the reason, because "my flags are gone" and "the file
+    /// could not be read" look identical in every page.
+    /// </summary>
+    public string? LoadError { get; private set; }
+
+    /// <summary>
+    /// True when flags.json exists but could not be read or parsed. An empty
+    /// list in that state is NOT the user's list, so <see cref="Save"/> refuses
+    /// to overwrite the file with it — that is how a transient read failure
+    /// turned into "all my flags are gone".
+    /// </summary>
+    public bool LoadFailed { get; private set; }
+
     /// <summary>Load from disk. Missing or corrupt file yields an empty list.</summary>
     public void Load()
     {
+        LoadError = null;
+        LoadFailed = false;
+
         try
         {
             string json;
@@ -315,6 +350,7 @@ public sealed class FlagStore
                 if (!File.Exists(_path))
                 {
                     Flags = [];
+                    LoadError = "no file";
                     return;
                 }
                 json = File.ReadAllText(_path);
@@ -323,16 +359,31 @@ public sealed class FlagStore
             // our own saved format is the array form
             var loaded = FlagsImporter.Parse(json);
             Flags = loaded;
+
+            // A non-empty file that parses to nothing is a bug or a foreign
+            // format, not an empty list — never report it as one silently.
+            if (loaded.Count == 0 && json.Trim().Length > 2)
+            {
+                LoadFailed = true;
+                LoadError = $"unreadable ({json.Length:N0} bytes)";
+            }
         }
-        catch (Exception)
+        catch (Exception ex)
         {
             Flags = [];
+            LoadFailed = true;
+            LoadError = $"{ex.GetType().Name}: {ex.Message}";
         }
     }
 
     /// <summary>Persist atomically. False on failure.</summary>
     public bool Save()
     {
+        // Never write an empty list over a file this store could not read:
+        // that empty list is a failed load, not a deliberate clear.
+        if (LoadFailed && Flags.Count == 0)
+            return false;
+
         try
         {
             string dir = System.IO.Path.GetDirectoryName(_path) ?? ".";

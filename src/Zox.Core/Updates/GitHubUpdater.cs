@@ -275,25 +275,56 @@ public sealed class GitHubUpdater
 
     // --------------------------------------------------------------- apply
 
+    /// <summary>Attempts at staging the new build beside the target exe.</summary>
+    private const int CopyAttempts = 4;
+
+    /// <summary>Gap between staging attempts, in milliseconds.</summary>
+    private const int CopyRetryDelayMs = 150;
+
+    /// <summary>
+    /// Put <paramref name="stagedExe"/> in place of <paramref name="targetExe"/>.
+    /// See the overload carrying the failure reason.
+    /// </summary>
+    public static bool Apply(string stagedExe, string targetExe, EventSink? log = null) =>
+        Apply(stagedExe, targetExe, log, out _);
+
     /// <summary>
     /// Put <paramref name="stagedExe"/> in place of <paramref name="targetExe"/>.
     ///
-    /// Windows locks the image of a running exe, so the swap is rename-then-copy:
-    /// the old file becomes <c>.old</c>, the new one takes its name, and a failed
-    /// copy puts the old one back. <c>.old</c> is deleted on the next launch
-    /// (<see cref="CleanupOld"/>), when nothing holds it.
+    /// Windows locks the image of a running exe, so the swap is rename-then-
+    /// rename: the new build is copied BESIDE the target first (no installed
+    /// file is touched if that fails), the running build becomes <c>.old</c>,
+    /// and the staged one takes its name with a same-folder move.
+    ///
+    /// The copy that used to go straight onto <c>Zox.exe</c> was the reported
+    /// "Downloaded 0.1.2, but could not install it": a freshly downloaded exe is
+    /// often held for a moment by the antivirus scan that runs when it lands, so
+    /// the copy failed even though the download was fine. It is retried now, and
+    /// a real failure leaves the installed build exactly as it was instead of a
+    /// half-written exe with the good copy parked in <c>.old</c>.
+    ///
+    /// <paramref name="error"/> carries the reason for the caller's status line.
+    /// <c>.old</c> is deleted on the next launch (<see cref="CleanupOld"/>), when
+    /// nothing holds it.
     /// </summary>
-    public static bool Apply(string stagedExe, string targetExe, EventSink? log = null)
+    public static bool Apply(string stagedExe, string targetExe, EventSink? log,
+                             out string error)
     {
+        error = "";
+        string incoming = targetExe + ".new";
         string backup = targetExe + ".old";
 
         try
         {
             if (!File.Exists(stagedExe))
             {
-                log?.Warn($"update: nothing staged at {stagedExe}");
+                error = $"nothing staged at {stagedExe}";
+                log?.Warn($"update: {error}");
                 return false;
             }
+
+            if (!StageBeside(stagedExe, incoming, log, out error))
+                return false;
 
             if (File.Exists(backup))
                 File.Delete(backup);
@@ -301,14 +332,18 @@ public sealed class GitHubUpdater
             File.Move(targetExe, backup, overwrite: true);
             try
             {
-                File.Copy(stagedExe, targetExe, overwrite: true);
+                File.Move(incoming, targetExe);
             }
-            catch (Exception)
+            catch (Exception moveError)
             {
-                // Half-an-update is worse than none: put the old build back.
+                // Half-an-update is worse than none: put the old build back
+                // before reporting, so the app is still runnable.
+                TryDelete(incoming);
                 if (!File.Exists(targetExe))
                     File.Move(backup, targetExe, overwrite: true);
-                throw;
+                throw new IOException(
+                    $"could not move the staged build into place ({moveError.Message})",
+                    moveError);
             }
 
             log?.Ok($"update: installed {Path.GetFileName(stagedExe)} over {Path.GetFileName(targetExe)}");
@@ -316,12 +351,67 @@ public sealed class GitHubUpdater
         }
         catch (Exception ex)
         {
+            error = ex.Message;
             log?.Error($"update: could not replace {targetExe} — {ex.Message}");
             return false;
         }
     }
 
-    /// <summary>Remove the <c>.old</c> image left by an earlier update.</summary>
+    /// <summary>
+    /// Copy the staged exe next to the target, retrying a few times. A download
+    /// that has just landed is regularly held for a few hundred milliseconds by
+    /// the antivirus scan of the new file; one attempt reported that as "could
+    /// not install it". A partial copy is removed before each retry, so nothing
+    /// half-written can be mistaken for the build.
+    /// </summary>
+    private static bool StageBeside(string stagedExe, string destination,
+                                    EventSink? log, out string error)
+    {
+        error = "";
+
+        for (int attempt = 1; attempt <= CopyAttempts; attempt++)
+        {
+            try
+            {
+                File.Copy(stagedExe, destination, overwrite: true);
+                return true;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                TryDelete(destination);
+
+                if (attempt == CopyAttempts)
+                {
+                    error = ex.Message;
+                    log?.Warn($"update: could not stage the new build " +
+                              $"({CopyAttempts} attempts) — {ex.Message}");
+                    return false;
+                }
+
+                log?.Info($"update: staging failed (attempt {attempt} of " +
+                          $"{CopyAttempts}), retrying — {ex.Message}");
+                Thread.Sleep(CopyRetryDelayMs);
+            }
+        }
+
+        return false;
+    }
+
+    private static void TryDelete(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+                File.Delete(path);
+        }
+        catch (Exception)
+        {
+            // Held by something else; the next launch cleans it up.
+        }
+    }
+
+    /// <summary>Remove the <c>.old</c> image left by an earlier update, and
+    /// any <c>.new</c> staging file an interrupted swap left behind.</summary>
     public static void CleanupOld(string targetExe, EventSink? log = null)
     {
         try
@@ -337,5 +427,7 @@ public sealed class GitHubUpdater
         {
             // Still locked by a dying process; the next launch tries again.
         }
+
+        TryDelete(targetExe + ".new");
     }
 }

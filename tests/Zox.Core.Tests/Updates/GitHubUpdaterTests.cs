@@ -157,6 +157,56 @@ public class GitHubUpdaterTests
     }
 
     [Fact]
+    public void Apply_replaces_an_old_backup_and_leaves_no_staging_file()
+    {
+        string dir = TempDir();
+        try
+        {
+            string target = Path.Combine(dir, "Zox.exe");
+            string staged = Path.Combine(dir, "Zox-0.3.0.exe");
+            File.WriteAllText(target, "current build");
+            File.WriteAllText(target + ".old", "an even older build");
+            File.WriteAllText(staged, "new build");
+
+            Assert.True(GitHubUpdater.Apply(staged, target));
+
+            Assert.Equal("new build", File.ReadAllText(target));
+            Assert.Equal("current build", File.ReadAllText(target + ".old"));
+            Assert.False(File.Exists(target + ".new"));
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Apply_leaves_the_installed_build_alone_when_staging_fails()
+    {
+        string dir = TempDir();
+        try
+        {
+            string target = Path.Combine(dir, "Zox.exe");
+            string staged = Path.Combine(dir, "Zox-0.3.0.exe");
+            File.WriteAllText(target, "current build");
+            File.WriteAllText(staged, "new build");
+
+            // The staging path exists as a DIRECTORY, so the copy cannot land.
+            Directory.CreateDirectory(target + ".new");
+
+            Assert.False(GitHubUpdater.Apply(staged, target, null, out string error));
+
+            Assert.NotEmpty(error);
+            Assert.Equal("current build", File.ReadAllText(target));
+            Assert.False(File.Exists(target + ".old"));
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
     public void Apply_refuses_a_missing_staged_file()
     {
         string dir = TempDir();

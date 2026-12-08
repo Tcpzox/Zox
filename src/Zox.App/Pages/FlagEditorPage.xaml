@@ -99,6 +99,7 @@
         <ColumnDefinition Width="*" />
         <ColumnDefinition Width="Auto" />
         <ColumnDefinition Width="Auto" />
+        <ColumnDefinition Width="Auto" />
       </Grid.ColumnDefinitions>
       <Grid Grid.Column="0">
         <TextBlock x:Name="SearchHint" Text="Search 23,000+ flags…"
@@ -110,9 +111,19 @@
                  TextChanged="OnSearchChanged"
                  ToolTip="Type part of a flag name" />
       </Grid>
-      <TextBlock x:Name="ResultCount" Grid.Column="1" VerticalAlignment="Center"
+      <!-- Whether the list follows the offset table the user picked in
+           Settings, or shows every flag Roblox ships. Saved immediately, like
+           every other choice on this page. -->
+      <ui:ToggleSwitch x:Name="OffsetOnlyToggle" Grid.Column="1"
+                       Margin="16,0,0,0" VerticalAlignment="Center"
+                       Content="Only flags with offsets"
+                       Checked="OnOffsetFilterChanged" Unchecked="OnOffsetFilterChanged"
+                       AutomationProperties.Name="Only flags with offsets"
+                       ToolTip="List every flag the offset table you selected in Settings can place — the same merged table injection uses" />
+
+      <TextBlock x:Name="ResultCount" Grid.Column="2" VerticalAlignment="Center"
                  Margin="16,0,0,0" Style="{StaticResource ZoxBodySmall}" />
-      <ui:Button x:Name="AddAllButton" Grid.Column="2" Content="Add all matches"
+      <ui:Button x:Name="AddAllButton" Grid.Column="3" Content="Add all matches"
                  Style="{StaticResource ZoxButtonSecondary}"
                  Margin="12,0,0,0" VerticalAlignment="Center"
                  Height="36" MinWidth="130"

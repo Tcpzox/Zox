@@ -44,6 +44,13 @@ public sealed class ZoxSettings
     /// <summary>Rescue missing flags via fuzzy offset matching.</summary>
     public bool FuzzyOffsets { get; set; } = true;
 
+    /// <summary>
+    /// The Fast Flags browse table lists only the flags the loaded offset table
+    /// can place, instead of every flag Roblox ships. Off by default (all of
+    /// them); the page's own toggle writes this.
+    /// </summary>
+    public bool FlagEditorOffsetsOnly { get; set; } = false;
+
     // ---- offset sources ---------------------------------------------------
     //
     // The 2026-10-04 fetch merged two dumps of DIFFERENT Roblox builds and

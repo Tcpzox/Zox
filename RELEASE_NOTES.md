@@ -9,6 +9,32 @@ Not affiliated with Roblox Corporation.
 ---
 
 
+## 0.1.3 — the updater installs, the Flag Manager stops losing your flags, and the offset filter shows the whole table
+
+**Auto-update installs now.** "Downloaded 0.1.2, but could not install it" came from
+the swap step: the app renamed the freshly downloaded exe over itself while the old
+process still held the file, and an antivirus scan holds a new exe for a moment after
+it lands. The download is now staged next to the target as `Zox.exe.new`, retried up to
+four times 150 ms apart, and only then renamed into place — and when the swap still
+fails the Updates tab says why instead of going quiet. A failed swap puts the previous
+build back, so an update can no longer leave you without an app.
+
+**The Flag Manager stopped losing your list.** Saving wrote an empty file over your
+flags. `FlagStore`'s shared instance was built from a static field initialised after
+the constructor's lock object, so the first touch locked a null, threw, and the load
+handed back an empty list — which the next save then persisted. It is a `Lazy<FlagStore>`
+now, and a load that failed refuses to overwrite the file on disk. Startup logs
+`flags: N from <path>`, so if it ever comes back it is one line away.
+
+**"Only flags with offsets" now lists the table injection actually uses.** The switch
+used to intersect the Roblox tracker's names with the offset table, and the two spell
+flags differently — the table drops the prefix (`Voxel` where the tracker says
+`FFlagVoxel`) — so a 15.6k-entry table offered about 6.6k flags. The list is now every
+name in the merged table, keeping the tracker's value and spelling where it has them:
+about 15.6k names on the same data. Names only the table has start at `true`, and a
+wrong type guess is refused by the write guard instead of being written.
+
+
 ## 0.1.2 — the Unfair tab goes external: mouse aim, ESP, camera FOV, movement and the lag switch
 
 **The offsets you get are Zox's own.** Flag addresses and the per-build struct

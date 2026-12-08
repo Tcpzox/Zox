@@ -129,9 +129,20 @@ public static class UpdateHost
                 new Progress<double>(fraction =>
                     SetState($"Downloading {newer} — {fraction:P0}")));
 
-            if (!GitHubUpdater.Apply(staged, TargetExe, App.Log))
+            // The swap copies a whole executable, and the awaits above resume
+            // on the UI thread, so it runs off it: a 40 MB copy here is a
+            // visible freeze in the middle of whatever the user is doing.
+            var (installed, failure) = await Task.Run(() =>
             {
-                SetState($"Downloaded {newer}, but could not install it.");
+                bool ok = GitHubUpdater.Apply(staged, TargetExe, App.Log, out string why);
+                return (ok, why);
+            });
+
+            if (!installed)
+            {
+                SetState(failure.Length > 0
+                    ? $"Downloaded {newer}, but could not install it — {failure}"
+                    : $"Downloaded {newer}, but could not install it. See Logs.");
                 return;
             }
 

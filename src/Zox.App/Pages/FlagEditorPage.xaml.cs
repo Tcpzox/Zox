@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using Zox.App.Windows;
 using Zox.Core.Flags;
+using Zox.Core.Storage;
 
 namespace Zox.App.Pages;
 
@@ -78,6 +79,13 @@ public partial class FlagEditorPage : UserControl
         /// <summary>Inferred off the current value, so editing it updates this.</summary>
         public string Type => FlagTypes.InferType(_value);
 
+        /// <summary>
+        /// The value the row starts with: the tracker's published default, or
+        /// the table's own starting value for a name the tracker does not list.
+        /// Set through the init accessor so it lands before any binding.
+        /// </summary>
+        public string InitialValue { init => SetValueSilently(value); }
+
         public ICommand AddCommand { get; }
 
         /// <summary>Set by the page; keeps the command free of lookups.</summary>
@@ -115,8 +123,18 @@ public partial class FlagEditorPage : UserControl
     /// <summary>Everything the tracker knows, sorted once.</summary>
     private List<KeyValuePair<string, string>> _all = [];
 
+    /// <summary>
+    /// <see cref="_all"/>, narrowed to what the loaded offset table can place
+    /// when the "Only flags with offsets" toggle is on. Rebuilt only when the
+    /// toggle or the table changes, never per keystroke.
+    /// </summary>
+    private List<KeyValuePair<string, string>> _pool = [];
+
     /// <summary>Rows currently shown, kept so Add-all can see what it means.</summary>
     private List<OfficialRow> _visible = [];
+
+    /// <summary>True while the constructor writes the controls' initial state.</summary>
+    private bool _loading;
 
     /// <summary>Cap on rows bound at once. The tracker has 23k entries.</summary>
     private const int MaxRows = 500;
@@ -131,7 +149,13 @@ public partial class FlagEditorPage : UserControl
         // straight through the first letters of "Flag name, e.g. ...".
         NewFlagName.GotFocus += (_, _) => UpdateNewFlagHints();
         NewFlagName.LostFocus += (_, _) => UpdateNewFlagHints();
+
+        _loading = true;
+        OffsetOnlyToggle.IsChecked = App.Settings.FlagEditorOffsetsOnly;
+        _loading = false;
+
         Loaded += OnLoaded;
+        Unloaded += OnUnloaded;
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
@@ -144,6 +168,51 @@ public partial class FlagEditorPage : UserControl
         // saved on every mutation, so it is current by construction.
         LoadCachedList();
         UpdateNewFlagHints();
+
+        // A refresh in the background (a Roblox update was detected and the new
+        // build's table fetched) changes what the filter can place, so it is
+        // worth re-running rather than leaving the list stale.
+        InjectionHost.OffsetsUpdated -= OnOffsetsUpdated;
+        InjectionHost.OffsetsUpdated += OnOffsetsUpdated;
+    }
+
+    private void OnUnloaded(object sender, RoutedEventArgs e) =>
+        InjectionHost.OffsetsUpdated -= OnOffsetsUpdated;
+
+    /// <summary>Background thread: the table was replaced, so the filter
+    /// answers differently now.</summary>
+    private void OnOffsetsUpdated() => Dispatcher.BeginInvoke(() =>
+    {
+        RebuildPool();
+        ApplyFilter(SearchBox.Text);
+    });
+
+    /// <summary>
+    /// The choice the owner asked for: follow the offset table picked in
+    /// Settings, or list every flag Roblox ships. Saved immediately - there is
+    /// no Save bar on this page.
+    /// </summary>
+    private void OnOffsetFilterChanged(object sender, RoutedEventArgs e)
+    {
+        if (_loading)
+            return;
+
+        bool only = OffsetOnlyToggle.IsChecked == true;
+        if (App.Settings.FlagEditorOffsetsOnly != only)
+        {
+            App.Settings.FlagEditorOffsetsOnly = only;
+            try
+            {
+                new SettingsStore().Save(App.Settings);
+            }
+            catch (Exception ex)
+            {
+                App.Log.Error($"flag editor: could not save the offset filter: {ex.Message}");
+            }
+        }
+
+        RebuildPool();
+        ApplyFilter(SearchBox.Text);
     }
 
     // ------------------------------------------------------------- data
@@ -153,6 +222,7 @@ public partial class FlagEditorPage : UserControl
         if (!_official.LoadFromDisk())
         {
             _all = [];
+            RebuildPool();
             ApplyFilter("");
             StatusText.Text = "No cached official flag list yet - press Refresh list.";
             return;
@@ -163,10 +233,74 @@ public partial class FlagEditorPage : UserControl
         ApplyFilter(SearchBox.Text);
     }
 
-    private void SortFlags() =>
+    private void SortFlags()
+    {
         _all = _official.Flags
             .OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase)
             .ToList();
+        RebuildPool();
+    }
+
+    /// <summary>
+    /// The value a name that only the offset table knows starts with. bool is
+    /// the safe guess: <c>ValueBuffer</c> refuses a bool write when the live
+    /// value is not 0/1/-1, so a wrong guess is rejected rather than written.
+    /// </summary>
+    private const string TableOnlyValue = "true";
+
+    /// <summary>
+    /// Build the list the search runs over.
+    ///
+    /// "Only flags with offsets" means the table INJECTION resolves against -
+    /// the merged one for whatever source Settings picked - not just the part
+    /// of it the Roblox tracker also publishes. The two spell flags
+    /// differently (the table drops the prefix: <c>Voxel</c>, the tracker says
+    /// <c>FFlagVoxel</c>), so the tracker alone could only ever offer the
+    /// overlap; the table's own names are listed too, once each.
+    ///
+    /// Resolution is the exact lookup, not the fuzzy ladder: the ladder's last
+    /// step scans the whole table, which over 20k names is seconds of work and
+    /// far too slow for a toggle.
+    /// </summary>
+    private void RebuildPool()
+    {
+        if (OffsetOnlyToggle.IsChecked != true)
+        {
+            _pool = _all;
+            return;
+        }
+
+        var pool = new List<KeyValuePair<string, string>>();
+        var covered = new HashSet<string>(StringComparer.Ordinal);
+
+        // Tracker rows first: those carry the published value and the real
+        // prefixed spelling, which is what the type is read from.
+        foreach (var kv in _all)
+        {
+            if (InjectionHost.Offsets.Resolve(kv.Key) is null)
+                continue;
+
+            pool.Add(kv);
+            covered.Add(FlagTypes.CleanPrefix(kv.Key));
+        }
+
+        // Then every name the table has that the tracker does not publish.
+        foreach (var (name, _) in InjectionHost.Offsets.Resolver.Snapshot())
+        {
+            if (!LooksLikeAFlagName(name) || covered.Contains(FlagTypes.CleanPrefix(name)))
+                continue;
+
+            pool.Add(new KeyValuePair<string, string>(name, TableOnlyValue));
+        }
+
+        pool.Sort((a, b) => string.Compare(a.Key, b.Key, StringComparison.OrdinalIgnoreCase));
+        _pool = pool;
+    }
+
+    /// <summary>Keeps structural keys a dump may carry ("Camera::Rotation")
+    /// out of a flag list — a flag name is letters, digits and underscores.</summary>
+    private static bool LooksLikeAFlagName(string name) =>
+        name.Length > 0 && name.All(c => char.IsLetterOrDigit(c) || c == '_');
 
     private async void OnRefresh(object sender, RoutedEventArgs e)
     {
@@ -223,7 +357,7 @@ public partial class FlagEditorPage : UserControl
             .Select(f => f.Name)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        _visible = _all
+        _visible = _pool
             .Where(kv => query.Length == 0 ||
                          kv.Key.Contains(query, StringComparison.OrdinalIgnoreCase))
             .Take(MaxRows)
@@ -232,17 +366,11 @@ public partial class FlagEditorPage : UserControl
                 Name = kv.Key,
                 Owner = this,
                 Added = have.Contains(kv.Key),
+                // The pool already carries the value to show, so there is no
+                // per-row lookup over the tracker for up to 500 rows.
+                InitialValue = kv.Value,
             })
             .ToList();
-
-        // SetValueSilently rather than through Value: the default is only being
-        // displayed, and pushing it through the property would fire a pointless
-        // notification per row across up to 500 of them.
-        foreach (var row in _visible)
-        {
-            if (_official.Flags.TryGetValue(row.Name, out string? v))
-                row.SetValueSilently(v);
-        }
 
         FlagGrid.ItemsSource = _visible;
         FlagGrid.Visibility = _visible.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -250,7 +378,10 @@ public partial class FlagEditorPage : UserControl
         EmptyText.Visibility = _visible.Count > 0 ? Visibility.Collapsed : Visibility.Visible;
         EmptyText.Text = _all.Count == 0
             ? "No official flag list cached yet. Press Refresh list to download it."
-            : $"Nothing matches \"{query}\".";
+            : _pool.Count == 0
+                ? "No offsets loaded yet - update offsets in Settings, or switch " +
+                  "\"Only flags with offsets\" off."
+                : $"Nothing matches \"{query}\".";
 
         // Bulk add only makes sense once the list has been narrowed: on an
         // empty filter it would mean "add every flag Roblox ships".
@@ -259,9 +390,9 @@ public partial class FlagEditorPage : UserControl
             ? $"Add all {_visible.Count:N0} match{(_visible.Count == 1 ? "" : "es")}"
             : "Add all matches";
 
-        ResultCount.Text = _all.Count == 0
+        ResultCount.Text = _pool.Count == 0
             ? ""
-            : $"{_visible.Count:N0} of {_all.Count:N0} shown";
+            : $"{_visible.Count:N0} of {_pool.Count:N0} shown";
 
         UpdateListStatus(query);
     }
@@ -275,14 +406,21 @@ public partial class FlagEditorPage : UserControl
 
         query ??= SearchBox.Text;
 
-        if (_all.Count > _visible.Count && query.Length > 0)
+        if (_pool.Count > _visible.Count && query.Length > 0)
         {
             ListStatusText.Text +=
-                $" Showing {_visible.Count:N0} of {_all.Count:N0} matching \"{query}\".";
+                $" Showing {_visible.Count:N0} of {_pool.Count:N0} matching \"{query}\".";
         }
-        else if (_all.Count > _visible.Count)
+        else if (_pool.Count > _visible.Count)
         {
             ListStatusText.Text += " Search to narrow it down.";
+        }
+
+        if (OffsetOnlyToggle.IsChecked == true)
+        {
+            ListStatusText.Text +=
+                $" Only flags the loaded offset table can place are listed " +
+                $"({_pool.Count:N0} names from {InjectionHost.Offsets.Count:N0} table entries).";
         }
     }
 

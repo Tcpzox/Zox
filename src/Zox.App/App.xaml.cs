@@ -134,6 +134,12 @@ public partial class App : Application
             loadedOk = store.Save(Settings);
 
         Log.Info($"Zox started — data: {paths.Root}");
+        // Which file the shared list actually bound to, and what it found. The
+        // "my flags vanished" reports are only diagnosable if the log says which
+        // path the store read — a shared store that bound to the wrong place
+        // looks exactly like an empty list in every page.
+        Log.Info($"flags: {FlagStore.Shared.Flags.Count} from {FlagStore.Shared.Path}"
+                 + (FlagStore.Shared.LoadError is { } why ? $" ({why})" : ""));
         if (!loadedOk)
             Log.Warn("Could not write settings.json (permissions?)");
 
