@@ -215,13 +215,13 @@ public class OffsetVersionMergeTests
     [Fact]
     public void Catalog_resolves_every_choice_to_urls()
     {
-        Assert.NotEmpty(OffsetCatalog.UrlsFor("imtheo", null));
-        Assert.All(OffsetCatalog.UrlsFor("imtheo", null),
-            u => Assert.Contains("imtheo.lol", u));
+        Assert.NotEmpty(OffsetCatalog.UrlsFor("getvexor", null));
+        Assert.All(OffsetCatalog.UrlsFor("getvexor", null),
+            u => Assert.Contains("getvexor.fyi", u));
 
-        Assert.NotEmpty(OffsetCatalog.UrlsFor("ntread", null));
-        Assert.All(OffsetCatalog.UrlsFor("ntread", null),
-            u => Assert.Contains("NtReadVirtualMemory", u));
+        Assert.NotEmpty(OffsetCatalog.UrlsFor("zox", null));
+        Assert.All(OffsetCatalog.UrlsFor("zox", null),
+            u => Assert.Contains("Tcpzox/zox-offsets", u));
 
         Assert.Equal(OffsetCatalog.AllUrls.Length,
             OffsetCatalog.UrlsFor("all", null).Length);
@@ -238,7 +238,8 @@ public class OffsetVersionMergeTests
     [Fact]
     public void Catalog_knows_its_sources()
     {
-        Assert.True(OffsetCatalog.IsKnownSource("imtheo"));
+        Assert.True(OffsetCatalog.IsKnownSource("getvexor"));
+        Assert.False(OffsetCatalog.IsKnownSource("imtheo"));
         Assert.True(OffsetCatalog.IsKnownSource("all"));
         Assert.True(OffsetCatalog.IsKnownSource("custom"));
         Assert.False(OffsetCatalog.IsKnownSource("axoisaxo"));

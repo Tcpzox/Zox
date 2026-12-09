@@ -271,57 +271,34 @@ public class OffsetSourceTests
     [Fact]
     public void HostOf_extracts_the_host_or_falls_back_gracefully()
     {
-        // DefaultUrls now has 11 URLs (5 community sources × 2 variants, plus ours)
-        Assert.Equal("imtheo.lol", OffsetSource.HostOf(OffsetSource.DefaultUrls[0]));
-        Assert.Equal("imtheo.lol", OffsetSource.HostOf(OffsetSource.DefaultUrls[1]));
-        Assert.Equal("imtheo.lol", OffsetSource.HostOf(OffsetSource.DefaultUrls[2]));
-        Assert.Equal("imtheo.lol", OffsetSource.HostOf(OffsetSource.DefaultUrls[3]));
-        Assert.Equal("imtheo.lol", OffsetSource.HostOf(OffsetSource.DefaultUrls[4]));
-        Assert.Equal("imtheo.lol", OffsetSource.HostOf(OffsetSource.DefaultUrls[5]));
-        Assert.Equal("imtheo.lol", OffsetSource.HostOf(OffsetSource.DefaultUrls[6]));
-        Assert.Equal("imtheo.lol", OffsetSource.HostOf(OffsetSource.DefaultUrls[7]));
+        // DefaultUrls has 3 URLs: getvexor JSON + HPP, then our own table.
+        Assert.Equal("getvexor.fyi", OffsetSource.HostOf(OffsetSource.DefaultUrls[0]));
+        Assert.Equal("getvexor.fyi", OffsetSource.HostOf(OffsetSource.DefaultUrls[1]));
         Assert.Equal("raw.githubusercontent.com",
-            OffsetSource.HostOf(OffsetSource.DefaultUrls[8]));
-        Assert.Equal("raw.githubusercontent.com",
-            OffsetSource.HostOf(OffsetSource.DefaultUrls[9]));
+            OffsetSource.HostOf(OffsetSource.DefaultUrls[2]));
         Assert.Equal("garbage", OffsetSource.HostOf("garbage"));
     }
 
     [Fact]
     public void DefaultUrls_are_the_live_sources()
     {
-        // Measured 2026-10-04: imtheo.lol 14,636 flags (JSON + HPP of the same
-        // dump), NtReadVirtualMemory 14,341; union 15,244. The list now includes
-        // FFlagsHex, Offsets, OffsetsHex variants for maximum coverage.
-        // The two GitHub HPPs that used to sit here (AxoIsAxo/roblox-fflags,
-        // luau/UniversalOffsetDumper) both return 404 and were removed.
-        // Last entry is our own published table: appended, not prepended, so the
-        // per-key freshness stamps keep deciding the merge rather than position.
-        Assert.Equal(11, OffsetSource.DefaultUrls.Length);
-        Assert.Contains("Tcpzox/zox-offsets", OffsetSource.DefaultUrls[10]);
-        Assert.EndsWith("FFlags.json", OffsetSource.DefaultUrls[10]);
+        // Measured 2026-12-09: getvexor.fyi 15,286 flags for
+        // version-70bb79661b974de9. It replaces every imtheo/NtRead URL: the
+        // unversioned route follows the live build, so an update does not break
+        // the address. Our own table stays last, so the per-key freshness
+        // stamps decide the merge rather than position.
+        Assert.Equal(3, OffsetSource.DefaultUrls.Length);
+        Assert.Contains("Tcpzox/zox-offsets", OffsetSource.DefaultUrls[2]);
+        Assert.EndsWith("FFlags.json", OffsetSource.DefaultUrls[2]);
 
-        // JSON first: its "Dumped At" stamp is what dates imtheo's flags.
-        Assert.Contains("imtheo.lol", OffsetSource.DefaultUrls[0]);
-        Assert.EndsWith("FFlags.json", OffsetSource.DefaultUrls[0]);
+        // JSON first: its "Dumped At" stamp is what dates getvexor's flags.
+        Assert.Contains("getvexor.fyi", OffsetSource.DefaultUrls[0]);
+        Assert.EndsWith("fflags.json", OffsetSource.DefaultUrls[0]);
 
-        Assert.Contains("imtheo.lol", OffsetSource.DefaultUrls[1]);
-        Assert.EndsWith("FFlags.hpp", OffsetSource.DefaultUrls[1]);
+        Assert.Contains("getvexor.fyi", OffsetSource.DefaultUrls[1]);
+        Assert.EndsWith("fflags.hpp", OffsetSource.DefaultUrls[1]);
 
-        // FFlagsHex variants
-        Assert.EndsWith("FFlagsHex.json", OffsetSource.DefaultUrls[2]);
-        Assert.EndsWith("FFlagsHex.hpp", OffsetSource.DefaultUrls[3]);
-
-        // External offsets variants
-        Assert.EndsWith("Offsets.json", OffsetSource.DefaultUrls[4]);
-        Assert.EndsWith("Offsets.hpp", OffsetSource.DefaultUrls[5]);
-        Assert.EndsWith("OffsetsHex.json", OffsetSource.DefaultUrls[6]);
-        Assert.EndsWith("OffsetsHex.hpp", OffsetSource.DefaultUrls[7]);
-
-        // NtReadVirtualMemory last
-        Assert.Contains("NtReadVirtualMemory", OffsetSource.DefaultUrls[8]);
-
-        Assert.DoesNotContain(OffsetSource.DefaultUrls, u => u.Contains("AxoIsAxo"));
-        Assert.DoesNotContain(OffsetSource.DefaultUrls, u => u.Contains("UniversalOffsetDumper"));
+        Assert.DoesNotContain(OffsetSource.DefaultUrls, u => u.Contains("imtheo"));
+        Assert.DoesNotContain(OffsetSource.DefaultUrls, u => u.Contains("NtReadVirtualMemory"));
     }
 }

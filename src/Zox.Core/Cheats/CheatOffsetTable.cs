@@ -264,8 +264,12 @@ public static class CheatOffsetParser
     }
 
     /// <summary>
-    /// Parse <c>{ "offsets": { "Camera.Rotation": 123 } }</c>. Numbers are
-    /// decimal RVAs; a string value may be hex ("0x1C") and is read that way.
+    /// Parse both JSON shapes in use:
+    /// <c>{ "Camera.Rotation": 123 }</c> and the NAMESPACED getvexor shape,
+    /// <c>{ "Offsets": { "Camera": { "Rotation": 123 } } }</c>, which becomes
+    /// <c>Camera.Rotation</c>. Numbers are decimal RVAs; a string value may be
+    /// hex ("0x1C") and is read that way. Metadata scalars at the root ("Dumped
+    /// By", "Roblox Version") are not offsets and stay out of the map.
     /// </summary>
     public static Dictionary<string, ulong> ParseJson(string text)
     {
@@ -279,17 +283,19 @@ public static class CheatOffsetParser
                 return map;
 
             JsonElement table = root;
-            if (root.TryGetProperty("offsets", out var nested) &&
-                nested.ValueKind == JsonValueKind.Object)
+            // The optional wrapper is one level, and its case varies between
+            // dumps ("offsets" here, "Offsets" from getvexor).
+            foreach (string wrapper in new[] { "offsets", "Offsets" })
             {
-                table = nested;
+                if (root.TryGetProperty(wrapper, out var nested) &&
+                    nested.ValueKind == JsonValueKind.Object)
+                {
+                    table = nested;
+                    break;
+                }
             }
 
-            foreach (var prop in table.EnumerateObject())
-            {
-                if (TryReadUInt64(prop.Value, out ulong value))
-                    map[prop.Name] = value;
-            }
+            Flatten(table, "", map);
         }
         catch (JsonException)
         {
@@ -297,6 +303,26 @@ public static class CheatOffsetParser
         }
 
         return map;
+    }
+
+    /// <summary>Walk namespace objects into dotted keys. A nested object is
+    /// always a namespace (`Camera` → `Camera.Rotation`), never a value.</summary>
+    private static void Flatten(JsonElement element, string prefix,
+        Dictionary<string, ulong> into)
+    {
+        foreach (var prop in element.EnumerateObject())
+        {
+            string key = prefix.Length == 0 ? prop.Name : prefix + "." + prop.Name;
+
+            if (prop.Value.ValueKind == JsonValueKind.Object)
+            {
+                Flatten(prop.Value, key, into);
+                continue;
+            }
+
+            if (TryReadUInt64(prop.Value, out ulong value))
+                into[key] = value;
+        }
     }
 
     private static bool TryReadUInt64(JsonElement element, out ulong value)

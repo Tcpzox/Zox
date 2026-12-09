@@ -62,21 +62,11 @@ public sealed class OffsetSource
     /// </summary>
     public static readonly string[] DefaultUrls =
     [
-        // imtheo main FFlags
-        "https://imtheo.lol/Offsets/FFlags.json",
-        "https://imtheo.lol/Offsets/FFlags.hpp",
-        // imtheo FFlags hex variant
-        "https://imtheo.lol/Offsets/FFlagsHex.json",
-        "https://imtheo.lol/Offsets/FFlagsHex.hpp",
-        // imtheo external offsets
-        "https://imtheo.lol/Offsets/Offsets.json",
-        "https://imtheo.lol/Offsets/Offsets.hpp",
-        // imtheo external hex variant
-        "https://imtheo.lol/Offsets/OffsetsHex.json",
-        "https://imtheo.lol/Offsets/OffsetsHex.hpp",
-        // NtReadVirtualMemory GitHub hosted
-        "https://raw.githubusercontent.com/NtReadVirtualMemory/Roblox-Offsets-Website/main/FFlags.json",
-        "https://raw.githubusercontent.com/NtReadVirtualMemory/Roblox-Offsets-Website/main/FFlags.hpp",
+        // getvexor: the LIVE build, unversioned on purpose so a Roblox update
+        // never changes the address. JSON first because it carries its own
+        // "Dumped At" stamp; the HPP twin is the fallback.
+        "https://getvexor.fyi/fflags.json",
+        "https://getvexor.fyi/fflags.hpp",
         // Our own published table: validated against this app's required keys and
         // stamped with the build in "metadata.client_version" (github.com/Tcpzox/zox-offsets).
         "https://raw.githubusercontent.com/Tcpzox/zox-offsets/main/FFlags.json",

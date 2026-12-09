@@ -9,6 +9,28 @@ Not affiliated with Roblox Corporation.
 ---
 
 
+## 0.1.4 — flags and features work again after the Roblox update
+
+**The offset sources are getvexor now.** `https://getvexor.fyi/fflags.json` +
+`fflags.hpp` replaced every imtheo and NtRead URL, and
+`https://getvexor.fyi/offsets.json` replaced the per-build struct URL as the first
+source. Live check on `version-70bb79661b974de9`: 15,283 flag names and 498 struct
+entries parsed, and the merge reported "using the dump for your client".
+
+**The features were version-locked, and that is fixed.** The struct table was only
+fetched from `.../struct/<your build>.json`, so right after a Roblox deploy that
+file did not exist and the app kept using the shipped defaults — aimbot, ESP, FOV
+and movement all dead until a mirror caught up. getvexor serves the LIVE layout at
+an address with no version in it, so a deploy now changes nothing. A cached table
+stamped with another build is also used (with a warning in the log) instead of
+being thrown away, because a slightly stale table beats no table at all.
+
+**The namespaced JSON is read correctly.** getvexor nests the struct table as
+`{ "Offsets": { "Camera": { "Rotation": 192 } } }`. The parser now walks those
+namespaces into the same dotted names the app asks for (`Camera.Rotation`), so the
+table actually applies instead of parsing to zero entries.
+
+
 ## 0.1.3 — the updater installs, the Flag Manager stops losing your flags, and the offset filter shows the whole table
 
 **Auto-update installs now.** "Downloaded 0.1.2, but could not install it" came from

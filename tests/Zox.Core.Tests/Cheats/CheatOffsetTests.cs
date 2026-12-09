@@ -203,17 +203,44 @@ public class CheatOffsetTableTests
     }
 
     [Fact]
-    public void The_dump_urls_name_the_build_and_its_hash()
+    public void The_dump_urls_start_with_the_live_build_and_end_with_our_own()
     {
         var urls = CheatOffsetFetcher.UrlsFor("version-02c37bc51a384b8f");
 
         Assert.Equal(3, urls.Length);
-        // Our own published table comes first; the mirrors follow.
-        Assert.Contains("zox-offsets", urls[0]);
-        Assert.Contains("version-02c37bc51a384b8f", urls[0]);
+        // The LIVE route is unversioned on purpose: a Roblox update must not
+        // change the address, or every feature breaks after a deploy.
+        Assert.Equal("https://getvexor.fyi/offsets.json", urls[0]);
+        Assert.Contains("getvexor.fyi", urls[1]);
         Assert.Contains("version-02c37bc51a384b8f", urls[1]);
-        Assert.Contains("02c37bc51a384b8f", urls[2]);
+        Assert.Contains("zox-offsets", urls[2]);
+        Assert.Contains("version-02c37bc51a384b8f", urls[2]);
         Assert.Empty(CheatOffsetFetcher.UrlsFor(""));
+    }
+
+    [Fact]
+    public void The_namespaced_getvexor_shape_parse_to_dotted_keys()
+    {
+        const string json = """
+            {
+              "Dumped By": "dumper",
+              "Roblox Version": "version-70bb79661b974de9",
+              "Offsets": {
+                "Camera": { "Rotation": 192, "Position": 228 },
+                "Primitive": { "Position": 212 },
+                "FakeDataModel": { "Pointer": 150530408 }
+              }
+            }
+            """;
+
+        var map = CheatOffsetParser.ParseJson(json);
+
+        Assert.Equal(192ul, map["Camera.Rotation"]);
+        Assert.Equal(228ul, map["Camera.Position"]);
+        Assert.Equal(212ul, map["Primitive.Position"]);
+        Assert.Equal(150530408ul, map["FakeDataModel.Pointer"]);
+        Assert.False(map.ContainsKey("Dumped By"));
+        Assert.False(map.ContainsKey("Camera"));
     }
 }
 

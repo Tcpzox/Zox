@@ -29,9 +29,11 @@ public static class OffsetCatalog
     /// <summary>
     /// The real, fetchable tables with their URL variants.
     /// Sources are fetched and merged with a "last updated wins" strategy per key.
-    /// Verified live 2026-10-05: imtheo 14,636 flags for version-02c37bc51a384b8f;
-    /// NtRead 14,341 for a different build. The two GitHub HPPs that used to sit
-    /// in this list (AxoIsAxo, luau/UniversalOffsetDumper) remain dead (404).
+    ///
+    /// The imtheo/NtRead mirrors were removed on 2026-12-09 on the owner's
+    /// instruction: getvexor serves the live build without a version in the URL,
+    /// so a Roblox update no longer changes the address we must fetch.
+    /// Verified live 2026-12-09: getvexor 15,286 flags for version-70bb79661b974de9.
     /// </summary>
     public static readonly OffsetCatalogEntry[] Sources =
     [
@@ -43,40 +45,12 @@ public static class OffsetCatalog
             [
                 "https://raw.githubusercontent.com/Tcpzox/zox-offsets/main/FFlags.json",
             ]),
-        // imtheo.lol - primary source with JSON timestamp
-        new("imtheo",
-            "imtheo.lol — full flag dumps",
+        // getvexor: always the LIVE build, JSON first because its own stamp dates it.
+        new("getvexor",
+            "getvexor.fyi — live flag dump",
             [
-                "https://imtheo.lol/Offsets/FFlags.json",
-                "https://imtheo.lol/Offsets/FFlags.hpp",
-            ]),
-        // FFlagsHex - additional format variant
-        new("fflagshex",
-            "FFlags.hex.json (imtheo hex format)",
-            [
-                "https://imtheo.lol/Offsets/FFlagsHex.json",
-                "https://imtheo.lol/Offsets/FFlagsHex.hpp",
-            ]),
-        // NtReadVirtualMemory - GitHub hosted offsets
-        new("ntread",
-            "Roblox-Offsets-Website (NtReadVirtualMemory)",
-            [
-                "https://raw.githubusercontent.com/NtReadVirtualMemory/Roblox-Offsets-Website/main/FFlags.json",
-                "https://raw.githubusercontent.com/NtReadVirtualMemory/Roblox-Offsets-Website/main/FFlags.hpp",
-            ]),
-        // External offsets from imtheo
-        new("external",
-            "external offsets (imtheo)",
-            [
-                "https://imtheo.lol/Offsets/Offsets.json",
-                "https://imtheo.lol/Offsets/Offsets.hpp",
-            ]),
-        // External hex format
-        new("externalhex",
-            "external hex.json (imtheo)",
-            [
-                "https://imtheo.lol/Offsets/OffsetsHex.json",
-                "https://imtheo.lol/Offsets/OffsetsHex.hpp",
+                "https://getvexor.fyi/fflags.json",
+                "https://getvexor.fyi/fflags.hpp",
             ]),
     ];
 

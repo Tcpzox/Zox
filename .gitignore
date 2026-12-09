@@ -74,3 +74,4 @@ __pycache__/
 
 # The offset table is its own repo (zox-offsets); it is not part of Zox builds.
 /zox-offsets/
+/zox offsets/

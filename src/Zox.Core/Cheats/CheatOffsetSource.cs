@@ -146,8 +146,12 @@ public sealed class CheatOffsetFetcher : IDisposable
     public EventSink? Log { get; init; }
 
     /// <summary>
-    /// The dump URLs for a build. <c>version-xxxxxxxxxxxxxxxx</c> is used
-    /// whole; the GitHub mirror names its file with the hash alone.
+    /// The dump URLs for a build, in the order they are tried.
+    ///
+    /// THE FIRST URL IS NOT VERSIONED, and that is the point: getvexor serves the
+    /// layout for whatever build Roblox currently ships, so a new build is a
+    /// working table without a new address. The versioned URLs follow as mirrors
+    /// for an older client and for our own published table.
     /// </summary>
     public static string[] UrlsFor(string? clientVersion)
     {
@@ -161,12 +165,11 @@ public sealed class CheatOffsetFetcher : IDisposable
 
         return
         [
-            // Our own table first: it is published only for the exact build, only
-            // after the app's own required keys validated, and it carries the
-            // build id in the path and in the file.
+            "https://getvexor.fyi/offsets.json",
+            $"https://getvexor.fyi/{version}/offsets.json",
+            // Our own table: published only for the exact build, only after the
+            // app's own required keys validated, with the build id in the file.
             $"https://raw.githubusercontent.com/Tcpzox/zox-offsets/main/struct/{version}.json",
-            $"https://offsets.imtheo.lol/{version}/offsets.hpp",
-            $"https://raw.githubusercontent.com/svanidzedeme57-max/Flags/main/cheats%20version-{hash}.json",
         ];
     }
 
@@ -215,6 +218,18 @@ public sealed class CheatOffsetFetcher : IDisposable
                 }
 
                 string source = NewSource(url);
+                string? dumpVersion = CheatOffsetParser.FindVersion(text);
+                if (dumpVersion is not null && clientVersion is not null &&
+                    !string.Equals(dumpVersion, clientVersion.Trim(),
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    // Still used: getvexor always serves the LIVE build, and a
+                    // client one build behind is far closer to it than to the
+                    // shipped defaults. The log names both builds.
+                    Log?.Warn($"cheat offsets: dump is for {dumpVersion}, " +
+                              $"client is {clientVersion} — using it anyway");
+                }
+
                 Log?.Ok($"cheat offsets: {map.Count} from {source}");
                 return (new CheatOffsetTable(map), source, errors);
             }

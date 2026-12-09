@@ -171,9 +171,14 @@ public static class CheatHost
     }
 
     /// <summary>
-    /// Load whatever cheat-offset table is cached for the running client. The
-    /// cache is per build, so a table for another build is deliberately NOT
-    /// used: those numbers point at different fields now.
+    /// Load whatever cheat-offset table is cached.
+    ///
+    /// A table stamped with another build is still USED, with a warning. The
+    /// old rule threw it away and waited for a refetch, so right after a Roblox
+    /// update every feature was dead until a version-specific URL answered —
+    /// and when it never did, the stale shipped defaults stayed in force. A
+    /// mismatched table is a risk; a table that is never applied is a certainty
+    /// that nothing works. The fetch that follows replaces it.
     /// </summary>
     private static void LoadCachedOffsets()
     {
@@ -190,8 +195,7 @@ public static class CheatHost
                 !string.Equals(version, running, StringComparison.OrdinalIgnoreCase))
             {
                 App.Log.Warn($"cheats: cached offsets are for {version}, " +
-                             $"client is {running} — ignoring them");
-                return;
+                             $"client is {running} — using them until a fresh dump lands");
             }
 
             ApplyOffsets(table, version);
