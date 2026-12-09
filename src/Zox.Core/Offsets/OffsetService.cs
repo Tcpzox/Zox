@@ -19,13 +19,15 @@ public class OffsetService
     }
 
     /// <summary>
-    /// Fetch all available offsets from imtheo.lol. Returns a list of
+    /// Fetch all available offsets from getvexor.fyi. Returns a list of
     /// OffsetEntry objects with name, RVA, prefix, and inferred type.
     /// </summary>
     public async Task<List<OffsetEntry>> FetchOffsetsAsync(CancellationToken ct = default)
     {
         var entries = new List<OffsetEntry>();
-        string url = "https://imtheo.lol/Offsets/FFlags.json";
+        // Unversioned: getvexor resolves it to the LIVE build, so a Roblox
+        // update does not change this address.
+        string url = "https://getvexor.fyi/fflags.json";
 
         try
         {
@@ -53,7 +55,7 @@ public class OffsetService
     }
 
     /// <summary>
-    /// Parse an offset JSON from imtheo.lol into OffsetEntry objects.
+    /// Parse an offset dump JSON (getvexor shape) into OffsetEntry objects.
     /// Handles both flat and nested table formats, including two-level nesting
     /// like {"FFlagOffsets": {"FFlags": {...}}}.
     /// </summary>
@@ -70,7 +72,7 @@ public class OffsetService
 
             if (root.ValueKind == JsonValueKind.Object)
             {
-                // Handle nested tables (imtheo uses "FFlags" key, may be nested 2 levels)
+                // Handle nested tables (the dump uses an "FFlags" key, up to 2 levels)
                 JsonElement? table = FindTable(root);
                 var target = table ?? root;
 
