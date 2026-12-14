@@ -9,6 +9,48 @@ Not affiliated with Roblox Corporation.
 ---
 
 
+## 0.1.5 — startup and page changes are fast again
+
+**The four-second freeze on startup is gone.** The mini tray icon uses WinForms,
+and the first WinForms use in a process is slow: measured 4.1 s from an empty
+method to a finished tray menu, on the UI thread, right after the hub appeared.
+The tray now has its own thread and its own message loop, so the window never
+waits for it. `Stop` ends that loop with `PostThreadMessage(WM_QUIT)`.
+
+**Slow page changes had a process-priority cause.** Mini mode drops the whole
+process to Idle priority, into Windows Efficiency mode and very low memory
+priority — correct while the small window is alone with the game, wrong the
+moment a real window is on screen. Only the mini window's own close undid it, so
+opening Zox from the tray while the mini window was still open ran the manager at
+Idle priority: every click scheduled last. `CompactWindow.LeaveBackgroundMode()`
+is now called by the hub, the manager and the tray's "Open Zox". The mini
+window's 15 s working-set trim also only runs while it is still the background
+window, so it cannot page the manager's UI out from under it.
+
+**No more blur effects in the entrance animation.** The entrance animated a real
+`BlurEffect` from 12px to 0 on every block, rail row and whole page. A WPF effect
+is a software pixel shader over the element's whole subtree, re-run every frame,
+and it takes that subtree off ClearType. The animation is now opacity plus a
+small rise, and the departure runs at 0.3 of the chosen duration. `NavProbe`
+fails if an entrance ever attaches an effect again.
+
+**Install scans no longer block the first frame.** The hub and the manager both
+scanned the disk on the UI thread while the window was still painting. Both now
+run on a worker thread and fill the picker on the dispatcher.
+
+**The numbers are in the log.** Each launch writes `render: tier N` (2 = hardware
+accelerated) and, once the services are up, `memory: working set / private /
+managed`. Each page change writes `main: <page> ready N ms, shown M ms` — click to
+page object, and click to first painted frame. Measured here: About 49 ms, Logs
+63 ms, Overview 102 ms, Unfair 160 ms, FastFlags 249 ms, Settings 550–690 ms.
+
+**Smaller things:** the app icon is embedded in the assembly (the tray no longer
+reads it out of the 8 MB exe), the background artwork uses the cheaper Box blur
+kernel, and hiding to the tray trims the working set the way mini mode does.
+
+---
+
+
 ## 0.1.4 — flags and features work again after the Roblox update
 
 **The offset sources are getvexor now.** `https://getvexor.fyi/fflags.json` +

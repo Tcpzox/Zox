@@ -88,7 +88,13 @@ public sealed class ClickerState
 public static class AutoClicker
 {
     public const int MinCps = 1;
-    public const int MaxCps = 20;
+
+    /// <summary>
+    /// Raised from 20 to 100 on request. The floor of 1 ms between clicks in
+    /// <see cref="IntervalMs"/> is what actually caps the loop, so 100 is the
+    /// highest rate this implementation can honour.
+    /// </summary>
+    public const int MaxCps = 100;
     public const int DefaultCps = 8;
 
     /// <summary>F6: a key that is not WASD, not a game action, and not a

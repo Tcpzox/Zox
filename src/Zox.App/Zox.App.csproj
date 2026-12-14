@@ -4,6 +4,13 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
+    <!-- Kept ONLY for System.Drawing.Common (one Icon for the tray's HICON).
+         No System.Windows.Forms type is used anywhere any more: NotifyIcon and
+         ContextMenuStrip cost about 80 MB the moment WinForms loaded (measured:
+         working set 176 MB -> 258 MB) plus 4.1 s of frozen UI on first use. The
+         tray now calls Shell_NotifyIcon directly with a hidden message window
+         and a WPF ContextMenu. Do not build a menu out of WinForms again. -->
+    <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <LangVersion>latest</LangVersion>
@@ -15,7 +22,7 @@
          Version + Windows metadata (SINGLE authoritative source).
          Override on the CLI / CI:  -p:Version=1.2.3
          ============================================================ -->
-    <Version>0.1.4</Version>
+    <Version>0.1.5</Version>
     <VersionSuffix Condition="'$(VersionSuffix)' == ''"></VersionSuffix>
     <Product>Zox</Product>
     <Description>Zox Roblox Launcher and FastFlag Manager</Description>
@@ -58,6 +65,14 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- UseWindowsForms adds these as GLOBAL usings, which would make
+         Application, MessageBox and every Brush ambiguous in the WPF files.
+         The tray class uses the full names instead. -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="WPF-UI" Version="3.0.5" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.3.2" />
   </ItemGroup>
@@ -67,9 +82,14 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Ship the .ico next to the exe as well (shortcuts / installers pick it up). -->
+    <!-- Ship the .ico next to the exe as well (shortcuts / installers pick it up),
+         and EMBED it: dist/Zox.exe is a single file with no Assets folder, so the
+         tray icon had to fall back to Icon.ExtractAssociatedIcon on the 8 MB
+         obfuscated exe — measured 4.1 s on the UI thread, a freeze right after the
+         hub appeared. The embedded copy loads in a millisecond. -->
     <None Include="..\..\branding\zox.ico" Link="Assets\Branding\zox.ico"
           CopyToOutputDirectory="PreserveNewest" />
+    <Resource Include="..\..\branding\zox.ico" Link="Assets\Branding\zox.ico" />
   </ItemGroup>
 
   <ItemGroup>

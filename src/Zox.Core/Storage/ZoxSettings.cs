@@ -232,6 +232,16 @@ public sealed class ZoxSettings
     /// </summary>
     public bool DisableBackgroundWindow { get; set; } = false;
 
+    /// <summary>Hand the screen to mini mode after a launch.</summary>
+    public bool AutoMiniAfterLaunch { get; set; } = true;
+
+    /// <summary>Hide every window to the tray after a launch, so the game
+    /// has the whole screen. The process keeps running (hooks, auto-inject).</summary>
+    public bool AutoCloseAfterLaunch { get; set; } = false;
+
+    /// <summary>Show the notification-area icon while Zox runs.</summary>
+    public bool TrayIconEnabled { get; set; } = true;
+
     // ---- performance ---------------------------------------------------
     //
     // FPS cap via GlobalBasicSettings_13.xml (the file Roblox actually reads).
@@ -351,8 +361,58 @@ public sealed class ZoxSettings
     /// </summary>
     public string AutoClickerMode { get; set; } = Input.AutoClickerModes.Toggle;
 
-    /// <summary>Clicks per second, 1-20.</summary>
+    /// <summary>Clicks per second, 1-100.</summary>
     public int AutoClickerCps { get; set; } = Input.AutoClicker.DefaultCps;
+
+    // ---- key macro -------------------------------------------------------
+
+    /// <summary>One hotkey turns the key macro on and off. Off by default: a
+    /// macro that wakes up on a game binding is worse than no macro.</summary>
+    public bool KeyMacroEnabled { get; set; } = false;
+
+    /// <summary>Virtual-key code of the on/off hotkey. F7 unless changed.</summary>
+    public int KeyMacroHotkey { get; set; } = Input.KeyMacro.DefaultHotkey;
+
+    /// <summary>The key the macro presses. E unless changed.</summary>
+    public int KeyMacroVirtualKey { get; set; } = Input.KeyMacro.DefaultKey;
+
+    /// <summary>"Keyboard key", "Left mouse" or "Right mouse" — see
+    /// <see cref="Input.KeyMacroTargets"/>.</summary>
+    public string KeyMacroTarget { get; set; } = Input.KeyMacroTargets.DefaultLabel;
+
+    /// <summary>"Hold, then release" or "Spam (tap)" — see
+    /// <see cref="Input.KeyMacroModes"/>.</summary>
+    public string KeyMacroMode { get; set; } = Input.KeyMacroModes.DefaultLabel;
+
+    /// <summary>How long one hold stays down, in milliseconds.</summary>
+    public int KeyMacroHoldMs { get; set; } = Input.KeyMacro.DefaultHoldMs;
+
+    /// <summary>How often one press starts, in milliseconds.</summary>
+    public int KeyMacroIntervalMs { get; set; } = Input.KeyMacro.DefaultIntervalMs;
+
+    // ---- freeze -----------------------------------------------------------
+
+    /// <summary>ARMED: the hotkey freezes and unfreezes the client. Nothing is
+    /// suspended just because this is saved on.</summary>
+    public bool FreezeEnabled { get; set; } = false;
+
+    /// <summary>Virtual-key code of the freeze hotkey. F9 unless changed.</summary>
+    public int FreezeHotkey { get; set; } = 0x78;
+
+    /// <summary>Hold the hotkey or press it to toggle, per <see cref="Input.FreezeModes"/>.</summary>
+    public string FreezeMode { get; set; } = Input.FreezeModes.DefaultLabel;
+
+    /// <summary>Resume automatically after this many seconds. 0 = never.
+    /// A client left frozen cannot time out or answer the server, so a
+    /// deadline is the default and the switch says so.</summary>
+    public int FreezeAutoUnfreezeSeconds { get; set; } = 9;
+
+    // ---- noclip ----------------------------------------------------------
+
+    /// <summary>Let the local character walk through walls. Needs a
+    /// BasePart.CanCollide entry in the loaded offset table; without one the
+    /// switch reports that instead of pretending.</summary>
+    public bool NoclipEnabled { get; set; } = false;
 
     // ---- aimbot ----------------------------------------------------------
 
@@ -545,6 +605,24 @@ public sealed class ZoxSettings
         // would never fire, which looks exactly like a broken toggle.
         if (AutoClickerHotkey is < 1 or > 0xFF)
             AutoClickerHotkey = Input.AutoClicker.DefaultHotkey;
+
+        KeyMacroTarget = Input.KeyMacroTargets.IsKnown(KeyMacroTarget)
+            ? KeyMacroTarget
+            : Input.KeyMacroTargets.DefaultLabel;
+        KeyMacroMode = Input.KeyMacroModes.IsKnown(KeyMacroMode)
+            ? KeyMacroMode
+            : Input.KeyMacroModes.DefaultLabel;
+        KeyMacroHoldMs = Input.KeyMacro.ClampHoldMs(KeyMacroHoldMs);
+        KeyMacroIntervalMs = Input.KeyMacro.ClampIntervalMs(KeyMacroIntervalMs);
+        if (KeyMacroHotkey is < 1 or > 0xFF)
+            KeyMacroHotkey = Input.KeyMacro.DefaultHotkey;
+        if (KeyMacroVirtualKey is < 1 or > 0xFF)
+            KeyMacroVirtualKey = Input.KeyMacro.DefaultKey;
+
+        if (FreezeHotkey is < 0 or > 0xFF)
+            FreezeHotkey = 0x78;
+        FreezeMode = Input.FreezeModes.Normalize(FreezeMode);
+        FreezeAutoUnfreezeSeconds = Math.Clamp(FreezeAutoUnfreezeSeconds, 0, 120);
 
         // ---- aimbot / ESP / camera / proxy -------------------------------
         if (AimbotHotkey is < 1 or > 0xFF)

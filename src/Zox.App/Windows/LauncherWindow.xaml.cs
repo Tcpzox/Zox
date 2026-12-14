@@ -56,6 +56,21 @@ public partial class LauncherWindow : FluentWindow
         // old 2.4x hub multiplier made the control meaningless; the manager
         // applies its own lower scale because it is dense with small text.
         Skin.Bind(SkinImage);
+
+        // Minimized counts as background use: give the working set back at idle
+        // (see WorkingSet.TrimLater).
+        StateChanged += (_, _) =>
+        {
+            if (WindowState == WindowState.Minimized)
+            {
+                WorkingSet.TrimLater(Dispatcher);
+                WorkingSet.StartBackgroundTrim(Dispatcher);
+            }
+            else
+            {
+                WorkingSet.StopBackgroundTrim();
+            }
+        };
     }
 
     /// <summary>Combo entry: the install plus a label that shows its version.</summary>
@@ -77,13 +92,22 @@ public partial class LauncherWindow : FluentWindow
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
+        // A visible hub is a foreground window: leave mini mode's process-wide
+        // Idle priority behind (see CompactWindow.LeaveBackgroundMode).
+        CompactWindow.LeaveBackgroundMode();
+
         // Round all four window corners so the mica-filled window is
         // seamless instead of showing square bottom corners.
         DwmCorner.SetRound(new WindowInteropHelper(this).Handle);
 
         VersionText.Text = $"Version {AppVersion}";
 
-        Rescan();
+        // The install scan walks the disk. Run it off the UI thread: on the UI
+        // thread it landed between the window's first paint and its entrance
+        // animation, which is the jitter this window had on opening. The picker
+        // fills in a moment later, on the dispatcher.
+        SetStatus("Looking for Roblox…");
+        _ = RescanAsync();
 
         // Roblox can start or stop while this window is open — the watcher
         // already knows, and the hub used to ignore it. That stale state is
@@ -97,16 +121,17 @@ public partial class LauncherWindow : FluentWindow
 
         // Absolute BeginTime offsets (inside Motion.Enter), not chained
         // storyboards: one animation going wrong cannot stall the rest.
-        Motion.Enter(WordMarkPath, delayMs: 0, blurRadius: 12, rise: 16);
+        // Fade and rise only — no blur effect (see Motion).
+        Motion.Enter(WordMarkPath, delayMs: 0, rise: 16);
         // HeroGlow is gone: it was a transparent ellipse reserving 180px of
         // height, so there was nothing left to animate.
-        Motion.Enter(VersionText, delayMs: 90, blurRadius: 10, rise: 12);
-        Motion.Enter(TopLinks, delayMs: 160, blurRadius: 12, rise: 12);
+        Motion.Enter(VersionText, delayMs: 90, rise: 12);
+        Motion.Enter(TopLinks, delayMs: 160, rise: 12);
         Motion.EnterStaggered(
             new FrameworkElement[] { CardLaunch, CardFlags, CardSettings, CardQuickInject },
-            firstDelayMs: 230, stepMs: 50, blurRadius: 12, rise: 14);
-        Motion.Enter(SourceRow, delayMs: 400, blurRadius: 12, rise: 14);
-        Motion.Enter(StatusRow, delayMs: 460, blurRadius: 10, rise: 10);
+            firstDelayMs: 230, stepMs: 50, rise: 14);
+        Motion.Enter(SourceRow, delayMs: 400, rise: 14);
+        Motion.Enter(StatusRow, delayMs: 460, rise: 10);
 
         App.Log.Info("launcher: hub shown");
     }
@@ -134,9 +159,28 @@ public partial class LauncherWindow : FluentWindow
         App.Log.Info("launcher: rescan requested");
     }
 
-    private void Rescan()
+    /// <summary>Scan on a worker thread, then fill the picker on the UI thread.</summary>
+    private async Task RescanAsync()
     {
-        var all = _scanner.Scan();
+        IReadOnlyList<RobloxInstall> all;
+        try
+        {
+            all = await Task.Run(_scanner.Scan);
+        }
+        catch (Exception ex)
+        {
+            App.Log.Error($"launcher: scan failed — {ex.Message}");
+            SetStatus("Could not look for Roblox", ex.Message);
+            return;
+        }
+
+        ApplyScan(all);
+    }
+
+    private void Rescan() => ApplyScan(_scanner.Scan());
+
+    private void ApplyScan(IReadOnlyList<RobloxInstall> all)
+    {
         var items = new List<SourceItem>();
         foreach (var install in all)
             items.Add(MakeItem(install));
@@ -328,14 +372,11 @@ public partial class LauncherWindow : FluentWindow
             Process.Start(new ProcessStartInfo(exe, "--app") { UseShellExecute = false });
             App.Log.Info($"launcher: launched {exe} --app");
 
-            // The user's light-on-memory request: launching hands the screen
-            // to the compact background window, not to the full manager. The
-            // watcher and auto-inject keep running regardless — they are
-            // process-wide. Show the compact window BEFORE closing the hub so
-            // the process is never window-less (OnLastWindowClose would exit).
-            var compact = new CompactWindow();
-            compact.Show();
-            Close();
+            // What happens to the windows is a setting now: mini mode (the
+            // previous default), hide to the tray, or stay open. The watcher
+            // and auto-inject keep running in every case — they are
+            // process-wide, not window-owned.
+            WindowFlow.AfterLaunch();
         }
         catch (Exception ex)
         {

@@ -178,7 +178,11 @@ internal static class LagSwitchHost
                 App.Log.Warn($"lagswitch: hotkey poll failed — {ex.Message}");
             }
 
-            Thread.Sleep(25);
+            // Fast polling only matters while a burst is running (the countdown
+            // is pushed every 250 ms). Idle, 40 wake-ups a second bought nothing
+            // and kept the process' pages hot, which is what pushes the memory
+            // number back up after a trim.
+            Thread.Sleep(Active ? 25 : 100);
         }
     }
 

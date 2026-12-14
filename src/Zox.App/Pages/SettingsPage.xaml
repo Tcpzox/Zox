@@ -15,12 +15,30 @@
       <TextBlock Style="{StaticResource ZoxPageHeading}" Text="Settings" />
       <TextBlock Style="{StaticResource ZoxPageSubtitle}"
                  Text="How Zox talks to Roblox, and how it looks. Changes save themselves." />
+
+      <!-- Two tabs, one page: Zox's own behaviour versus the switches that
+           change the Roblox client. The controls are unchanged; only which
+           group is visible changes, so nothing is stored twice. -->
+      <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
+        <ui:Button x:Name="ZoxTabButton" Content="Zox" Tag="zox"
+                   Style="{StaticResource ZoxButtonPrimary}"
+                   Height="32" MinWidth="96" Click="OnSettingsTab" />
+        <ui:Button x:Name="RobloxTabButton" Content="Roblox" Tag="roblox"
+                   Style="{StaticResource ZoxButtonGhost}"
+                   Height="32" MinWidth="96" Margin="8,0,0,0"
+                   Click="OnSettingsTab" />
+      </StackPanel>
     </StackPanel>
 
     <ScrollViewer x:Name="SettingsScroll" Grid.Row="1"
                   VerticalScrollBarVisibility="Auto"
                   Margin="0,24,0,0" Padding="0,0,8,24">
+      <!-- ScrollViewer takes ONE child: this outer panel holds the tab
+           panels, which are shown and hidden by the tab buttons. -->
       <StackPanel>
+
+      <!-- ================ ZOX TAB: Zox's own settings ================ -->
+      <StackPanel x:Name="ZoxSettingsPanel">
 
         <!-- ===================== ENGINE ===================== -->
         <StackPanel>
@@ -292,6 +310,11 @@
           </Border>
         </StackPanel>
 
+      </StackPanel>
+
+      <!-- ================ ROBLOX TAB: client settings ================ -->
+      <StackPanel x:Name="RobloxSettingsPanel" Visibility="Collapsed">
+
         <!-- ===================== PERFORMANCE ===================== -->
         <StackPanel>
           <TextBlock Style="{StaticResource ZoxSectionLabel}" Text="Performance" />
@@ -495,6 +518,56 @@
               </Grid>
               <Border Style="{StaticResource ZoxDivider}" Margin="20,0" />
 
+              <!-- Auto mini after launch -->
+              <Grid Margin="20,14">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                  <TextBlock Style="{StaticResource ZoxRowTitle}"
+                             Text="Auto mini mode after launch" />
+                  <TextBlock Style="{StaticResource ZoxRowDescription}"
+                             Text="Hand the screen to the small background window as soon as Roblox starts." />
+                </StackPanel>
+                <ui:ToggleSwitch Grid.Column="1" x:Name="AutoMiniToggle"
+                                 VerticalAlignment="Center" />
+              </Grid>
+              <Border Style="{StaticResource ZoxDivider}" Margin="20,0" />
+
+              <!-- Auto close to tray after launch -->
+              <Grid Margin="20,14">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                  <TextBlock Style="{StaticResource ZoxRowTitle}"
+                             Text="Auto close after launch" />
+                  <TextBlock Style="{StaticResource ZoxRowDescription}"
+                             Text="Hide every Zox window to the tray once Roblox starts. Zox keeps running in the background; open it from the tray icon. Auto mini mode is ignored while this is on." />
+                </StackPanel>
+                <ui:ToggleSwitch Grid.Column="1" x:Name="AutoCloseToggle"
+                                 VerticalAlignment="Center" />
+              </Grid>
+              <Border Style="{StaticResource ZoxDivider}" Margin="20,0" />
+
+              <!-- Tray icon -->
+              <Grid Margin="20,14">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                  <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Tray icon" />
+                  <TextBlock Style="{StaticResource ZoxRowDescription}"
+                             Text="Show the Zox icon in the notification area. Open, mini mode and exit live in its menu. Takes effect at the next launch." />
+                </StackPanel>
+                <ui:ToggleSwitch Grid.Column="1" x:Name="TrayIconToggle"
+                                 VerticalAlignment="Center" />
+              </Grid>
+              <Border Style="{StaticResource ZoxDivider}" Margin="20,0" />
+
               <!-- Disable RobloxCrashHandler -->
               <Grid Margin="20,14">
                 <Grid.ColumnDefinitions>
@@ -641,6 +714,11 @@
           </Border>
         </StackPanel>
 
+      </StackPanel>
+
+      <!-- ================ ZOX TAB: appearance ================ -->
+      <StackPanel x:Name="ZoxSettingsPanel2">
+
         <!-- ===================== APPEARANCE ===================== -->
         <StackPanel>
           <TextBlock Style="{StaticResource ZoxSectionLabel}" Text="Appearance" />
@@ -750,6 +828,11 @@
           </Border>
         </StackPanel>
 
+      </StackPanel>
+
+      <!-- ================ ZOX TAB: logs and motion ================ -->
+      <StackPanel x:Name="ZoxSettingsPanel3">
+
         <!-- ===================== LOGS ===================== -->
         <StackPanel>
           <TextBlock Style="{StaticResource ZoxSectionLabel}" Text="Logs" />
@@ -853,6 +936,7 @@
           </Border>
         </StackPanel>
 
+      </StackPanel>
       </StackPanel>
     </ScrollViewer>
 

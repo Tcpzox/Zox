@@ -33,6 +33,9 @@ public partial class UnfairPage : UserControl
         // Normalize would reject on the next save.
         SnapTapPriorityCombo.ItemsSource = SnapTapPriorityMode.Labels.ToList();
         ModeCombo.ItemsSource = AutoClickerModes.Labels.ToList();
+        MacroTargetCombo.ItemsSource = KeyMacroTargets.Labels.ToList();
+        MacroModeCombo.ItemsSource = KeyMacroModes.Labels.ToList();
+        FreezeModeCombo.ItemsSource = FreezeModes.Labels.ToList();
         AimbotModeCombo.ItemsSource = AimModes.Labels.ToList();
         AimbotPartCombo.ItemsSource = AimParts.Labels.ToList();
 
@@ -41,19 +44,26 @@ public partial class UnfairPage : UserControl
         _loading = false;
 
         AutoClickerService.Changed += OnClickerStateChanged;
+        KeyMacroService.Changed += OnMacroStateChanged;
         CheatHost.Changed += OnCheatStateChanged;
         FlagProxyHost.Changed += OnProxyStateChanged;
         LagSwitchHost.Changed += OnLagSwitchChanged;
+        FreezeHost.Changed += OnFreezeStateChanged;
         Unloaded += (_, _) =>
         {
             AutoClickerService.Changed -= OnClickerStateChanged;
+            KeyMacroService.Changed -= OnMacroStateChanged;
             CheatHost.Changed -= OnCheatStateChanged;
             FlagProxyHost.Changed -= OnProxyStateChanged;
             LagSwitchHost.Changed -= OnLagSwitchChanged;
+            FreezeHost.Changed -= OnFreezeStateChanged;
         };
 
         RenderClickerState();
+        RenderMacroState();
         RenderCheatState();
+        RenderNoClipState();
+        RenderFreezeState();
         RenderProxyState();
     }
 
@@ -67,6 +77,14 @@ public partial class UnfairPage : UserControl
         ModeCombo.SelectedItem = s.AutoClickerMode;
         CpsBox.Value = s.AutoClickerCps;
         HotkeyBox.Text = AutoClicker.KeyName(s.AutoClickerHotkey);
+
+        KeyMacroToggle.IsChecked = s.KeyMacroEnabled;
+        MacroHotkeyBox.Text = AutoClicker.KeyName(s.KeyMacroHotkey);
+        MacroKeyBox.Text = AutoClicker.KeyName(s.KeyMacroVirtualKey);
+        MacroTargetCombo.SelectedItem = s.KeyMacroTarget;
+        MacroModeCombo.SelectedItem = s.KeyMacroMode;
+        MacroHoldBox.Value = s.KeyMacroHoldMs;
+        MacroIntervalBox.Value = s.KeyMacroIntervalMs;
 
         AimbotToggle.IsChecked = s.AimbotEnabled;
         AimbotHotkeyBox.Text = AutoClicker.KeyName(s.AimbotHotkey);
@@ -98,6 +116,12 @@ public partial class UnfairPage : UserControl
         WalkSpeedBox.Value = s.WalkSpeedValue;
         JumpPowerToggle.IsChecked = s.JumpPowerEnabled;
         JumpPowerBox.Value = s.JumpPowerValue;
+        NoclipToggle.IsChecked = s.NoclipEnabled;
+        FreezeModeCombo.SelectedItem = s.FreezeMode;
+
+        FreezeToggle.IsChecked = s.FreezeEnabled;
+        FreezeHotkeyBox.Text = AutoClicker.KeyName(s.FreezeHotkey);
+        FreezeSecondsBox.Value = s.FreezeAutoUnfreezeSeconds;
 
         _lagHotkey = s.LagSwitchHotkey;
         LagSwitchToggle.IsChecked = s.LagSwitchEnabled;
@@ -185,6 +209,148 @@ public partial class UnfairPage : UserControl
 
     private void OnClickerStateChanged() => Dispatcher.BeginInvoke(RenderClickerState);
 
+    // ------------------------------------------------------------- key macro
+
+    private void OnKeyMacroChanged(object sender, RoutedEventArgs e) => Commit();
+
+    private void OnMacroComboChanged(object sender, SelectionChangedEventArgs e) => Commit();
+
+    private void OnMacroNumberChanged(object sender, RoutedEventArgs e) => Commit();
+
+    private void OnMacroStateChanged() => Dispatcher.BeginInvoke(RenderMacroState);
+
+    /// <summary>Bind the macro's on/off hotkey.</summary>
+    private void OnMacroHotkeyKeyDown(object sender, KeyEventArgs e)
+    {
+        if (_loading)
+            return;
+
+        if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            MacroHotkeyBox.Text = AutoClicker.KeyName(App.Settings.KeyMacroHotkey);
+            return;
+        }
+
+        int virtualKey = KeyInterop.VirtualKeyFromKey(
+            e.Key == Key.System ? e.SystemKey : e.Key);
+        if (virtualKey <= 0)
+            return;
+
+        e.Handled = true;
+        App.Settings.KeyMacroHotkey = virtualKey;
+        MacroHotkeyBox.Text = AutoClicker.KeyName(virtualKey);
+        Commit();
+    }
+
+    /// <summary>Bind the key the macro presses.</summary>
+    private void OnMacroKeyKeyDown(object sender, KeyEventArgs e)
+    {
+        if (_loading)
+            return;
+
+        if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            MacroKeyBox.Text = AutoClicker.KeyName(App.Settings.KeyMacroVirtualKey);
+            return;
+        }
+
+        int virtualKey = KeyInterop.VirtualKeyFromKey(
+            e.Key == Key.System ? e.SystemKey : e.Key);
+        if (virtualKey <= 0)
+            return;
+
+        e.Handled = true;
+        App.Settings.KeyMacroVirtualKey = virtualKey;
+        MacroKeyBox.Text = AutoClicker.KeyName(virtualKey);
+        Commit();
+    }
+
+    private void RenderMacroState()
+    {
+        var s = App.Settings;
+
+        if (!s.KeyMacroEnabled)
+        {
+            MacroStatusText.Text = "Off.";
+            return;
+        }
+
+        if (!KeyMacroService.IsRunning)
+        {
+            MacroStatusText.Text =
+                "Ready, but Windows refused the keyboard hook — the hotkey will not work. "
+                + "Try running Zox as administrator, or pick another key.";
+            return;
+        }
+
+        string key = AutoClicker.KeyName(s.KeyMacroHotkey);
+        string what = KeyMacroTargets.IsMouse(s.KeyMacroTarget)
+            ? s.KeyMacroTarget.ToLowerInvariant()
+            : AutoClicker.KeyName(s.KeyMacroVirtualKey);
+        string rate = $"every {s.KeyMacroIntervalMs} ms";
+
+        if (KeyMacroModes.IsWalkhop(s.KeyMacroMode))
+        {
+            MacroStatusText.Text = KeyMacroService.IsActive
+                ? $"Walking forward and jumping {rate} — press {key} again to stop."
+                : $"Idle — press {key} to walk and hop. Holds W the whole time.";
+            return;
+        }
+
+        MacroStatusText.Text = KeyMacroService.IsActive
+            ? (KeyMacroModes.IsSpam(s.KeyMacroMode)
+                ? $"Spamming {what} {rate} — press {key} again to stop."
+                : $"Holding {what} for {s.KeyMacroHoldMs} ms {rate} — press {key} again to stop.")
+            : $"Idle — press {key} to start.";
+    }
+
+    // ------------------------------------------------------------- freeze
+
+    private void OnFreezeChanged(object sender, RoutedEventArgs e) => Commit();
+
+    private void OnFreezeStateChanged() => Dispatcher.BeginInvoke(RenderFreezeState);
+
+    private void OnFreezeHotkeyKeyDown(object sender, KeyEventArgs e)
+    {
+        if (_loading)
+            return;
+
+        if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            FreezeHotkeyBox.Text = AutoClicker.KeyName(App.Settings.FreezeHotkey);
+            return;
+        }
+
+        int virtualKey = KeyInterop.VirtualKeyFromKey(
+            e.Key == Key.System ? e.SystemKey : e.Key);
+        if (virtualKey <= 0)
+            return;
+
+        e.Handled = true;
+        App.Settings.FreezeHotkey = virtualKey;
+        FreezeHotkeyBox.Text = AutoClicker.KeyName(virtualKey);
+        Commit();
+    }
+
+    private void RenderFreezeState()
+    {
+        FreezeStatusText.Text = FreezeHost.Describe();
+    }
+
+    private void RenderNoClipState()
+    {
+        if (!App.Settings.NoclipEnabled)
+        {
+            NoclipStatusText.Text = "Off.";
+            return;
+        }
+
+        NoclipStatusText.Text = CheatHost.NoClipStatus;
+    }
+
     private void OnCheatStateChanged() => Dispatcher.BeginInvoke(RenderCheatState);
 
     private void OnProxyStateChanged() => Dispatcher.BeginInvoke(RenderProxyState);
@@ -199,7 +365,7 @@ public partial class UnfairPage : UserControl
         var s = App.Settings;
 
         if (!s.AimbotEnabled && !s.EspEnabled && !s.FovEnabled &&
-            !s.WalkSpeedEnabled && !s.JumpPowerEnabled)
+            !s.WalkSpeedEnabled && !s.JumpPowerEnabled && !s.NoclipEnabled)
         {
             CheatStatusText.Text = "Aimbot, ESP, FOV and movement are off.";
             return;
@@ -360,6 +526,14 @@ public partial class UnfairPage : UserControl
         s.AutoClickerMode = ModeCombo.SelectedItem as string ?? AutoClickerModes.Toggle;
         s.AutoClickerCps = (int)(CpsBox.Value ?? AutoClicker.DefaultCps);
 
+        s.KeyMacroEnabled = KeyMacroToggle.IsChecked == true;
+        s.KeyMacroTarget = MacroTargetCombo.SelectedItem as string
+                           ?? KeyMacroTargets.DefaultLabel;
+        s.KeyMacroMode = MacroModeCombo.SelectedItem as string
+                         ?? KeyMacroModes.DefaultLabel;
+        s.KeyMacroHoldMs = (int)(MacroHoldBox.Value ?? KeyMacro.DefaultHoldMs);
+        s.KeyMacroIntervalMs = (int)(MacroIntervalBox.Value ?? KeyMacro.DefaultIntervalMs);
+
         s.AimbotEnabled = AimbotToggle.IsChecked == true;
         s.AimbotMode = AimbotModeCombo.SelectedItem as string ?? AimModes.Hold;
         s.AimbotTargetPart = AimbotPartCombo.SelectedItem as string ?? AimParts.Head;
@@ -389,6 +563,11 @@ public partial class UnfairPage : UserControl
         s.WalkSpeedValue = (float)(WalkSpeedBox.Value ?? 24);
         s.JumpPowerEnabled = JumpPowerToggle.IsChecked == true;
         s.JumpPowerValue = (float)(JumpPowerBox.Value ?? 65);
+        s.NoclipEnabled = NoclipToggle.IsChecked == true;
+
+        s.FreezeEnabled = FreezeToggle.IsChecked == true;
+        s.FreezeMode = FreezeModeCombo.SelectedItem as string ?? FreezeModes.DefaultLabel;
+        s.FreezeAutoUnfreezeSeconds = (int)(FreezeSecondsBox.Value ?? 9);
 
         s.LagSwitchEnabled = LagSwitchToggle.IsChecked == true;
         s.LagSwitchHotkey = _lagHotkey;
@@ -401,6 +580,10 @@ public partial class UnfairPage : UserControl
         s.Normalize();
         CpsBox.Value = s.AutoClickerCps;
         HotkeyBox.Text = AutoClicker.KeyName(s.AutoClickerHotkey);
+        MacroHoldBox.Value = s.KeyMacroHoldMs;
+        MacroIntervalBox.Value = s.KeyMacroIntervalMs;
+        MacroHotkeyBox.Text = AutoClicker.KeyName(s.KeyMacroHotkey);
+        MacroKeyBox.Text = AutoClicker.KeyName(s.KeyMacroVirtualKey);
 
         bool ok;
         try
@@ -416,6 +599,7 @@ public partial class UnfairPage : UserControl
         // Both hooks follow the values just stored: on, off, or rebound.
         SnapTapService.Apply(s);
         AutoClickerService.Apply(s);
+        KeyMacroService.Apply(s);
 
         // The proxy and the injection host listen for this; the cheat worker
         // reads App.Settings itself on every tick.
@@ -434,7 +618,10 @@ public partial class UnfairPage : UserControl
         }
 
         RenderClickerState();
+        RenderMacroState();
         RenderCheatState();
+        RenderNoClipState();
+        RenderFreezeState();
         RenderProxyState();
     }
 }

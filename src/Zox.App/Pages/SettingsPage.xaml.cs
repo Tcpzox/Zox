@@ -100,7 +100,7 @@ public partial class SettingsPage : UserControl
                      VerifyWritesToggle, VpexToggle, FuzzyToggle, AutoInjectToggle,
                      ReassertToggle, ReassertForeverToggle, AnimationsToggle,
                      DisableBackgroundWindowToggle, DisableCrashHandlerToggle,
-                     LaunchFlagsToggle,
+                     LaunchFlagsToggle, AutoMiniToggle, AutoCloseToggle, TrayIconToggle,
                      CleanerCacheToggle, CleanerLogsToggle, CleanerZoxLogsToggle,
                      PreferVersionToggle, FpsUncapToggle, StreamModeToggle,
                      DiscordPresenceToggle,
@@ -128,6 +128,29 @@ public partial class SettingsPage : UserControl
 
         Loaded += OnLoaded;
         Unloaded += (_, _) => Flush();
+    }
+
+    /// <summary>
+    /// Switch between the two settings tabs. The controls never move: the
+    /// panels are the same sections in the same order, and the tab only decides
+    /// which of them is on screen. The primary/ghost pair is the same treatment
+    /// the shell uses for its one primary action, so the active tab reads as a
+    /// selection rather than as a second button.
+    /// </summary>
+    private void OnSettingsTab(object sender, RoutedEventArgs e)
+    {
+        bool roblox = (sender as FrameworkElement)?.Tag as string == "roblox";
+
+        var visible = roblox ? Visibility.Collapsed : Visibility.Visible;
+        var hidden = roblox ? Visibility.Visible : Visibility.Collapsed;
+
+        RobloxSettingsPanel.Visibility = hidden;
+        ZoxSettingsPanel.Visibility = visible;
+        ZoxSettingsPanel2.Visibility = visible;
+        ZoxSettingsPanel3.Visibility = visible;
+
+        ZoxTabButton.Style = (Style)FindResource(roblox ? "ZoxButtonGhost" : "ZoxButtonPrimary");
+        RobloxTabButton.Style = (Style)FindResource(roblox ? "ZoxButtonPrimary" : "ZoxButtonGhost");
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
@@ -225,6 +248,9 @@ public partial class SettingsPage : UserControl
         DisableBackgroundWindowToggle.IsChecked = s.DisableBackgroundWindow;
         DisableCrashHandlerToggle.IsChecked = s.DisableRobloxCrashHandler;
         LaunchFlagsToggle.IsChecked = s.LaunchFlagsEnabled;
+        AutoMiniToggle.IsChecked = s.AutoMiniAfterLaunch;
+        AutoCloseToggle.IsChecked = s.AutoCloseAfterLaunch;
+        TrayIconToggle.IsChecked = s.TrayIconEnabled;
         CleanerCacheToggle.IsChecked = s.CleanerCache;
         CleanerLogsToggle.IsChecked = s.CleanerLogs;
         CleanerZoxLogsToggle.IsChecked = s.CleanerZoxLogs;
@@ -448,6 +474,9 @@ public partial class SettingsPage : UserControl
         s.DisableBackgroundWindow = DisableBackgroundWindowToggle.IsChecked == true;
         s.DisableRobloxCrashHandler = DisableCrashHandlerToggle.IsChecked == true;
         s.LaunchFlagsEnabled = LaunchFlagsToggle.IsChecked == true;
+        s.AutoMiniAfterLaunch = AutoMiniToggle.IsChecked == true;
+        s.AutoCloseAfterLaunch = AutoCloseToggle.IsChecked == true;
+        s.TrayIconEnabled = TrayIconToggle.IsChecked == true;
         s.CleanerCache = CleanerCacheToggle.IsChecked == true;
         s.CleanerLogs = CleanerLogsToggle.IsChecked == true;
         s.CleanerZoxLogs = CleanerZoxLogsToggle.IsChecked == true;
@@ -490,7 +519,16 @@ public partial class SettingsPage : UserControl
         // Whatever the engine and the watcher need to hear about — delay,
         // verify, auto-inject — hears it now rather than at next launch.
         if (ok)
+        {
             App.RaiseSettingsChanged(s);
+
+            // The tray icon can appear and disappear without a restart; only a
+            // missing icon needed one, and that is a one-line fix here.
+            if (s.TrayIconEnabled && !TrayIcon.IsShown)
+                TrayIcon.Start();
+            else if (!s.TrayIconEnabled && TrayIcon.IsShown)
+                TrayIcon.Stop();
+        }
 
         if (!ok)
         {

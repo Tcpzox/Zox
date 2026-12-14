@@ -13,7 +13,7 @@
                  FontFamily="{StaticResource ZoxFontUi}"
                  UseLayoutRounding="True"
                  SnapsToDevicePixels="True"
-                 TextOptions.TextFormattingMode="Ideal"
+                 TextOptions.TextFormattingMode="Display"
                  TextOptions.TextRenderingMode="ClearType">
 
   <!-- Precision Dark app shell: a quiet rail, a flat content field, one
@@ -43,6 +43,7 @@
          pure mode by Skin.Bind (it collapses the Image). -->
     <Image x:Name="SkinImage" Grid.RowSpan="2"
            Stretch="UniformToFill" SnapsToDevicePixels="True"
+           RenderOptions.BitmapScalingMode="HighQuality"
            IsHitTestVisible="False" Opacity="0" />
     <Rectangle Grid.RowSpan="2" IsHitTestVisible="False"
                Fill="{StaticResource ZoxImageScrim}" />

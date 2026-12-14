@@ -301,7 +301,7 @@ public class AimRulesTests
             Address = name.GetHashCode(),
             Name = name,
             Root = new Vec3(x, y, 0),
-            Parts = parts.Select(p => new PartInfo(p.Name, 0, new Vec3(p.X, p.Y, 0),
+            Parts = parts.Select(p => new PartInfo(p.Name, 0, 0, new Vec3(p.X, p.Y, 0),
                 new Vec3(1, 1, 1), Vec3.Zero)).ToList(),
         };
 
@@ -383,7 +383,7 @@ public class AimRulesTests
             Root = new Vec3(0, 0, 0),
             Parts =
             [
-                new PartInfo("Head", 0, new Vec3(0, 5, 0), new Vec3(1, 1, 1),
+                new PartInfo("Head", 0, 0, new Vec3(0, 5, 0), new Vec3(1, 1, 1),
                     new Vec3(100, 0, 0)),
             ],
         };

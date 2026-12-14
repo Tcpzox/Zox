@@ -72,6 +72,7 @@ public sealed class CheatOffsetTable
             ["Humanoid.WalkspeedCheck"] = 924,
 
             ["BasePart.Primitive"] = 392,
+        ["Primitive.Flags"] = 446,
             ["Primitive.Position"] = 236,
             ["Primitive.Rotation"] = 200,
             ["Primitive.Size"] = 444,
@@ -164,6 +165,25 @@ public sealed class CheatOffsetTable
 
     public long PlayerLocalPlayer => Get("Player.LocalPlayer");
     public long PlayerModelInstance => Get("Player.ModelInstance");
+
+    /// <summary>The byte inside a Primitive that holds its flags. Noclip clears
+    /// one bit of it; the offset itself comes from the fetched dump.</summary>
+    public long PrimitiveFlags => Get("Primitive.Flags");
+
+    /// <summary>
+    /// Which bit of Primitive.Flags means CanCollide, straight from the same
+    /// dump. It is a BIT VALUE, not an offset — 8 in the current dump. A dump
+    /// that leaves it out is unsafe to guess against only if Primitive.Flags is
+    /// also missing; the byte is always whole, so 8 is the documented bit.
+    /// </summary>
+    public byte PrimitiveCanCollideBit
+    {
+        get
+        {
+            long bit = Get("PrimitiveFlags.CanCollide");
+            return bit is > 0 and <= 0xFF ? (byte)bit : (byte)8;
+        }
+    }
 
     public long HumanoidHealth => Get("Humanoid.Health");
     public long HumanoidMaxHealth => Get("Humanoid.MaxHealth");

@@ -35,7 +35,7 @@ internal static class WorkingSet
     /// the trim's own result is visible in the log; guessing at the floor is
     /// how a memory claim becomes a myth.
     /// </summary>
-    public static void Trim()
+    public static void Trim(bool quiet = false)
     {
         try
         {
@@ -46,7 +46,12 @@ internal static class WorkingSet
             GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
 
             SetProcessWorkingSetSize(GetCurrentProcess(), new IntPtr(-1), new IntPtr(-1));
-            App.Log.Info($"mini: working set trimmed {before} MB -> {CurrentWorkingSetMb()} MB");
+            // Not "mini:" any more: the manager trims on minimize and on hide to
+            // the tray too, and the line has to say which pass it was.
+            // Quiet passes are the background timer's; logging one line every
+            // 20 s would bury everything else in the log.
+            if (!quiet)
+                App.Log.Info($"memory: working set trimmed {before} MB -> {CurrentWorkingSetMb()} MB");
         }
         catch (Exception ex)
         {
@@ -59,6 +64,51 @@ internal static class WorkingSet
     {
         using var self = Process.GetCurrentProcess();
         return self.WorkingSet64 / (1024 * 1024);
+    }
+
+    /// <summary>The number Task Manager shows for this process, in MB.</summary>
+    public static int CurrentMb() => (int)CurrentWorkingSetMb();
+
+    /// <summary>
+    /// Trim once the dispatcher is idle. Every "the window is out of the user's
+    /// way now" moment uses this — minimized, hidden to the tray, mini mode —
+    /// so the click that caused it is never the one that stalls.
+    /// </summary>
+    public static void TrimLater(System.Windows.Threading.Dispatcher dispatcher)
+    {
+        dispatcher.BeginInvoke(
+            System.Windows.Threading.DispatcherPriority.ApplicationIdle,
+            () => Trim());
+    }
+
+    // ---- background trim ------------------------------------------------
+    // A single trim does not hold: measured on this machine, minimize trimmed
+    // 230 MB -> 1 MB and the process was back at 90 MB seconds later, because
+    // the watcher, the hotkey pollers and the log keep touching code and data
+    // pages. So while no window is in the user's way the trim repeats, quietly,
+    // on a slow timer. Stopped the moment a window is back on screen.
+
+    private static System.Windows.Threading.DispatcherTimer? _timer;
+
+    /// <summary>Keep trimming every 20 s. Safe to call when already running.</summary>
+    public static void StartBackgroundTrim(System.Windows.Threading.Dispatcher dispatcher)
+    {
+        if (_timer is not null)
+            return;
+
+        _timer = new System.Windows.Threading.DispatcherTimer(
+            TimeSpan.FromSeconds(20),
+            System.Windows.Threading.DispatcherPriority.Background,
+            (_, _) => Trim(quiet: true),
+            dispatcher);
+        _timer.Start();
+    }
+
+    /// <summary>Stop the background trim. Safe to call when not running.</summary>
+    public static void StopBackgroundTrim()
+    {
+        _timer?.Stop();
+        _timer = null;
     }
 
     // ---- memory priority -------------------------------------------------

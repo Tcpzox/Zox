@@ -276,19 +276,30 @@ internal static class Program
                 return false;
             }
 
-            Zox.App.Motion.Enter(probe, delayMs: 0, blurRadius: 6, rise: 10);
+            Zox.App.Motion.Enter(probe, delayMs: 0, rise: 10);
             PumpDispatcher();
 
             bool clock = probe.HasAnimatedProperties;
             double opacity = probe.Opacity;
-            bool blurred = probe.Effect is System.Windows.Media.Effects.BlurEffect;
 
-            Console.WriteLine($"  after Enter: opacity={opacity:F2} animated={clock} blur={blurred}");
+            // The entrance must never install an Effect: an attached effect is a
+            // software shader over the whole subtree on every frame, and it takes
+            // that subtree off ClearType (soft text). Both were reported by the
+            // owner as launch lag and blurry rendering.
+            bool effected = probe.Effect is not null;
+
+            Console.WriteLine($"  after Enter: opacity={opacity:F2} animated={clock} effect={effected}");
 
             bool animating = clock || opacity < 0.99;
             Console.WriteLine(animating
                 ? "PASS: the entrance animation is running (live clock, fading in)."
                 : "FAIL: Enter left the element fully resolved - animations are being skipped.");
+
+            if (effected)
+            {
+                Console.WriteLine("FAIL: Enter attached an Effect - software rendering and soft text.");
+                return false;
+            }
 
             return animating;
         }

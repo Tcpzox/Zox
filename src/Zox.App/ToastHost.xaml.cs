@@ -116,7 +116,7 @@ public partial class ToastHost : UserControl
         // An already-visible toast just swaps its text. Re-running the
         // entrance for every message made a burst of results blink.
         if (wasHidden)
-            Motion.Enter(Card, delayMs: 0, blurRadius: 0, rise: 8);
+            Motion.Enter(Card, delayMs: 0, rise: 8);
 
         int generation = _generation;
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(AutoCloseMs) };
@@ -152,6 +152,6 @@ public partial class ToastHost : UserControl
         {
             if (generation == _generation)
                 Card.Visibility = Visibility.Collapsed;
-        }, blurRadius: 0, drift: 4);
+        }, drift: 4);
     }
 }

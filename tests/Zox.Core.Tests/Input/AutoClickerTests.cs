@@ -91,7 +91,8 @@ public class AutoClickerTests
     [InlineData(1, 1)]
     [InlineData(8, 8)]
     [InlineData(20, 20)]
-    [InlineData(500, 20)]
+    [InlineData(100, 100)]
+    [InlineData(500, 100)]
     [InlineData(-4, 1)]
     public void Clicks_per_second_are_clamped(int asked, int stored) =>
         Assert.Equal(stored, AutoClicker.ClampCps(asked));

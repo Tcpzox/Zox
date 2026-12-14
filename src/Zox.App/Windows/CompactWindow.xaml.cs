@@ -49,9 +49,7 @@ public partial class CompactWindow : FluentWindow
         // game, so the whole process drops to idle priority and into Windows'
         // Efficiency mode (EcoQoS) here, and comes back up when the manager
         // takes over again.
-        SetProcessPriority(ProcessPriorityClass.Idle);
-        SetEfficiencyMode(true);
-        WorkingSet.SetMemoryPriorityLow(true);
+        EnterBackgroundMode();
 
         // Every path into mini mode lands here, so the decoded skin is dropped
         // in one place. In image mode that whole-frame bitmap is the single
@@ -78,12 +76,16 @@ public partial class CompactWindow : FluentWindow
         // not cosmetic, it takes the working set from tens of MB to ~1 MB, and
         // an idle window is the one place a blocking collect costs nothing.
         // (NavProbe --compact-live prints both numbers.)
+        // Only while this window is the ONLY window. The trim below stops the
+        // process' whole working set out of the manager's hands; running it
+        // every 15s with the manager open made it page its own UI back in over
+        // and over, which is a periodic freeze the user feels as lag.
         _trimTimer = new DispatcherTimer(
             TimeSpan.FromSeconds(15),
             DispatcherPriority.Background,
             (_, _) =>
             {
-                if (IsVisible)
+                if (IsVisible && _inBackground)
                     WorkingSet.Trim();
             },
             Dispatcher.CurrentDispatcher);
@@ -95,10 +97,52 @@ public partial class CompactWindow : FluentWindow
         InjectionHost.RobloxStatusChanged -= OnRobloxStatusChanged;
         _trimTimer?.Stop();
         _trimTimer = null;
+        LeaveBackgroundMode();
+        base.OnClosed(e);
+    }
+
+    /// <summary>
+    /// True while the process is in mini-mode background mode (Idle process
+    /// priority, Windows Efficiency mode, very low memory priority).
+    /// </summary>
+    private static bool _inBackground;
+
+    /// <summary>
+    /// Drop the process to background mode. Called when the compact window
+    /// opens — it is the only screen left, and the game must win every CPU and
+    /// memory contest.
+    /// </summary>
+    private static void EnterBackgroundMode()
+    {
+        if (_inBackground)
+            return;
+
+        _inBackground = true;
+        SetProcessPriority(ProcessPriorityClass.Idle);
+        SetEfficiencyMode(true);
+        WorkingSet.SetMemoryPriorityLow(true);
+    }
+
+    /// <summary>
+    /// Bring the process back up: Normal priority, no Efficiency mode, normal
+    /// memory priority. Safe to call from anywhere, as often as you like.
+    ///
+    /// WHY THIS IS PUBLIC. These three settings are PROCESS-wide, and only this
+    /// window used to undo them — in its own Closed handler. Opening Zox from
+    /// the tray while the mini window was still up therefore left the manager
+    /// running at Idle process priority with Efficiency mode on: every click
+    /// was scheduled last, and a page change read as seconds of lag. Any
+    /// window that is not the mini window calls this when it loads.
+    /// </summary>
+    public static void LeaveBackgroundMode()
+    {
+        if (!_inBackground)
+            return;
+
+        _inBackground = false;
         SetEfficiencyMode(false);
         WorkingSet.SetMemoryPriorityLow(false);
         SetProcessPriority(ProcessPriorityClass.Normal);
-        base.OnClosed(e);
     }
 
     /// <summary>Priority is a process-wide setting; a refusal (rare, and only

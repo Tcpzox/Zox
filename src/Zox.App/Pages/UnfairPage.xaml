@@ -144,10 +144,10 @@
               <StackPanel Grid.Column="0" Margin="0,0,18,0">
                 <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Clicks per second" />
                 <TextBlock Style="{StaticResource ZoxRowDescription}"
-                           Text="Between 1 and 20. Faster is not smoother — the game drops clicks it cannot keep up with." />
+                           Text="Between 1 and 100. Above about 20 most games drop clicks they cannot keep up with." />
               </StackPanel>
               <ui:NumberBox Grid.Column="1" x:Name="CpsBox" Width="120"
-                            Minimum="1" Maximum="20" VerticalAlignment="Center"
+                            Minimum="1" Maximum="100" VerticalAlignment="Center"
                             SpinButtonPlacementMode="Hidden"
                             Style="{StaticResource ZoxNumberBox}"
                             LostFocus="OnCpsChanged" />
@@ -160,6 +160,251 @@
                    Margin="0,10,0,0" TextWrapping="Wrap" Text="Off." />
         <TextBlock x:Name="SaveStatusText" Style="{StaticResource ZoxCaption}"
                    Margin="0,4,0,0" TextWrapping="Wrap" />
+      </StackPanel>
+
+      <!-- ===================== KEY MACRO ===================== -->
+      <StackPanel Margin="0,24,0,0">
+        <TextBlock Style="{StaticResource ZoxSectionLabel}" Text="Key macro" />
+
+        <Border Style="{StaticResource ZoxCard}" Margin="0,8,0,0">
+          <StackPanel>
+
+            <Grid Margin="20,14">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Key macro" />
+                <TextBlock Style="{StaticResource ZoxRowDescription}"
+                           Text="Hold one key for Y milliseconds every Z milliseconds, or spam it. The hotkey turns it on and off." />
+              </StackPanel>
+              <ui:ToggleSwitch x:Name="KeyMacroToggle" Grid.Column="1"
+                               VerticalAlignment="Center"
+                               Checked="OnKeyMacroChanged" Unchecked="OnKeyMacroChanged"
+                               AutomationProperties.Name="Key macro" />
+            </Grid>
+            <Border Style="{StaticResource ZoxDivider}" Margin="20,0" />
+
+            <Grid Margin="20,14">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Hotkey" />
+                <TextBlock Style="{StaticResource ZoxRowDescription}"
+                           Text="Click the box and press the key that starts and stops the macro." />
+              </StackPanel>
+              <ui:TextBox Grid.Column="1" x:Name="MacroHotkeyBox" Width="210"
+                          VerticalAlignment="Center" IsReadOnly="True"
+                          Style="{StaticResource ZoxTextBox}"
+                          PreviewKeyDown="OnMacroHotkeyKeyDown"
+                          ToolTip="Focus this box and press a key to bind it" />
+            </Grid>
+            <Border Style="{StaticResource ZoxDivider}" Margin="20,0" />
+
+            <Grid Margin="20,14">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Press" />
+                <TextBlock Style="{StaticResource ZoxRowDescription}"
+                           Text="A keyboard key, or the left/right mouse button." />
+              </StackPanel>
+              <ComboBox Grid.Column="1" x:Name="MacroTargetCombo" Width="210"
+                        VerticalAlignment="Center"
+                        Style="{StaticResource ZoxComboBox}"
+                        SelectionChanged="OnMacroComboChanged" />
+            </Grid>
+            <Border Style="{StaticResource ZoxDivider}" Margin="20,0" />
+
+            <Grid Margin="20,14">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Key" />
+                <TextBlock Style="{StaticResource ZoxRowDescription}"
+                           Text="The key the macro holds. Ignored when the mouse button is selected above." />
+              </StackPanel>
+              <ui:TextBox Grid.Column="1" x:Name="MacroKeyBox" Width="210"
+                          VerticalAlignment="Center" IsReadOnly="True"
+                          Style="{StaticResource ZoxTextBox}"
+                          PreviewKeyDown="OnMacroKeyKeyDown"
+                          ToolTip="Focus this box and press the key the macro should hold" />
+            </Grid>
+            <Border Style="{StaticResource ZoxDivider}" Margin="20,0" />
+
+            <Grid Margin="20,14">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Mode" />
+                <TextBlock Style="{StaticResource ZoxRowDescription}"
+                           Text="Hold keeps the key down for Y; spam taps it as fast as the interval allows." />
+              </StackPanel>
+              <ComboBox Grid.Column="1" x:Name="MacroModeCombo" Width="210"
+                        VerticalAlignment="Center"
+                        Style="{StaticResource ZoxComboBox}"
+                        SelectionChanged="OnMacroComboChanged" />
+            </Grid>
+            <Border Style="{StaticResource ZoxDivider}" Margin="20,0" />
+
+            <Grid Margin="20,14">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Y — hold time (ms)" />
+                <TextBlock Style="{StaticResource ZoxRowDescription}"
+                           Text="How long one press stays down. 20 to 10000." />
+              </StackPanel>
+              <ui:NumberBox Grid.Column="1" x:Name="MacroHoldBox" Width="130"
+                            Minimum="20" Maximum="10000" VerticalAlignment="Center"
+                            SpinButtonPlacementMode="Hidden"
+                            Style="{StaticResource ZoxNumberBox}"
+                            LostFocus="OnMacroNumberChanged" />
+            </Grid>
+            <Border Style="{StaticResource ZoxDivider}" Margin="20,0" />
+
+            <Grid Margin="20,14">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Z — interval (ms)" />
+                <TextBlock Style="{StaticResource ZoxRowDescription}"
+                           Text="How often one press starts. 20 to 60000, so 1000 is once a second." />
+              </StackPanel>
+              <ui:NumberBox Grid.Column="1" x:Name="MacroIntervalBox" Width="130"
+                            Minimum="20" Maximum="60000" VerticalAlignment="Center"
+                            SpinButtonPlacementMode="Hidden"
+                            Style="{StaticResource ZoxNumberBox}"
+                            LostFocus="OnMacroNumberChanged" />
+            </Grid>
+
+          </StackPanel>
+        </Border>
+
+        <TextBlock x:Name="MacroStatusText" Style="{StaticResource ZoxCaption}"
+                   Margin="0,10,0,0" TextWrapping="Wrap" Text="Off." />
+      </StackPanel>
+
+      <!-- ===================== NOCLIP ===================== -->
+      <StackPanel Margin="0,24,0,0">
+        <TextBlock Style="{StaticResource ZoxSectionLabel}" Text="Noclip" />
+
+        <Border Style="{StaticResource ZoxCard}" Margin="0,8,0,0">
+          <Grid Margin="20,14">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Grid.Column="0" Margin="0,0,18,0">
+              <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Noclip" />
+              <TextBlock Style="{StaticResource ZoxRowDescription}"
+                         Text="Writes CanCollide off on the local character's parts so you walk through walls. It needs a BasePart.CanCollide entry in the loaded offset table; without one it does nothing and says so." />
+            </StackPanel>
+            <ui:ToggleSwitch x:Name="NoclipToggle" Grid.Column="1"
+                             VerticalAlignment="Center"
+                             Checked="OnTraitChanged" Unchecked="OnTraitChanged"
+                             AutomationProperties.Name="Noclip" />
+          </Grid>
+        </Border>
+
+        <TextBlock x:Name="NoclipStatusText" Style="{StaticResource ZoxCaption}"
+                   Margin="0,10,0,0" TextWrapping="Wrap" />
+      </StackPanel>
+
+      <!-- ===================== FREEZE ===================== -->
+      <StackPanel Margin="0,24,0,0">
+        <TextBlock Style="{StaticResource ZoxSectionLabel}" Text="Freeze" />
+
+        <Border Style="{StaticResource ZoxCard}" Margin="0,8,0,0">
+          <StackPanel>
+
+            <Grid Margin="20,14">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Freeze Roblox" />
+                <TextBlock Style="{StaticResource ZoxRowDescription}"
+                           Text="Suspend every Roblox thread so the game stops while its memory stays as it was. Hold the hotkey to freeze, release to resume. The switch only arms it." />
+              </StackPanel>
+              <ui:ToggleSwitch x:Name="FreezeToggle" Grid.Column="1"
+                               VerticalAlignment="Center"
+                               Checked="OnFreezeChanged" Unchecked="OnFreezeChanged"
+                               AutomationProperties.Name="Freeze Roblox" />
+            </Grid>
+            <Border Style="{StaticResource ZoxDivider}" Margin="20,0" />
+
+            <Grid Margin="20,14">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Mode" />
+                <TextBlock Style="{StaticResource ZoxRowDescription}"
+                           Text="Hold: Roblox is frozen only while the key is down. Toggle: press once to freeze, press again to resume." />
+              </StackPanel>
+              <ComboBox Grid.Column="1" x:Name="FreezeModeCombo" Width="170"
+                        VerticalAlignment="Center"
+                        Style="{StaticResource ZoxComboBox}"
+                        SelectionChanged="OnComboChanged" />
+            </Grid>
+            <Border Style="{StaticResource ZoxDivider}" Margin="20,0" />
+
+            <Grid Margin="20,14">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Hotkey" />
+                <TextBlock Style="{StaticResource ZoxRowDescription}"
+                           Text="Click the box and press the key that freezes and resumes Roblox." />
+              </StackPanel>
+              <ui:TextBox Grid.Column="1" x:Name="FreezeHotkeyBox" Width="210"
+                          VerticalAlignment="Center" IsReadOnly="True"
+                          Style="{StaticResource ZoxTextBox}"
+                          PreviewKeyDown="OnFreezeHotkeyKeyDown"
+                          ToolTip="Focus this box and press a key to bind it" />
+            </Grid>
+            <Border Style="{StaticResource ZoxDivider}" Margin="20,0" />
+
+            <Grid Margin="20,14">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Auto-unfreeze after (s)" />
+                <TextBlock Style="{StaticResource ZoxRowDescription}"
+                           Text="Resume by itself after this long. 0 waits for the hotkey. A client left frozen looks like a crashed game, so this is on by default." />
+              </StackPanel>
+              <ui:NumberBox Grid.Column="1" x:Name="FreezeSecondsBox" Width="130"
+                            Minimum="0" Maximum="120" VerticalAlignment="Center"
+                            SpinButtonPlacementMode="Hidden"
+                            Style="{StaticResource ZoxNumberBox}"
+                            LostFocus="OnFreezeChanged" />
+            </Grid>
+
+          </StackPanel>
+        </Border>
+
+        <TextBlock x:Name="FreezeStatusText" Style="{StaticResource ZoxCaption}"
+                   Margin="0,10,0,0" TextWrapping="Wrap" Text="Off." />
       </StackPanel>
 
       <!-- ===================== AIMBOT ===================== -->

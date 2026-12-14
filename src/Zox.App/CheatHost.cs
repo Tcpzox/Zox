@@ -118,6 +118,28 @@ public static class CheatHost
 
     public static bool HasOffsets => OffsetCount >= CheatOffsetTable.MinValidEntries;
 
+    /// <summary>The one line the Noclip switch shows. Says WHY when it is not
+    /// writing, because "on and nothing happens" is the bug class here.</summary>
+    public static string NoClipStatus
+    {
+        get
+        {
+            if (!App.Settings.NoclipEnabled)
+                return "Off.";
+
+            if (_offsets.PrimitiveFlags <= 0)
+                return "The loaded offset table has no Primitive.Flags entry, so nothing was written. "
+                       + "Use Refresh in the offsets panel to fetch a table that has it.";
+
+            if (_session is null)
+                return "Waiting for Roblox — noclip writes as soon as a client is attached.";
+
+            return _noclipApplied
+                ? "On — CanCollide is off on your character."
+                : $"Attached, but no character parts were written yet ({_status}).";
+        }
+    }
+
     /// <summary>Raised when the status line changes meaning (attach, offsets).</summary>
     public static event Action? Changed;
 
@@ -212,7 +234,8 @@ public static class CheatHost
         // launch with the tab untouched makes no network request.
         var settings = App.Settings;
         if (!settings.AimbotEnabled && !settings.EspEnabled && !settings.FovEnabled &&
-            !settings.WalkSpeedEnabled && !settings.JumpPowerEnabled)
+            !settings.WalkSpeedEnabled && !settings.JumpPowerEnabled &&
+            !settings.NoclipEnabled)
             return;
 
         string version = InjectionHost.ClientVersion;
@@ -282,7 +305,19 @@ public static class CheatHost
         // that is when the dump is fetched — not on every launch.
         bool needsOffsets = settings.AimbotEnabled || settings.EspEnabled ||
                             settings.FovEnabled || settings.WalkSpeedEnabled ||
-                            settings.JumpPowerEnabled;
+                            settings.JumpPowerEnabled || settings.NoclipEnabled;
+
+        // Switching a feature back on must not wait out the attach backoff, and
+        // must not trust a session that died while everything was off. This is
+        // the "it worked, then I turned it off and on and nothing happened"
+        // path: the worker was idle, and its next attempt was up to 1.5 s away.
+        if (needsOffsets)
+        {
+            _nextAttach = DateTime.MinValue;
+
+            if (_session is { IsAlive: false })
+                Teardown();
+        }
         if (needsOffsets &&
             (OffsetCount < CheatOffsetTable.MinValidEntries ||
              !string.Equals(OffsetVersion, InjectionHost.ClientVersion,
@@ -341,7 +376,11 @@ public static class CheatHost
                 Thread.Sleep(1000);
             }
 
-            Thread.Sleep(_fastTick ? 4 : 15);
+            // 4 ms only for a fast-tick feature, 15 ms while attached, and 100 ms
+            // with nothing attached: in that state Tick can do nothing until the
+            // next PID scan (500 ms away), so 15 ms was 66 wake-ups a second for
+            // no work — CPU, and hot pages that push the memory number back up.
+            Thread.Sleep(_fastTick ? 4 : _session is null ? 100 : 15);
         }
     }
 
@@ -352,7 +391,8 @@ public static class CheatHost
         _fastTick = settings.AimbotEnabled || (settings.EspEnabled && settings.EspFps > 90);
 
         if (!settings.AimbotEnabled && !settings.EspEnabled && !settings.FovEnabled &&
-            !settings.WalkSpeedEnabled && !settings.JumpPowerEnabled)
+            !settings.WalkSpeedEnabled && !settings.JumpPowerEnabled &&
+            !settings.NoclipEnabled)
         {
             if (_session is not null)
                 Teardown();
@@ -440,6 +480,7 @@ public static class CheatHost
 
         ApplyFov(settings, session);
         ApplyMovement(settings, session);
+        ApplyNoClip(settings, session);
         UpdateEsp(settings, session);
         UpdateAim(settings, session);
     }
@@ -491,6 +532,8 @@ public static class CheatHost
                 session?.RestoreWalkSpeed();
             if (_jumpApplied)
                 session?.RestoreJumpPower();
+            if (_noclipApplied)
+                session?.TrySetNoClip(false);
         }
         catch (Exception ex)
         {
@@ -499,6 +542,11 @@ public static class CheatHost
 
         _speedApplied = false;
         _jumpApplied = false;
+
+        // NOT cosmetic. A stale true here made the next attach think noclip was
+        // already in force, so the "off" path restored nothing and the "on"
+        // path never logged again — the switch looked dead after one off/on.
+        _noclipApplied = false;
 
         try
         {
@@ -564,6 +612,42 @@ public static class CheatHost
     /// respawn hands you a fresh Humanoid with the game's own values, and a
     /// single write at toggle time would silently stop applying after it.
     /// </summary>
+    /// <summary>
+    /// Noclip repeats like the movement writes: a respawn hands you a new
+    /// character with fresh parts, and one write at toggle time would silently
+    /// stop applying. Off restores the saved CanCollide bytes.
+    /// </summary>
+    private static void ApplyNoClip(ZoxSettings settings, GameSession session)
+    {
+        if (!settings.NoclipEnabled)
+        {
+            if (_noclipApplied)
+            {
+                session.TrySetNoClip(false);
+                _noclipApplied = false;
+                App.Log.Info("cheats: noclip off");
+            }
+
+            return;
+        }
+
+        bool wrote = session.TrySetNoClip(true);
+        if (wrote && !_noclipApplied)
+        {
+            _noclipApplied = true;
+            App.Log.Ok($"cheats: noclip on (CanCollide bit 0x{_offsets.PrimitiveCanCollideBit:X} "
+                       + $"cleared in Primitive.Flags 0x{_offsets.PrimitiveFlags:X})");
+        }
+        else if (!wrote)
+        {
+            Diagnose(_offsets.PrimitiveFlags <= 0
+                ? "noclip: the offset table has no Primitive.Flags entry"
+                : "noclip: no local character parts to write yet", key: "noclip");
+        }
+    }
+
+    private static bool _noclipApplied;
+
     private static void ApplyMovement(ZoxSettings settings, GameSession session)
     {
         bool speed = settings.WalkSpeedEnabled;

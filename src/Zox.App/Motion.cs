@@ -8,15 +8,23 @@ namespace Zox.App;
 /// <summary>
 /// The one entrance animation, shared by every window and page.
 ///
-/// An element arrives blurred and slightly low, then resolves into focus: the
-/// blur radius collapses to zero while it fades up and rises into place. It is
-/// the "unblur" the design is going for, and doing it with a real
-/// <see cref="BlurEffect"/> rather than a cross-fade is what makes it read as
-/// depth instead of as a fade.
+/// An element arrives slightly low and translucent, then fades up and rises
+/// into place. Opacity and a translate transform only: both are composited by
+/// the GPU.
+///
+/// NO EFFECTS HERE, DELIBERATELY. This used to animate a real
+/// <see cref="BlurEffect"/> from 12px to 0 on every block, card and whole page.
+/// A WPF effect is a software pixel shader over the element's entire subtree,
+/// re-run on every frame of the animation — so the hub, the manager's
+/// navigation and a page full of rows each cost tens of milliseconds per frame
+/// for the length of the entrance. That is the launch lag the owner reported
+/// (hub -> manager -> mini), and on the frames where the effect stayed attached
+/// it also took the subtree off ClearType, which is why some text looked soft.
+/// Fade-and-rise reads almost the same and costs almost nothing.
 ///
 /// <see cref="Exit"/> is the mirror of it, so a page change is one continuous
-/// gesture — the old page blurs away and the new one resolves out of the same
-/// blur — instead of a hard cut followed by a fade.
+/// gesture — the old page fades down and the new one rises in — instead of a
+/// hard cut followed by a fade.
 ///
 /// Shared rather than duplicated because the manager shell, the launcher hub
 /// and every page all want the same language, and three hand-rolled copies of a
@@ -58,11 +66,8 @@ public static class Motion
     /// <param name="element">Target. Its Opacity and RenderTransform are taken over.</param>
     /// <param name="delayMs">Stagger offset; absolute, not chained, so one
     /// animation going wrong cannot stall the rest of a cascade.</param>
-    /// <param name="blurRadius">Starting blur. 0 disables the blur and leaves a
-    /// plain fade-and-rise — cheaper on large surfaces like a whole window.</param>
     /// <param name="rise">Starting vertical offset in pixels.</param>
-    public static void Enter(FrameworkElement element, int delayMs,
-                             double blurRadius = 12, double rise = 14)
+    public static void Enter(FrameworkElement element, int delayMs, double rise = 14)
     {
         ArgumentNullException.ThrowIfNull(element);
 
@@ -75,8 +80,7 @@ public static class Motion
 
         // Animations off: make sure the element is in its RESOLVED state and
         // stop. This is the one branch that must never fall through — an
-        // element left at Opacity 0 by a previous run, or carrying a
-        // zero-radius BlurEffect from an interrupted one, would simply vanish.
+        // element left at Opacity 0 by a previous run would simply vanish.
         if (!Enabled)
         {
             Settle(element);
@@ -86,13 +90,6 @@ public static class Motion
         var duration = Duration;
         var begin = TimeSpan.FromMilliseconds(delayMs);
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-
-        BlurEffect? blur = null;
-        if (blurRadius > 0)
-        {
-            blur = new BlurEffect { Radius = blurRadius };
-            element.Effect = blur;
-        }
 
         element.Opacity = 0;
 
@@ -105,23 +102,9 @@ public static class Motion
                 new DoubleAnimation(rise, 0, duration) { BeginTime = begin, EasingFunction = ease });
         }
 
-        if (blur is not null)
-        {
-            blur.BeginAnimation(BlurEffect.RadiusProperty,
-                new DoubleAnimation(0, duration) { BeginTime = begin, EasingFunction = ease });
-        }
-
         var fade = new DoubleAnimation(0, 1, duration) { BeginTime = begin, EasingFunction = ease };
 
-        if (blur is not null)
-        {
-            // Detach the blur the moment it has resolved. Leaving a zero-radius
-            // BlurEffect attached keeps the whole subtree on the software
-            // rendering path forever — crisp text for free, at no cost.
-            fade.Completed += (_, _) => element.Effect = null;
-        }
-
-        // Same for the rise transform: after the animation it sits at 0, which
+        // The rise transform: after the animation it sits at 0, which
         // is invisible but still costs a transform layer on every future
         // render. Only cleared when it is still OUR transform, so a second
         // Enter that replaced it is not undone by a stale callback.
@@ -140,11 +123,11 @@ public static class Motion
     /// <summary>
     /// Play the exit on <paramref name="element"/> and then call
     /// <paramref name="onCompleted"/> — used to swap a page for the next one
-    /// once the old one has blurred away.
+    /// once the old one has faded away.
     ///
     /// Deliberately shorter than the entrance (<see cref="ExitDurationRatio"/>):
     /// the eye is waiting for the new content, so the departure is a quick
-    /// blur-out and the arrival is the part worth watching.
+    /// fade-out and the arrival is the part worth watching.
     ///
     /// <paramref name="onCompleted"/> runs SYNCHRONOUSLY when nothing is going
     /// to animate — animations disabled, or an element that is not visible. A
@@ -152,8 +135,7 @@ public static class Motion
     /// hang forever in those cases, which is precisely how a page swap silently
     /// stops happening.
     /// </summary>
-    public static void Exit(FrameworkElement element, Action onCompleted,
-                            double blurRadius = 8, double drift = -8)
+    public static void Exit(FrameworkElement element, Action onCompleted, double drift = -8)
     {
         ArgumentNullException.ThrowIfNull(element);
         ArgumentNullException.ThrowIfNull(onCompleted);
@@ -174,17 +156,6 @@ public static class Motion
         // callback is the one that matters.
         element.BeginAnimation(UIElement.OpacityProperty, null);
 
-        // A caller that asks for blurRadius 0 (a toast, say) gets a plain fade:
-        // attaching a zero-radius BlurEffect still puts the subtree on the
-        // software render path for the length of the animation.
-        if (blurRadius > 0)
-        {
-            var blur = new BlurEffect { Radius = 0 };
-            element.Effect = blur;
-            blur.BeginAnimation(BlurEffect.RadiusProperty,
-                new DoubleAnimation(blurRadius, duration) { EasingFunction = ease });
-        }
-
         var shift = element.RenderTransform as TranslateTransform ?? new TranslateTransform();
         element.RenderTransform = shift;
         shift.BeginAnimation(TranslateTransform.YProperty,
@@ -202,8 +173,10 @@ public static class Motion
 
     /// <summary>
     /// The departure runs at this fraction of the user's chosen duration.
+    /// 0.3 of the default 560ms is ~170ms: long enough to read as a departure,
+    /// short enough that clicking through pages does not feel like waiting.
     /// </summary>
-    private const double ExitDurationRatio = 0.55;
+    private const double ExitDurationRatio = 0.3;
 
     /// <summary>
     /// Put an element into its final, resolved state: visible, unblurred, not
@@ -267,14 +240,14 @@ public static class Motion
     /// </summary>
     public static void EnterStaggered(IEnumerable<FrameworkElement?> elements,
                                       int firstDelayMs = 0, int stepMs = 55,
-                                      double blurRadius = 12, double rise = 14)
+                                      double rise = 14)
     {
         int delay = firstDelayMs;
 
         foreach (var element in elements)
         {
             if (element is not null)
-                Enter(element, delay, blurRadius, rise);
+                Enter(element, delay, rise);
 
             delay += stepMs;
         }

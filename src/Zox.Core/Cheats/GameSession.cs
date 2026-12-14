@@ -3,8 +3,11 @@ using Zox.Core.Memory;
 
 namespace Zox.Core.Cheats;
 
-/// <summary>One part of a character, as cached from the object tree.</summary>
-public sealed record PartInfo(string Name, long Primitive, Vec3 Position, Vec3 Size, Vec3 Velocity);
+/// <summary>One part of a character, as cached from the object tree. <paramref
+/// name="Address"/> is the BasePart instance itself, which is where a
+/// non-primitive field such as CanCollide is written.</summary>
+public sealed record PartInfo(string Name, long Address, long Primitive,
+    Vec3 Position, Vec3 Size, Vec3 Velocity);
 
 /// <summary>A character as read this tick: root, humanoid and every part.</summary>
 public sealed class PlayerSnapshot
@@ -1094,6 +1097,7 @@ public sealed class GameSession : IDisposable
 
                 parts.Add(new PartInfo(
                     name,
+                    child.Address,
                     primitive,
                     ProcessGameReader.ReadVec3(_reader, primitive + Offsets.PrimitivePosition),
                     ProcessGameReader.ReadVec3(_reader, primitive + Offsets.PrimitiveSize),
@@ -1330,6 +1334,72 @@ public sealed class GameSession : IDisposable
                 humanoid + _walkCheckOffset, _originalWalkSpeed);
 
         return ok;
+    }
+
+    // ---- noclip -------------------------------------------------------
+
+    /// <summary>The CanCollide byte each part had before noclip touched it,
+    /// keyed by field address, so switching noclip off restores the game's
+    /// own value instead of assuming every part collides.</summary>
+    private readonly Dictionary<long, byte> _originalCollide = new();
+
+    /// <summary>Whether the loaded table can find Primitive.Flags.</summary>
+    public bool CanNoClip => Offsets.PrimitiveFlags > 0;
+
+    /// <summary>
+    /// Clear the CanCollide bit in every part's Primitive.Flags byte. On, the
+    /// parts stop colliding and you walk through walls; off, each part gets the
+    /// byte it had before.
+    ///
+    /// THIS IS THE FIX FOR "noclip does nothing". The first version looked for a
+    /// "BasePart.CanCollide" OFFSET, which no dump carries: CanCollide is one bit
+    /// of Primitive.Flags, and the dump spells it "PrimitiveFlags.CanCollide"
+    /// with the value 8. Reading that number as an offset put the write 8 bytes
+    /// into the part and nothing happened.
+    /// </summary>
+    public bool TrySetNoClip(bool enabled)
+    {
+        long flagsOffset = Offsets.PrimitiveFlags;
+        if (flagsOffset <= 0)
+            return false;
+
+        byte bit = Offsets.PrimitiveCanCollideBit;
+
+        PlayerSnapshot? local = null;
+        foreach (var player in _lastPlayers)
+        {
+            if (player.Address == _localPlayer)
+            {
+                local = player;
+                break;
+            }
+        }
+
+        if (local is null)
+            return false;
+
+        bool wrote = false;
+        foreach (var part in local.Parts)
+        {
+            if (part.Primitive == 0)
+                continue;
+
+            long field = part.Primitive + flagsOffset;
+            if (!_originalCollide.TryGetValue(field, out byte original))
+            {
+                var buffer = new byte[1];
+                if (!_reader.ReadBytes(field, buffer, 1))
+                    continue;
+                original = buffer[0];
+                _originalCollide[field] = original;
+            }
+
+            byte value = enabled ? (byte)(original & ~bit) : original;
+            if (_reader.WriteBytes(field, [value]))
+                wrote = true;
+        }
+
+        return wrote;
     }
 
     public bool TrySetJumpPower(float power)

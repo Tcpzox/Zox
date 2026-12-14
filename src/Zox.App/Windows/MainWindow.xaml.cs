@@ -123,6 +123,23 @@ public partial class MainWindow : FluentWindow
         // any element, or this is a cross-thread InvalidOperationException.
         InjectionHost.RobloxStatusChanged += (_, _) => Dispatcher.Invoke(UpdateStatusChip);
 
+        // Minimized is background use: give the working set back the same way
+        // mini mode and hide-to-tray do. It costs nothing while the window is
+        // small, and it is the difference between ~300 MB and ~30 MB sitting in
+        // the tray with the manager still open.
+        StateChanged += (_, _) =>
+        {
+            if (WindowState == WindowState.Minimized)
+            {
+                TrimAtIdle("minimized");
+                WorkingSet.StartBackgroundTrim(Dispatcher);
+            }
+            else
+            {
+                WorkingSet.StopBackgroundTrim();
+            }
+        };
+
         Loaded += OnLoaded;
         Closed += (_, _) =>
         {
@@ -176,6 +193,12 @@ public partial class MainWindow : FluentWindow
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
+        // The manager is a foreground window: undo mini mode's process-wide
+        // Idle priority / Efficiency mode even if the compact window is still
+        // open behind it (the tray's "Open Zox" path used to leave it on, and
+        // then every click was scheduled last).
+        CompactWindow.LeaveBackgroundMode();
+
         // Round all four window corners — the hub does the same. The system
         // only rounds the top pair of a chromeless window; without this the
         // shell sits on two square feet next to a seamless content panel.
@@ -205,7 +228,7 @@ public partial class MainWindow : FluentWindow
             .OfType<NavigationViewItem>()
             .Cast<FrameworkElement?>()
             .ToList();
-        Motion.EnterStaggered(navRows, firstDelayMs: 40, stepMs: 22, blurRadius: 4, rise: 6);
+        Motion.EnterStaggered(navRows, firstDelayMs: 40, stepMs: 22, rise: 6);
 
         // Land on the first page (Overview) — unless the hub already asked for
         // a specific page before we finished loading.
@@ -231,6 +254,11 @@ public partial class MainWindow : FluentWindow
     /// <summary>Activate a sidebar entry and show its page.</summary>
     private void GoToPage(string tag)
     {
+        // Timed from the click to the page being on screen. "main: frame ->" is
+        // only the moment the page OBJECT exists; the delay a person feels ends
+        // when the new page has been painted.
+        _navWatch.Restart();
+
         // Exactly one entry wears the active highlight. WPF-UI normally does
         // this inside NavigateInternal, which tag-only items never reach.
         foreach (var entry in Nav.MenuItems)
@@ -241,6 +269,21 @@ public partial class MainWindow : FluentWindow
 
         Navigate(tag);
         App.Log.Info($"main: nav -> {tag}");
+    }
+
+    /// <summary>Click-to-paint stopwatch for the page swap.</summary>
+    private readonly Stopwatch _navWatch = new();
+
+    /// <summary>Return the working set to Windows, at idle, and say so.</summary>
+    private void TrimAtIdle(string why)
+    {
+        Dispatcher.BeginInvoke(
+            System.Windows.Threading.DispatcherPriority.ApplicationIdle,
+            () =>
+            {
+                App.Log.Info($"memory: manager {why}");
+                WorkingSet.Trim();
+            });
     }
 
     private void Navigate(string tag)
@@ -338,9 +381,40 @@ public partial class MainWindow : FluentWindow
     {
         App.Log.Info($"main: frame -> {e.Content?.GetType().Name ?? "(null)"}");
 
-        // every page resolves from blurred to sharp as it arrives
+        // every page fades and rises into place as it arrives
         if (e.Content is FrameworkElement arriving)
-            Motion.Enter(arriving, delayMs: 0, blurRadius: 8, rise: 12);
+            Motion.Enter(arriving, delayMs: 0, rise: 12);
+
+        // A Frame keeps a journal of the pages it has shown — up to ten of them,
+        // fully realised, DataGrids and handlers and all. Measured: the manager
+        // grew to ~300 MB after one tour of the sidebar, and every page object
+        // stayed reachable through that journal. Zox has no back button, so the
+        // journal is dropped as each page arrives: the page you left can be
+        // collected.
+        try
+        {
+            while (ContentFrame.CanGoBack)
+                ContentFrame.RemoveBackEntry();
+        }
+        catch (Exception ex)
+        {
+            App.Log.Debug($"main: could not clear the page journal — {ex.Message}");
+        }
+
+        // ContextIdle runs after rendering and animation, so this line is the
+        // page on screen, not merely constructed. Two numbers: the page object
+        // was ready at N, the click felt done at M — and what the process is
+        // holding at that moment, because memory is a reported problem and a
+        // number in the log beats a guess.
+        if (e.Content is not null)
+        {
+            long ready = _navWatch.ElapsedMilliseconds;
+            Dispatcher.BeginInvoke(
+                System.Windows.Threading.DispatcherPriority.ContextIdle,
+                () => App.Log.Info(
+                    $"main: {_currentTag} ready {ready} ms, shown {_navWatch.ElapsedMilliseconds} ms,"
+                    + $" ws {WorkingSet.CurrentMb()} MB"));
+        }
 
         switch (e.Content)
         {
@@ -359,9 +433,25 @@ public partial class MainWindow : FluentWindow
     /// picker; the label carries the version so two installs of the same
     /// channel stay told apart.
     /// </summary>
-    private void LoadChannels()
+    private async void LoadChannels()
     {
-        var all = _scanner.Scan();
+        IReadOnlyList<RobloxInstall> all;
+        try
+        {
+            // Off the UI thread: this walks the disk, and it ran between the
+            // shell's first paint and its entrance — the stutter on opening the
+            // manager from the hub.
+            all = await Task.Run(_scanner.Scan);
+        }
+        catch (Exception ex)
+        {
+            App.Log.Warn($"main: channel scan failed — {ex.Message}");
+            return;
+        }
+
+        if (!IsLoaded)
+            return;         // window closed while the scan ran
+
         var items = new List<ChannelItem>();
         foreach (var install in all)
             items.Add(new ChannelItem(install, install.DisplayName));
@@ -458,6 +548,10 @@ public partial class MainWindow : FluentWindow
         // started, even when *Inject automatically* is off. Fire-and-forget;
         // failures land in the log, never on this click.
         _ = FirePostLaunchInjectAsync();
+
+        // Save and Launch is a launch from the manager: the same auto mini /
+        // auto close rule the hub follows applies here.
+        WindowFlow.AfterLaunch();
     }
 
     /// <summary>

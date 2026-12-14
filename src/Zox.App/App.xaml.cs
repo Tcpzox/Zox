@@ -72,7 +72,33 @@ public partial class App : Application
 
         // Close the overlay for good first: it is the one window that would
         // otherwise refuse to close and keep the dispatcher alive.
+        TrayIcon.Stop();
+        FreezeHost.Stop();
         CheatHost.Stop();
+        app.Shutdown();
+    }
+
+    /// <summary>
+    /// Exit from anywhere (the tray menu). The tray icon owns a hidden window,
+    /// so it must be removed first or the dispatcher can outlive the visible
+    /// windows and the process sits in Task Manager with nothing on screen.
+    /// </summary>
+    public static void ExitApp()
+    {
+        if (_closingForGood)
+            return;
+
+        var app = Current;
+        if (app is null)
+            return;
+
+        _closingForGood = true;
+        App.Log.Info("app: exit requested");
+
+        TrayIcon.Stop();
+        FreezeHost.Stop();
+        CheatHost.Stop();
+        LagSwitch.Remove();
         app.Shutdown();
     }
 
@@ -134,6 +160,15 @@ public partial class App : Application
             loadedOk = store.Save(Settings);
 
         Log.Info($"Zox started — data: {paths.Root}");
+
+        // How WPF is actually drawing this window, once per launch. A tier of 0
+        // means SOFTWARE rendering: every repaint burns the CPU, pages take
+        // seconds to appear and the shell reads as "unresponsive". The tier is
+        // decided by the driver, the remote-session state and the render caps,
+        // and nothing in the app's own code can be diagnosed without it.
+        Log.Info($"render: tier {System.Windows.Media.RenderCapability.Tier >> 16}"
+                 + $", animations {(Settings.AnimationsEnabled ? "on" : "off")}"
+                 + $", theme {Settings.AppearanceMode}");
         // Which file the shared list actually bound to, and what it found. The
         // "my flags vanished" reports are only diagnosable if the log says which
         // path the store read — a shared store that bound to the wrong place
@@ -157,41 +192,12 @@ public partial class App : Application
         // launch, since a hook cannot outlive the process that set it.
         AutoClickerService.Apply(Settings);
 
-        // One watcher for the process, and one injection engine behind it.
-        // Until this existed, *Inject automatically* had no watcher to fire
-        // it and every page built its own engine.
-        InjectionHost.Start();
+        // The key macro's hook has the same lifetime rule: rebind every launch.
+        KeyMacroService.Apply(Settings);
 
-        // The external memory features (aimbot, ESP, camera FOV) and the flag
-        // proxy. Both are off by default; starting the host only starts the
-        // worker that watches for a client and for the settings to change.
-        CheatHost.Start();
-        FlagProxyHost.Start();
-
-        // The lag switch is a firewall rule, and one left by a killed session
-        // would look like "Roblox cannot connect". Clear it every launch: the
-        // saved switch only ARMS the hotkey now — a burst ends by itself, so
-        // nothing may be blocked just because Zox started.
+        // A firewall rule left by a killed session would look like "Roblox
+        // cannot connect", so it is cleared before anything is shown.
         LagSwitch.Remove();
-
-        // The hotkey works with every memory feature off — it is not part of the
-        // cheat worker's loop.
-        LagSwitchHost.Start();
-
-        // Discord presence + play time ride on the same watcher, but on their
-        // own thread: a stalled Discord pipe must never delay auto-inject.
-        PresenceHost.Start();
-
-        // One GitHub release check per launch, in the background. It never
-        // blocks startup and never restarts the app under the user.
-        UpdateHost.Start();
-
-        // The cleaner's automatic half. The age combo and the cache/logs/zox
-        // logs switches on Settings were saved, reloaded, and read by nothing:
-        // the only code that touched them was the manual "Clean now" button,
-        // so "After 1 Day" cleaned nothing on any day. That is the same shape
-        // of bug as a priority box nothing applies.
-        RunCleanerOnce();
 
         base.OnStartup(e);
 
@@ -202,6 +208,64 @@ public partial class App : Application
         var hub = new LauncherWindow();
         MainWindow = hub;
         hub.Show();
+
+        // EVERYTHING ELSE WAITS FOR THE FIRST FRAME.
+        //
+        // These services each scan processes, open keys, load a table or write
+        // a file. Started before Show() they ran on the UI thread while the hub
+        // was still building its first layout, which is exactly the stutter that
+        // was reported: the window appears, freezes for a moment, then settles.
+        // They are all safe a few hundred milliseconds later, and none of them
+        // is needed to paint the hub.
+        Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, DeferredStartup);
+    }
+
+    private static void DeferredStartup()
+    {
+        try
+        {
+            // One watcher for the process, and one injection engine behind it.
+            InjectionHost.Start();
+
+            // The external memory features (aimbot, ESP, camera FOV) and the
+            // flag proxy. Both are off by default.
+            CheatHost.Start();
+            FlagProxyHost.Start();
+
+            // The hotkey works with every memory feature off — it is not part
+            // of the cheat worker's loop.
+            LagSwitchHost.Start();
+
+            // Freeze polls its own hotkey, like the lag switch.
+            FreezeHost.Start();
+
+            // Discord presence + play time ride on the same watcher, but on
+            // their own thread.
+            PresenceHost.Start();
+
+            // One GitHub release check per launch, in the background.
+            UpdateHost.Start();
+
+            // The cleaner's automatic half (age-based, best effort).
+            RunCleanerOnce();
+
+            // The notification-area icon is the way back to Zox after the hub
+            // hides itself (auto close) and the only surface in mini mode.
+            if (Settings.TrayIconEnabled)
+                TrayIcon.Start();
+
+            // What the process is holding, once the services have settled. The
+            // owner reports the memory number, so the log has to carry it.
+            using var self = System.Diagnostics.Process.GetCurrentProcess();
+            Log.Info($"memory: working set {self.WorkingSet64 / 1048576} MB"
+                     + $", private {self.PrivateMemorySize64 / 1048576} MB"
+                     + $", managed {GC.GetTotalMemory(false) / 1048576} MB");
+        }
+        catch (Exception ex)
+        {
+            // A deferred service must never take the hub down with it.
+            Log.Error($"startup: deferred services failed — {ex}");
+        }
     }
 
     /// <summary>

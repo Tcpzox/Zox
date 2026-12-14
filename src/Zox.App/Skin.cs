@@ -154,11 +154,14 @@ public static class Skin
             // the bitmap entirely.
             image.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
 
-            // Blur the artwork, never the UI on top of it. A zero-radius effect
-            // is detached rather than left attached: an attached BlurEffect
-            // keeps the subtree on the software render path forever.
+            // Blur the artwork, never the UI on top of it. Box is used instead of
+            // Gaussian because at 20px+ they are indistinguishable and Box is a
+            // fraction of the cost — this effect re-renders the full window-sized
+            // bitmap, in software, on every repaint. A zero-radius effect is
+            // detached rather than left attached: an attached BlurEffect keeps
+            // the subtree on the software render path forever.
             image.Effect = show && Blur >= 0.5
-                ? new BlurEffect { Radius = Blur, KernelType = KernelType.Gaussian }
+                ? new BlurEffect { Radius = Blur, KernelType = KernelType.Box }
                 : null;
         }
 
