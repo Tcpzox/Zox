@@ -936,6 +936,52 @@
           </Border>
         </StackPanel>
 
+        <!-- ===================== COMMUNITY ===================== -->
+        <StackPanel>
+          <TextBlock Style="{StaticResource ZoxSectionLabel}" Text="Community board" />
+
+          <Border Style="{StaticResource ZoxCard}" Margin="0,8,0,24">
+            <StackPanel>
+
+              <!-- Board address -->
+              <Grid Margin="20,14">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                  <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Board address" />
+                  <TextBlock Style="{StaticResource ZoxRowDescription}"
+                             Text="Where the Community page loads flag lists from. Leave it on the default unless the board moves." />
+                </StackPanel>
+                <TextBox Grid.Column="1" x:Name="CommunityUrlBox" Width="320"
+                         VerticalAlignment="Center" Padding="12,7" FontSize="13"
+                         Background="Transparent" Style="{StaticResource ZoxTextBox}"
+                         TextChanged="OnCommunityFieldChanged" />
+              </Grid>
+              <Border Style="{StaticResource ZoxDivider}" Margin="20,0" />
+
+              <!-- Admin key -->
+              <Grid Margin="20,14">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                  <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Admin key" />
+                  <TextBlock Style="{StaticResource ZoxRowDescription}"
+                             Text="Owner key for pin, hide, remove, reports and username tools. Stored on this PC only. Leave it empty to hide the owner tools. Hidden while stream mode is on." />
+                </StackPanel>
+                <TextBox Grid.Column="1" x:Name="CommunityAdminKeyBox" Width="320"
+                         VerticalAlignment="Center" Padding="12,7" FontSize="13"
+                         Background="Transparent" Style="{StaticResource ZoxTextBox}"
+                         TextChanged="OnCommunityFieldChanged" />
+              </Grid>
+
+            </StackPanel>
+          </Border>
+        </StackPanel>
+
       </StackPanel>
       </StackPanel>
     </ScrollViewer>

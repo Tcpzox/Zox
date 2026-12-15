@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Windows;
 using System.Windows.Threading;
 using Zox.App.Windows;
@@ -45,6 +45,21 @@ public partial class App : Application
 
         window.Closed -= OnWindowClosed;
         window.Closed += OnWindowClosed;
+
+        // A Zox window that loses focus is a window the user stopped looking at
+        // — switching back to the game is the normal case. Hand its pages back
+        // then: the alternative is one pass per second while it is on screen,
+        // which the manager's own history says makes clicks late.
+        window.Deactivated -= OnWindowDeactivated;
+        window.Deactivated += OnWindowDeactivated;
+    }
+
+    private static void OnWindowDeactivated(object? sender, EventArgs e)
+    {
+        if (_closingForGood)
+            return;
+
+        WorkingSet.TrimFast();
     }
 
     /// <summary>
@@ -142,6 +157,8 @@ public partial class App : Application
 
     private void StartupCore(StartupEventArgs e)
     {
+        bool startHidden = e.Args.Any(arg =>
+            string.Equals(arg, "--start-hidden", StringComparison.OrdinalIgnoreCase));
         // ORDER MATTERS. The file logger is subscribed and settings are loaded
         // BEFORE the hub is constructed, because the hub reads both as it
         // loads. (Before the startup window moved here, the window was created
@@ -200,6 +217,31 @@ public partial class App : Application
         LagSwitch.Remove();
 
         base.OnStartup(e);
+
+        // Without a tray icon there would be no way back into a window-less
+        // process, so the flag falls through to the hub in that case.
+        if (startHidden && !Settings.TrayIconEnabled)
+        {
+            Log.Warn("startup: --start-hidden ignored — the tray icon is off");
+            startHidden = false;
+        }
+
+        if (startHidden)
+        {
+            // Nothing will ever close, so shut down only when asked (the tray's
+            // Exit) instead of on the last window — there are none.
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            Log.Info("startup: --start-hidden — tray only");
+            TrayIcon.Start();
+            BackgroundMode.Enter("start hidden");
+        }
+
+        // --start-hidden: no window at all, exactly the state the tray icon
+        // leaves behind. It exists because that state could only be measured by
+        // clicking the tray menu before, and "it sits at N MB in the tray" is a
+        // claim that has to be reproducible.
+        if (startHidden)
+            return;
 
         // StartupUri is deliberately NOT set in App.xaml. A XAML fault while
         // the hub loads would be raised from inside Application.DoStartup,

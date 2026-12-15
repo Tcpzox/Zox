@@ -55,6 +55,14 @@ public partial class LauncherWindow : FluentWindow
         // The hub shows the artwork at exactly the strength the user chose. The
         // old 2.4x hub multiplier made the control meaningless; the manager
         // applies its own lower scale because it is dense with small text.
+        // The skin may have been released while this window was away (hiding
+        // to the tray drops the decoded artwork, which is the largest single
+        // thing the process holds). Rebind it here instead of relying on the
+        // startup load that already happened.
+        if (Skin.Background is null
+            && BackgroundResolver.ResolveMode(App.Settings)
+                == ZoxSettings.AppearanceModes.Image)
+            Skin.Load(App.Settings);
         Skin.Bind(SkinImage);
 
         // Minimized counts as background use: give the working set back at idle
@@ -62,14 +70,9 @@ public partial class LauncherWindow : FluentWindow
         StateChanged += (_, _) =>
         {
             if (WindowState == WindowState.Minimized)
-            {
-                WorkingSet.TrimLater(Dispatcher);
-                WorkingSet.StartBackgroundTrim(Dispatcher);
-            }
+                BackgroundMode.Enter("hub minimized");
             else
-            {
-                WorkingSet.StopBackgroundTrim();
-            }
+                BackgroundMode.Leave();
         };
     }
 
@@ -93,8 +96,8 @@ public partial class LauncherWindow : FluentWindow
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         // A visible hub is a foreground window: leave mini mode's process-wide
-        // Idle priority behind (see CompactWindow.LeaveBackgroundMode).
-        CompactWindow.LeaveBackgroundMode();
+        // Idle priority behind (see BackgroundMode).
+        BackgroundMode.Leave();
 
         // Round all four window corners so the mica-filled window is
         // seamless instead of showing square bottom corners.
@@ -132,6 +135,12 @@ public partial class LauncherWindow : FluentWindow
             firstDelayMs: 230, stepMs: 50, rise: 14);
         Motion.Enter(SourceRow, delayMs: 400, rise: 14);
         Motion.Enter(StatusRow, delayMs: 460, rise: 10);
+
+        // The hub has painted and its entrance is running: hand back the pages
+        // the XAML parse, the JIT and the first frame touched. EmptyWorkingSet
+        // only — no collect — so this costs a few milliseconds, and the hub is
+        // the screen that was sitting at ~177 MB with nothing left to do.
+        WorkingSet.TrimLater(Dispatcher);
 
         App.Log.Info("launcher: hub shown");
     }

@@ -69,6 +69,24 @@ internal static class WorkingSet
     /// <summary>The number Task Manager shows for this process, in MB.</summary>
     public static int CurrentMb() => (int)CurrentWorkingSetMb();
 
+    /// <summary>Private bytes, in MB: what the process has committed, not what
+    /// is resident. It is the number a trim cannot change.</summary>
+    public static int PrivateMb()
+    {
+        using var self = Process.GetCurrentProcess();
+        return (int)(self.PrivateMemorySize64 / (1024 * 1024));
+    }
+
+    /// <summary>
+    /// Hand the pages back only: no collect. This is the background loop's
+    /// pass. A full <see cref="Trim"/> walks the managed heap and faults much
+    /// of it back in, which is why the loop must not use it.
+    /// </summary>
+    public static void TrimFast()
+    {
+        SetProcessWorkingSetSize(GetCurrentProcess(), new IntPtr(-1), new IntPtr(-1));
+    }
+
     /// <summary>
     /// Trim once the dispatcher is idle. Every "the window is out of the user's
     /// way now" moment uses this — minimized, hidden to the tray, mini mode —
@@ -81,35 +99,9 @@ internal static class WorkingSet
             () => Trim());
     }
 
-    // ---- background trim ------------------------------------------------
-    // A single trim does not hold: measured on this machine, minimize trimmed
-    // 230 MB -> 1 MB and the process was back at 90 MB seconds later, because
-    // the watcher, the hotkey pollers and the log keep touching code and data
-    // pages. So while no window is in the user's way the trim repeats, quietly,
-    // on a slow timer. Stopped the moment a window is back on screen.
-
-    private static System.Windows.Threading.DispatcherTimer? _timer;
-
-    /// <summary>Keep trimming every 20 s. Safe to call when already running.</summary>
-    public static void StartBackgroundTrim(System.Windows.Threading.Dispatcher dispatcher)
-    {
-        if (_timer is not null)
-            return;
-
-        _timer = new System.Windows.Threading.DispatcherTimer(
-            TimeSpan.FromSeconds(20),
-            System.Windows.Threading.DispatcherPriority.Background,
-            (_, _) => Trim(quiet: true),
-            dispatcher);
-        _timer.Start();
-    }
-
-    /// <summary>Stop the background trim. Safe to call when not running.</summary>
-    public static void StopBackgroundTrim()
-    {
-        _timer?.Stop();
-        _timer = null;
-    }
+    // The repeating background trim lives in BackgroundMode: it owns the
+    // process state (priority, EcoQoS, memory priority, working-set cap) that
+    // a trim is only useful together with.
 
     // ---- memory priority -------------------------------------------------
     // A background window has no business keeping pages in RAM that Windows

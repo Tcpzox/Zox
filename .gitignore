@@ -20,6 +20,9 @@ TestResults/
 *.trx
 *.log
 
+# Wrangler local state (Cloudflare account cache and scratch data)
+.wrangler/
+
 # Signing material — NEVER commit certificates or secrets
 *.pfx
 *.p12

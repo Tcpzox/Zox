@@ -1,0 +1,10 @@
+{
+  "name": "zox-community-board",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "schema": "wrangler d1 execute zox-board-db --file schema.sql --remote"
+  }
+}

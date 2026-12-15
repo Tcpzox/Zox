@@ -9,6 +9,87 @@ Not affiliated with Roblox Corporation.
 ---
 
 
+## 0.1.6 — community flags board, a quieter background and a core-parking fix
+
+### Community flags board
+
+**A public board for flag lists.** A new **Community** page sits in the sidebar
+between Presets and Listfix. Players post their flag lists, and anyone can use
+a live list for free. No account and no email is needed: a person picks a free
+username the first time, and this PC keeps a secret token. The owner can reset
+a username; the name becomes free, the old token stops working, and old posts
+stay, but the next player to claim the name cannot edit them.
+
+**Search, sort and filter.** Search matches title, username or flag name. Sort
+by Latest, Most used or Random. Fixed tags are illegal, safe, fps, ping,
+random, funny and nice; a filter shows posts that carry every chosen tag. Each
+post can have 1 to 4 tags, with at most one risk tag (illegal or safe).
+
+**Vote, report and count uses.** Each username can upvote or downvote a post
+once; pressing the same arrow again clears the vote. Anyone with a username
+can report a post with a fixed reason and up to 500 characters of detail. A
+use is counted once per username when a list is applied.
+
+**Replace or Merge into your list.** Replace swaps your whole list for the
+post after a confirmation. Merge adds new flags and asks before it overwrites
+a value you already have. A post tagged illegal asks one more time before it is
+applied. The app downloads the post's flags fresh before every apply.
+
+**Post, edit and delete your own lists.** A post needs a username, a title (up
+to 48 characters), an optional description (up to 200 characters), tags and at
+least one flag. Flags come from your flag list, a preset, pasted text or a
+file. Flag names must carry a real Roblox prefix, and the dialog says which name
+is wrong before anything is sent. Editing keeps the votes and uses of the post.
+
+**Owner tools.** The owner panel appears only when the board accepts the admin
+key saved in Settings. It has the report queue (hide, remove or restore a
+post), pin and unpin, reserve exact names or prefixes, unreserve, reset a
+username and claim a reserved name. System names (`admin`, `owner`, `mod`,
+`staff` and others) stay blocked always. The owner can also pin, hide and
+remove posts directly from a card.
+
+**Offline cache and a longer wait.** The last board list is kept locally and
+shown with a cached note when the board cannot be reached. Board calls now wait
+30 seconds, so a slow save is not reported as a timeout after the post already
+landed.
+
+**Settings, stream mode, mini mode and tray mode.** A Community board card in
+Settings holds the board address and the admin key. Stream mode hides the admin
+key behind dots and keeps the stored key. Mini mode has a Community button
+beside Open manager. The tray menu has a Community entry that opens the board.
+
+**Board backend.** The board runs on a Cloudflare Worker with a D1 database.
+Setup and the live test are in `docs/cloudflare-setup.md` and
+`services/community-board/`.
+
+### Background mode and memory
+
+**One background mode for tray, mini mode and a minimized window.** Hidden to
+the tray, in mini mode or minimized, Zox now enters the same state: Idle
+process priority, Windows Efficiency mode, very low memory priority and a
+cheap working-set trim every 3 seconds. Any visible window leaves that state at
+once, so clicks are never scheduled last. Before this, only mini mode had the
+full set; the tray stayed at Normal priority and its memory climbed back.
+
+**Background artwork is released while hidden.** In image mode the decoded
+background is the largest thing the process holds. It is dropped when Zox
+hides to the tray or enters mini mode, and loaded again when a window that
+shows it opens.
+
+**Lower memory after startup and page changes.** Zox returns spare pages after
+the hub paints, after a page navigation settles, and when a window loses focus.
+The garbage collector also decommits spare heap. `--start-hidden` starts Zox in
+the tray only; it is a diagnostic switch and is ignored when the tray icon is
+off.
+
+### Tweaks
+
+**"Keep all CPU cores awake" stays on.** The tweak read its power setting with
+`powercfg /query`, which hides core parking (`CPMINCORES`), so the read failed
+and the tweak clicked itself back off. It now reads with `powercfg /qh`, which
+includes hidden settings, and takes the AC value explicitly.
+
+
 ## 0.1.5 — startup and page changes are fast again
 
 **The four-second freeze on startup is gone.** The mini tray icon uses WinForms,

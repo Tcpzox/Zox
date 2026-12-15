@@ -131,12 +131,13 @@ public partial class MainWindow : FluentWindow
         {
             if (WindowState == WindowState.Minimized)
             {
-                TrimAtIdle("minimized");
-                WorkingSet.StartBackgroundTrim(Dispatcher);
+                // Enter trims as it goes in; the trim used to be a separate
+                // idle pass on top of it, which collected twice for one event.
+                BackgroundMode.Enter("manager minimized");
             }
             else
             {
-                WorkingSet.StopBackgroundTrim();
+                BackgroundMode.Leave();
             }
         };
 
@@ -197,7 +198,7 @@ public partial class MainWindow : FluentWindow
         // Idle priority / Efficiency mode even if the compact window is still
         // open behind it (the tray's "Open Zox" path used to leave it on, and
         // then every click was scheduled last).
-        CompactWindow.LeaveBackgroundMode();
+        BackgroundMode.Leave();
 
         // Round all four window corners — the hub does the same. The system
         // only rounds the top pair of a chromeless window; without this the
@@ -274,18 +275,6 @@ public partial class MainWindow : FluentWindow
     /// <summary>Click-to-paint stopwatch for the page swap.</summary>
     private readonly Stopwatch _navWatch = new();
 
-    /// <summary>Return the working set to Windows, at idle, and say so.</summary>
-    private void TrimAtIdle(string why)
-    {
-        Dispatcher.BeginInvoke(
-            System.Windows.Threading.DispatcherPriority.ApplicationIdle,
-            () =>
-            {
-                App.Log.Info($"memory: manager {why}");
-                WorkingSet.Trim();
-            });
-    }
-
     private void Navigate(string tag)
     {
         // "Already showing this page" check. It has to be done against
@@ -308,6 +297,7 @@ public partial class MainWindow : FluentWindow
             "Settings" => PageUri("SettingsPage"),
             "About" => PageUri("AboutPage"),
             "Presets" => PageUri("PresetsPage"),
+            "Community" => PageUri("CommunityPage"),
             "ListFix" => PageUri("ListFixPage"),
             "FlagEditor" => PageUri("FlagEditorPage"),
             "Logs" => PageUri("LogsPage"),
@@ -411,9 +401,19 @@ public partial class MainWindow : FluentWindow
             long ready = _navWatch.ElapsedMilliseconds;
             Dispatcher.BeginInvoke(
                 System.Windows.Threading.DispatcherPriority.ContextIdle,
-                () => App.Log.Info(
-                    $"main: {_currentTag} ready {ready} ms, shown {_navWatch.ElapsedMilliseconds} ms,"
-                    + $" ws {WorkingSet.CurrentMb()} MB"));
+                () =>
+                {
+                    App.Log.Info(
+                        $"main: {_currentTag} ready {ready} ms, shown {_navWatch.ElapsedMilliseconds} ms,"
+                        + $" ws {WorkingSet.CurrentMb()} MB");
+
+                    // The page is on screen, so its layout and its first frame
+                    // are done: everything this navigation touched that the
+                    // page does not keep is spare now. Pages are cheap to
+                    // rebuild (13-60 ms measured), which makes the pages this
+                    // pass frees worth more than the refault they cost.
+                    WorkingSet.TrimFast();
+                });
         }
 
         switch (e.Content)

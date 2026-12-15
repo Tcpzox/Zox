@@ -1,0 +1,8 @@
+name = "zox-board"
+main = "src/worker.js"
+compatibility_date = "2026-12-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "zox-board-db"
+database_id = "16f68b7a-b3f1-4d74-b73e-68ef8b3d4ca4"

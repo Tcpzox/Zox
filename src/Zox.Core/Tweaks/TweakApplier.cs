@@ -546,12 +546,37 @@ public sealed class TweakApplier
         }
     }
 
+    /// <summary>
+    /// Read one power setting from the active scheme.
+    ///
+    /// <c>/qh</c>, NOT <c>/query</c>. Core parking (<c>CPMINCORES</c>) and every
+    /// other "hidden" power setting is omitted from plain <c>powercfg /query</c>
+    /// output: it prints the scheme header and stops, with exit code 0, so the
+    /// read looked like a failure. That is exactly how "Keep all CPU cores
+    /// awake" turned itself back off with "Could not read
+    /// SUB_PROCESSOR\CPMINCORES" (owner report, 2026-12-14). <c>/qh</c> is the
+    /// same query with hidden settings included, and it answers for visible ones
+    /// too — measured here: CPMINCORES 0x64, DISKIDLE 0x0 through <c>/qh</c>,
+    /// and CPMINCORES through <c>/query</c> printed no index at all.
+    /// </summary>
     private static int? ReadPowerLive(string subgroup, string setting)
     {
         string output = RunShellCapture(
-            $"powercfg /query SCHEME_CURRENT {subgroup} {setting}");
+            $"powercfg /qh SCHEME_CURRENT {subgroup} {setting}");
 
-        if (output.Length == 0)
+        return ParseAcIndex(output);
+    }
+
+    /// <summary>
+    /// Pick the AC index out of <c>powercfg /qh</c> output, or null when the
+    /// setting answered without one.
+    ///
+    /// The AC line is named explicitly: <c>/qh</c> prints AC first and DC right
+    /// after it, and a battery value is not the one this app writes.
+    /// </summary>
+    public static int? ParseAcIndex(string output)
+    {
+        if (string.IsNullOrEmpty(output))
             return null;
 
         var match = System.Text.RegularExpressions.Regex.Match(

@@ -1,0 +1,422 @@
+<UserControl x:Class="Zox.App.Pages.CommunityPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
+
+  <Grid Margin="{StaticResource PageMargin}">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="*" />
+      <RowDefinition Height="Auto" />
+    </Grid.RowDefinitions>
+
+    <!-- Header -->
+    <Grid Grid.Row="0">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*" />
+        <ColumnDefinition Width="Auto" />
+        <ColumnDefinition Width="Auto" />
+      </Grid.ColumnDefinitions>
+      <StackPanel Grid.Column="0">
+        <TextBlock Style="{StaticResource ZoxPageHeading}" Text="Community" />
+        <TextBlock Style="{StaticResource ZoxPageSubtitle}"
+                   Text="Flag lists shared by players. Replace or merge one into your list." />
+      </StackPanel>
+      <ui:Button Grid.Column="1" x:Name="RefreshButton" Content="Refresh"
+                 VerticalAlignment="Center"
+                 Style="{StaticResource ZoxButtonSecondary}"
+                 Click="OnRefresh" Height="36" MinWidth="100" />
+      <ui:Button Grid.Column="2" x:Name="PostButton" Content="Post a list"
+                 VerticalAlignment="Center" Margin="10,0,0,0"
+                 Style="{StaticResource ZoxButtonPrimary}"
+                 Click="OnPostList" Height="36" MinWidth="120" />
+    </Grid>
+
+    <!-- Toolbar: search, sort, my posts -->
+    <Grid Grid.Row="1" Margin="0,18,0,0">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*" />
+        <ColumnDefinition Width="Auto" />
+        <ColumnDefinition Width="Auto" />
+      </Grid.ColumnDefinitions>
+
+      <Grid Grid.Column="0" Margin="0,0,12,0">
+        <TextBlock x:Name="SearchHint" Text="Search title, username or flag name…"
+                   Margin="12,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
+                   Style="{StaticResource ZoxCaption}" />
+        <TextBox x:Name="SearchBox" Padding="12,7" FontSize="13.5"
+                 Background="Transparent"
+                 Style="{StaticResource ZoxSearchBox}"
+                 TextChanged="OnSearchChanged"
+                 KeyDown="OnSearchKeyDown"
+                 ToolTip="Search the board" />
+      </Grid>
+
+      <ComboBox Grid.Column="1" x:Name="SortCombo" Width="150"
+                VerticalAlignment="Center"
+                Style="{StaticResource ZoxComboBox}"
+                SelectionChanged="OnSortChanged"
+                ToolTip="How the list is ordered" />
+
+      <ui:ToggleSwitch Grid.Column="2" x:Name="MineToggle"
+                       Margin="14,0,0,0" VerticalAlignment="Center"
+                       Content="My posts"
+                       Checked="OnMineChanged" Unchecked="OnMineChanged" />
+    </Grid>
+
+    <!-- Tag chips (filled from CommunityTags in code) -->
+    <WrapPanel x:Name="TagChipsPanel" Grid.Row="2" Margin="0,14,0,0" />
+
+    <!-- Identity + cache notice -->
+    <Grid Grid.Row="3" Margin="0,12,0,0">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*" />
+        <ColumnDefinition Width="Auto" />
+      </Grid.ColumnDefinitions>
+      <TextBlock x:Name="IdentityText" Grid.Column="0"
+                 Style="{StaticResource ZoxCaption}"
+                 Text="No username yet. Pick one when you post or vote." />
+      <TextBlock x:Name="CachedNotice" Grid.Column="1" Margin="12,0,0,12"
+                 Style="{StaticResource ZoxCaption}"
+                 Foreground="{StaticResource StatusWarningBrush}"
+                 Visibility="Collapsed" />
+    </Grid>
+
+    <!-- Board list + owner panel -->
+    <ScrollViewer Grid.Row="4" Margin="0,12,0,0" Padding="0,0,8,24"
+                  VerticalScrollBarVisibility="Auto">
+      <StackPanel>
+
+        <!-- Owner tools: only shown when an admin key is set in Settings -->
+        <Border x:Name="OwnerPanel" Style="{StaticResource ZoxCard}" Margin="0,0,0,16"
+                Visibility="Collapsed">
+          <StackPanel>
+            <Border Margin="20,14,20,0" Padding="0,0,0,12" BorderThickness="0,0,0,1"
+                    BorderBrush="{StaticResource CardBorder}">
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0" Style="{StaticResource ZoxSectionLabel}"
+                           VerticalAlignment="Center" Text="Owner tools" />
+                <ui:Button Grid.Column="1" Content="Load reports" Height="30" MinWidth="110"
+                           Style="{StaticResource ZoxButtonSecondary}"
+                           Click="OnLoadReports" />
+              </Grid>
+            </Border>
+
+            <StackPanel Margin="20,12,20,0">
+              <TextBlock Style="{StaticResource ZoxRowDescription}" TextWrapping="Wrap"
+                         Text="Reserve names keep them blocked for everyone. Reset username frees a claimed name and kills its old token. Claim reserved gives you that name." />
+              <WrapPanel Margin="0,10,0,0">
+                <TextBox x:Name="OwnerNameBox" Width="220" Padding="12,7" FontSize="13"
+                         Background="Transparent" Style="{StaticResource ZoxTextBox}"
+                         ToolTip="A username or prefix, e.g. zox or zox_" />
+                <ui:Button Content="Reserve" Height="32" MinWidth="88" Margin="10,0,0,0"
+                           Style="{StaticResource ZoxButtonSecondary}" Click="OnReserveExact" />
+                <ui:Button Content="Reserve prefix" Height="32" MinWidth="112" Margin="8,0,0,0"
+                           Style="{StaticResource ZoxButtonSecondary}" Click="OnReservePrefix" />
+                <ui:Button Content="Unreserve" Height="32" MinWidth="92" Margin="8,0,0,0"
+                           Style="{StaticResource ZoxButtonSecondary}" Click="OnUnreserve" />
+                <ui:Button Content="Reset username" Height="32" MinWidth="116" Margin="8,0,0,0"
+                           Style="{StaticResource ZoxButtonSecondary}" Click="OnResetName" />
+                <ui:Button Content="Claim reserved" Height="32" MinWidth="120" Margin="8,0,0,0"
+                           Style="{StaticResource ZoxButtonSecondary}" Click="OnClaimReserved" />
+              </WrapPanel>
+              <TextBlock x:Name="OwnerStatus" Margin="0,10,0,0"
+                         Style="{StaticResource ZoxCaption}" TextWrapping="Wrap" />
+
+              <ItemsControl x:Name="ReportsList" Margin="0,8,0,0">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Border Margin="0,0,0,8" Padding="12,10"
+                            Background="{StaticResource Surface3}"
+                            CornerRadius="{StaticResource ZoxRadiusSmall}">
+                      <Grid>
+                        <Grid.ColumnDefinitions>
+                          <ColumnDefinition Width="*" />
+                          <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Margin="0,0,12,0">
+                          <TextBlock Text="{Binding Headline}" FontSize="12.5"
+                                     FontWeight="SemiBold" TextWrapping="Wrap"
+                                     Foreground="{StaticResource TextPrimary}" />
+                          <TextBlock Text="{Binding Detail}" Style="{StaticResource ZoxCaption}"
+                                     TextWrapping="Wrap" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                          <ui:Button Content="Hide" Height="28" MinWidth="64" Margin="0,0,6,0"
+                                     Style="{StaticResource ZoxButtonSecondary}"
+                                     Click="OnReportHide" Tag="{Binding}" />
+                          <ui:Button Content="Remove" Height="28" MinWidth="70" Margin="0,0,6,0"
+                                     Style="{StaticResource ZoxButtonSecondary}"
+                                     Click="OnReportRemove" Tag="{Binding}" />
+                          <ui:Button Content="Restore" Height="28" MinWidth="70"
+                                     Style="{StaticResource ZoxButtonSecondary}"
+                                     Click="OnReportRestore" Tag="{Binding}" />
+                        </StackPanel>
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+            <Border Height="12" />
+          </StackPanel>
+        </Border>
+
+        <!-- Post cards -->
+        <ItemsControl x:Name="PostsList">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Border Style="{StaticResource ZoxCard}" Margin="0,0,0,12">
+                <StackPanel Margin="20,14">
+
+                  <!-- Title line + badges -->
+                  <Grid>
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="Auto" />
+                      <ColumnDefinition Width="Auto" />
+                      <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+
+                    <Border Grid.Column="0" Margin="0,0,8,0" Padding="8,2"
+                            CornerRadius="{StaticResource ZoxRadiusSmall}"
+                            Background="{StaticResource ZoxAccentSoftBrush}"
+                            VerticalAlignment="Center">
+                      <Border.Style>
+                        <Style TargetType="Border">
+                          <Setter Property="Visibility" Value="Collapsed" />
+                          <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsPinned}" Value="True">
+                              <Setter Property="Visibility" Value="Visible" />
+                            </DataTrigger>
+                          </Style.Triggers>
+                        </Style>
+                      </Border.Style>
+                      <TextBlock Text="PINNED" FontSize="10" FontWeight="SemiBold"
+                                 Foreground="{StaticResource ZoxAccentLightBrush}" />
+                    </Border>
+
+                    <Border Grid.Column="1" Margin="0,0,8,0" Padding="8,2"
+                            CornerRadius="{StaticResource ZoxRadiusSmall}"
+                            Background="{StaticResource StatusErrorBg}"
+                            BorderBrush="{StaticResource StatusErrorBorder}"
+                            BorderThickness="1" VerticalAlignment="Center">
+                      <Border.Style>
+                        <Style TargetType="Border">
+                          <Setter Property="Visibility" Value="Collapsed" />
+                          <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsIllegal}" Value="True">
+                              <Setter Property="Visibility" Value="Visible" />
+                            </DataTrigger>
+                          </Style.Triggers>
+                        </Style>
+                      </Border.Style>
+                      <TextBlock Text="ILLEGAL" FontSize="10" FontWeight="SemiBold"
+                                 Foreground="{StaticResource StatusErrorBrush}" />
+                    </Border>
+
+                    <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                      <TextBlock Text="{Binding Title}" FontSize="16" FontWeight="SemiBold"
+                                 TextWrapping="Wrap"
+                                 Foreground="{StaticResource TextPrimary}" />
+                      <TextBlock Text="{Binding AuthorLine}" FontSize="12" Margin="0,2,0,0"
+                                 Foreground="{StaticResource TextSecondary}" />
+                    </StackPanel>
+                  </Grid>
+
+                  <!-- Description -->
+                  <TextBlock Text="{Binding Description}" FontSize="13" Margin="0,10,0,0"
+                             TextWrapping="Wrap"
+                             Foreground="{StaticResource TextSecondary}">
+                    <TextBlock.Style>
+                      <Style TargetType="TextBlock">
+                        <Setter Property="Visibility" Value="Visible" />
+                        <Style.Triggers>
+                          <DataTrigger Binding="{Binding HasDescription}" Value="False">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                          </DataTrigger>
+                        </Style.Triggers>
+                      </Style>
+                    </TextBlock.Style>
+                  </TextBlock>
+
+                  <!-- Tags + counts -->
+                  <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                    <TextBlock Text="{Binding TagSummary}" FontSize="12" FontWeight="SemiBold"
+                               Foreground="{StaticResource ZoxAccentLightBrush}" />
+                    <TextBlock Text="  ·  " FontSize="12"
+                               Foreground="{StaticResource TextTertiary}" />
+                    <TextBlock Text="{Binding MetaLine}" FontSize="12"
+                               Foreground="{StaticResource TextTertiary}" />
+                  </StackPanel>
+
+                  <!-- Votes + actions -->
+                  <Grid Margin="0,12,0,0">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="Auto" />
+                      <ColumnDefinition Width="*" />
+                      <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                      <ui:Button Tag="{Binding}" Click="OnVoteUp" Height="30" MinWidth="64"
+                                 ToolTip="Upvote (press again to clear)">
+                        <ui:Button.Content>
+                          <TextBlock Text="{Binding UpText}" />
+                        </ui:Button.Content>
+                        <ui:Button.Style>
+                          <Style TargetType="ui:Button" BasedOn="{StaticResource ZoxButtonSecondary}">
+                            <Style.Triggers>
+                              <DataTrigger Binding="{Binding UpActive}" Value="True">
+                                <Setter Property="Foreground" Value="{StaticResource ZoxAccentLightBrush}" />
+                              </DataTrigger>
+                            </Style.Triggers>
+                          </Style>
+                        </ui:Button.Style>
+                      </ui:Button>
+                      <TextBlock Text="{Binding ScoreText}" FontSize="14" FontWeight="SemiBold"
+                                 MinWidth="34" TextAlignment="Center" VerticalAlignment="Center"
+                                 Foreground="{StaticResource TextPrimary}" />
+                      <ui:Button Tag="{Binding}" Click="OnVoteDown" Height="30" MinWidth="64"
+                                 ToolTip="Downvote (press again to clear)">
+                        <ui:Button.Content>
+                          <TextBlock Text="{Binding DownText}" />
+                        </ui:Button.Content>
+                        <ui:Button.Style>
+                          <Style TargetType="ui:Button" BasedOn="{StaticResource ZoxButtonSecondary}">
+                            <Style.Triggers>
+                              <DataTrigger Binding="{Binding DownActive}" Value="True">
+                                <Setter Property="Foreground" Value="{StaticResource ZoxAccentLightBrush}" />
+                              </DataTrigger>
+                            </Style.Triggers>
+                          </Style>
+                        </ui:Button.Style>
+                      </ui:Button>
+                    </StackPanel>
+
+                    <WrapPanel Grid.Column="2" Orientation="Horizontal">
+                      <ui:Button Content="Replace" Tag="{Binding}" Click="OnReplace"
+                                 Height="30" MinWidth="78" Margin="6,0,0,0"
+                                 Style="{StaticResource ZoxButtonPrimary}"
+                                 ToolTip="Make this list your whole flag list" />
+                      <ui:Button Content="Merge" Tag="{Binding}" Click="OnMerge"
+                                 Height="30" MinWidth="74" Margin="6,0,0,0"
+                                 Style="{StaticResource ZoxButtonSecondary}"
+                                 ToolTip="Add these flags to your list" />
+
+                      <ui:Button Tag="{Binding}" Click="OnReport" Height="30" MinWidth="74"
+                                 Margin="6,0,0,0" Content="Report">
+                        <ui:Button.Style>
+                          <Style TargetType="ui:Button" BasedOn="{StaticResource ZoxButtonGhost}">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Style.Triggers>
+                              <DataTrigger Binding="{Binding CanReport}" Value="True">
+                                <Setter Property="Visibility" Value="Visible" />
+                              </DataTrigger>
+                            </Style.Triggers>
+                          </Style>
+                        </ui:Button.Style>
+                      </ui:Button>
+
+                      <ui:Button Content="{Binding PinLabel}" Tag="{Binding}" Click="OnPin"
+                                 Height="30" MinWidth="70" Margin="6,0,0,0">
+                        <ui:Button.Style>
+                          <Style TargetType="ui:Button" BasedOn="{StaticResource ZoxButtonSecondary}">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Style.Triggers>
+                              <DataTrigger Binding="{Binding IsAdmin}" Value="True">
+                                <Setter Property="Visibility" Value="Visible" />
+                              </DataTrigger>
+                            </Style.Triggers>
+                          </Style>
+                        </ui:Button.Style>
+                      </ui:Button>
+
+                      <ui:Button Content="Hide" Tag="{Binding}" Click="OnHide"
+                                 Height="30" MinWidth="64" Margin="6,0,0,0">
+                        <ui:Button.Style>
+                          <Style TargetType="ui:Button" BasedOn="{StaticResource ZoxButtonSecondary}">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Style.Triggers>
+                              <DataTrigger Binding="{Binding IsAdmin}" Value="True">
+                                <Setter Property="Visibility" Value="Visible" />
+                              </DataTrigger>
+                            </Style.Triggers>
+                          </Style>
+                        </ui:Button.Style>
+                      </ui:Button>
+
+                      <ui:Button Content="Remove" Tag="{Binding}" Click="OnRemove"
+                                 Height="30" MinWidth="72" Margin="6,0,0,0">
+                        <ui:Button.Style>
+                          <Style TargetType="ui:Button" BasedOn="{StaticResource ZoxButtonSecondary}">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Style.Triggers>
+                              <DataTrigger Binding="{Binding IsAdmin}" Value="True">
+                                <Setter Property="Visibility" Value="Visible" />
+                              </DataTrigger>
+                            </Style.Triggers>
+                          </Style>
+                        </ui:Button.Style>
+                      </ui:Button>
+
+                      <ui:Button Content="Edit" Tag="{Binding}" Click="OnEdit"
+                                 Height="30" MinWidth="64" Margin="6,0,0,0">
+                        <ui:Button.Style>
+                          <Style TargetType="ui:Button" BasedOn="{StaticResource ZoxButtonSecondary}">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Style.Triggers>
+                              <DataTrigger Binding="{Binding IsMine}" Value="True">
+                                <Setter Property="Visibility" Value="Visible" />
+                              </DataTrigger>
+                            </Style.Triggers>
+                          </Style>
+                        </ui:Button.Style>
+                      </ui:Button>
+
+                      <ui:Button Content="Delete" Tag="{Binding}" Click="OnDelete"
+                                 Height="30" MinWidth="68" Margin="6,0,0,0">
+                        <ui:Button.Style>
+                          <Style TargetType="ui:Button" BasedOn="{StaticResource ZoxButtonSecondary}">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Style.Triggers>
+                              <DataTrigger Binding="{Binding IsMine}" Value="True">
+                                <Setter Property="Visibility" Value="Visible" />
+                              </DataTrigger>
+                            </Style.Triggers>
+                          </Style>
+                        </ui:Button.Style>
+                      </ui:Button>
+                    </WrapPanel>
+                  </Grid>
+                </StackPanel>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <!-- Empty state -->
+        <StackPanel x:Name="EmptyState" Margin="24,32,24,36" Visibility="Collapsed">
+          <ui:SymbolIcon Symbol="People20" FontSize="32" HorizontalAlignment="Center"
+                         Foreground="{StaticResource TextTertiary}" />
+          <TextBlock x:Name="EmptyTitle" Text="No lists yet" FontSize="18" FontWeight="SemiBold"
+                     HorizontalAlignment="Center"
+                     Foreground="{StaticResource TextPrimary}" Margin="0,16,0,0" />
+          <TextBlock x:Name="EmptyDetail" MaxWidth="420" TextAlignment="Center" TextWrapping="Wrap"
+                     Style="{StaticResource ZoxRowDescription}"
+                     Text="Post your flag list so other players can use it." />
+        </StackPanel>
+
+      </StackPanel>
+    </ScrollViewer>
+
+    <TextBlock x:Name="StatusText" Grid.Row="5" Margin="0,14,0,0"
+               TextWrapping="Wrap" Style="{StaticResource ZoxCaption}" />
+  </Grid>
+</UserControl>

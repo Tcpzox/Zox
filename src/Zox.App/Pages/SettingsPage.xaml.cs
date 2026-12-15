@@ -275,6 +275,25 @@ public partial class SettingsPage : UserControl
 
         DiscordPresenceToggle.IsChecked = s.DiscordPresenceEnabled;
         DiscordClientIdBox.Text = s.DiscordClientId;
+
+        // Community board address and owner key. Stream mode hides the key:
+        // a stream must never show it, and it cannot be edited until stream
+        // mode is off.
+        CommunityUrlBox.Text = s.CommunityBoardUrl;
+        if (s.StreamMode)
+        {
+            CommunityAdminKeyBox.Text = string.IsNullOrWhiteSpace(s.CommunityAdminKey)
+                ? ""
+                : new string('•', 12);
+            CommunityAdminKeyBox.IsReadOnly = true;
+            CommunityAdminKeyBox.ToolTip = "Hidden in stream mode. Turn off Stream mode to edit the admin key.";
+        }
+        else
+        {
+            CommunityAdminKeyBox.Text = s.CommunityAdminKey;
+            CommunityAdminKeyBox.IsReadOnly = false;
+            CommunityAdminKeyBox.ToolTip = "Owner key for the community board. Stored on this PC only.";
+        }
         UpdatePlayTimeText();
 
         SelectByContent(LogsFilterCombo, ZoxSettings.LogFilterLabel(s.LogsFilter));
@@ -302,6 +321,13 @@ public partial class SettingsPage : UserControl
     }
 
     private void OnToggleChanged(object sender, RoutedEventArgs e) => MarkDirty();
+
+    private void OnCommunityFieldChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_loading)
+            return;
+        MarkDirty();
+    }
 
     // ----------------------------------------------- closed vocabularies
 
@@ -489,6 +515,10 @@ public partial class SettingsPage : UserControl
         s.RobloxChannel = DeploymentChannel.IdForLabel(SelectedLabel(ChannelCombo));
         s.DiscordPresenceEnabled = DiscordPresenceToggle.IsChecked == true;
         s.DiscordClientId = DiscordClientIdBox.Text ?? "";
+        s.CommunityBoardUrl = CommunityUrlBox.Text ?? "";
+        // In stream mode the box holds a mask, not the key. Keep the stored key.
+        if (!s.StreamMode)
+            s.CommunityAdminKey = CommunityAdminKeyBox.Text ?? "";
 
         // Label back to id — the stored form is the id ("injection"), the
         // combo shows the label ("Flag injection").

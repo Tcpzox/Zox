@@ -15,7 +15,7 @@ namespace Zox.App;
 ///
 /// It exists for two reasons. It is a way back to Zox after the hub hides
 /// itself (auto close after a launch), and it is the only visible surface left
-/// when mini mode is closed. The menu is deliberately three entries: open,
+/// when mini mode is closed. The menu is deliberately small: open, community,
 /// mini mode, exit.
 ///
 /// WHY NOT System.Windows.Forms.NotifyIcon. It was the obvious choice — a tray
@@ -249,6 +249,10 @@ public static class TrayIcon
         open.Click += (_, _) => ShowMainWindow();
         menu.Items.Add(open);
 
+        var community = new MenuItem { Header = "Community" };
+        community.Click += (_, _) => ShowPage("Community");
+        menu.Items.Add(community);
+
         var mini = new MenuItem { Header = "Mini mode" };
         mini.Click += (_, _) => HandOffToMini();
         menu.Items.Add(mini);
@@ -323,22 +327,49 @@ public static class TrayIcon
                 window.WindowState = WindowState.Normal;
                 window.Activate();
 
-                // A visible window means foreground work: undo mini mode's
-                // process-wide Idle priority, or every click waits.
-                CompactWindow.LeaveBackgroundMode();
-                WorkingSet.StopBackgroundTrim();
+                // A visible window means foreground work: undo background
+                // mode's Idle priority, or every click waits.
+                BackgroundMode.Leave();
                 return;
             }
 
             var hub = new LauncherWindow();
             hub.Show();
             hub.Activate();
-            CompactWindow.LeaveBackgroundMode();
-            WorkingSet.StopBackgroundTrim();
+            BackgroundMode.Leave();
         }
         catch (Exception ex)
         {
             App.Log.Error($"tray: could not open a window — {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Open the manager on one page from the tray. Shows the manager before it
+    /// closes the hub, so the swap cannot leave the process window-less.
+    /// </summary>
+    public static void ShowPage(string tag)
+    {
+        try
+        {
+            var app = Application.Current;
+            if (app is null)
+                return;
+
+            MainWindow manager = MainWindow.Instance ?? new MainWindow();
+            manager.ShowPage(tag);
+
+            foreach (Window window in app.Windows.Cast<Window>().ToArray())
+            {
+                if (window is LauncherWindow && !ReferenceEquals(window, manager))
+                    window.Close();
+            }
+
+            BackgroundMode.Leave();
+        }
+        catch (Exception ex)
+        {
+            App.Log.Error($"tray: could not open the manager on {tag} — {ex.Message}");
         }
     }
 
@@ -397,13 +428,19 @@ public static class TrayIcon
                 ? "tray: windows hidden — open Zox from the tray icon"
                 : "tray: nothing was visible to hide");
 
-            // Hidden to the tray is background use: give the memory back, then
-            // keep giving it back, the same way mini mode does.
-            if (any && Application.Current?.Dispatcher is { } hideDispatcher)
-            {
-                WorkingSet.TrimLater(hideDispatcher);
-                WorkingSet.StartBackgroundTrim(hideDispatcher);
-            }
+            if (!any)
+                return;
+
+            // Hidden to the tray is background use, exactly like mini mode: the
+            // same priority / EcoQoS / memory priority / trim, not just a trim.
+            // This window-less state was the one that sat at 90 MB.
+            //
+            // The decoded artwork goes too. It is the largest single thing the
+            // process holds (a 4K frame is ~33 MB) and neither the tray nor a
+            // hidden window draws a pixel of it. The hub and the manager reload
+            // it when they load again (Skin.Load in their own OnLoaded/ctor).
+            Skin.Release();
+            BackgroundMode.Enter("tray");
         }
         catch (Exception ex)
         {

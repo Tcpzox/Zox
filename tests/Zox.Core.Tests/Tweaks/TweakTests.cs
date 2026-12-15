@@ -657,6 +657,55 @@ public class TweakApplierTests
             host.Commands);
     }
 
+    /// <summary>
+    /// Real <c>powercfg /qh SCHEME_CURRENT SUB_PROCESSOR CPMINCORES</c> output,
+    /// trimmed to the part the parser reads. The setting is HIDDEN, which is
+    /// why plain <c>powercfg /query</c> answers with the scheme header and no
+    /// index: "Keep all CPU cores awake" read itself as unreadable and clicked
+    /// itself back off (owner report, 2026-12-14).
+    /// </summary>
+    [Fact]
+    public void TheAcIndexIsReadFromHiddenPowerSettingsOutput()
+    {
+        const string output =
+            "Power Scheme GUID: 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c  (High performance)\r\n" +
+            "  GUID Alias: SCHEME_MIN\r\n" +
+            "  Subgroup GUID: 54533251-82be-4824-96c1-47b60b740d00  (Processor power management)\r\n" +
+            "    Power Setting GUID: 0cc5b647-c1df-4637-891a-dec35c318583  (Processor performance core parking min cores)\r\n" +
+            "    Current AC Power Setting Index: 0x00000064\r\n" +
+            "    Current DC Power Setting Index: 0x00000000\r\n";
+
+        Assert.Equal(100, TweakApplier.ParseAcIndex(output));
+    }
+
+    /// <summary>
+    /// The DC line must never be mistaken for the AC one: on a laptop they
+    /// differ, and this app writes AC only.
+    /// </summary>
+    [Fact]
+    public void TheDcIndexIsNotReadAsTheAcIndex()
+    {
+        const string output =
+            "    Current DC Power Setting Index: 0x00000064\r\n";
+
+        Assert.Null(TweakApplier.ParseAcIndex(output));
+    }
+
+    /// <summary>The visible-setting case still parses, and a scheme header alone
+    /// (the old failure) is null rather than a guessed zero.</summary>
+    [Fact]
+    public void APowercfgAnswerWithoutAnAcIndexIsNull()
+    {
+        const string headerOnly =
+            "Power Scheme GUID: 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c  (High performance)\r\n" +
+            "  GUID Alias: SCHEME_MIN\r\n";
+
+        Assert.Null(TweakApplier.ParseAcIndex(headerOnly));
+        Assert.Null(TweakApplier.ParseAcIndex(""));
+        Assert.Equal(0, TweakApplier.ParseAcIndex(
+            "    Current AC Power Setting Index: 0x00000000\r\n"));
+    }
+
     [Fact]
     public void APowerPlanReadsAsOnOnlyWhenItIsTheActivePlan()
     {

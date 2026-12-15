@@ -22,7 +22,7 @@
          Version + Windows metadata (SINGLE authoritative source).
          Override on the CLI / CI:  -p:Version=1.2.3
          ============================================================ -->
-    <Version>0.1.5</Version>
+    <Version>0.1.6</Version>
     <VersionSuffix Condition="'$(VersionSuffix)' == ''"></VersionSuffix>
     <Product>Zox</Product>
     <Description>Zox Roblox Launcher and FastFlag Manager</Description>
@@ -70,6 +70,13 @@
          The tray class uses the full names instead. -->
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The GC decommits spare heap segments instead of keeping them committed:
+         a background process that allocates in small bursts does not hold a
+         reserved heap it is not using. Trade is a little CPU on collection. -->
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="7" />
   </ItemGroup>
 
   <ItemGroup>

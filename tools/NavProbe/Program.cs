@@ -1120,6 +1120,8 @@ internal static class Program
                 "ConfirmDialog" => new ConfirmDialog(),
                 "ExportFlagsDialog" => new ExportFlagsDialog(),
                 "PasteFlagsDialog" => new PasteFlagsDialog(),
+                "CommunityPostDialog" => new CommunityPostDialog(new Zox.Core.Community.CommunityClient()),
+                "CommunityReportDialog" => new CommunityReportDialog(),
                 "ValueInputDialog" => new ValueInputDialog("FFlagDebugDisplayFPS", "bool", "true"),
                 _ => throw new ArgumentException($"unknown dialog '{name}'"),
             };
@@ -1269,6 +1271,14 @@ internal static class Program
 
             Console.WriteLine();
             Console.WriteLine($"=== manager live ({page}) ===");
+            // The main screen has a memory target too (<100 MB), and it can only
+            // be checked against a real window. Both numbers: what the page
+            // costs, and what the page costs once the trim the window performs
+            // after a navigation has run.
+            var self = System.Diagnostics.Process.GetCurrentProcess();
+            self.Refresh();
+            Console.WriteLine($"  memory    : working set {self.WorkingSet64 / 1048576} MB"
+                              + $"  (private {self.PrivateMemorySize64 / 1048576} MB)");
             if (grid is not null)
             {
                 Console.WriteLine($"  grid {grid.Name}: {grid.ActualWidth:F0}x{grid.ActualHeight:F0}, rows {grid.Items.Count}");
@@ -1381,7 +1391,10 @@ internal static class Program
                                        System.Reflection.BindingFlags.Static);
                 var self = System.Diagnostics.Process.GetCurrentProcess();
                 long before = self.WorkingSet64;
-                trim?.Invoke(null, null);
+                // Trim(bool quiet = false): reflection needs the argument spelled
+                // out, or Invoke throws TargetParameterCountException and the
+                // whole probe dies before printing a number.
+                trim?.Invoke(null, new object?[] { false });
                 self.Refresh();
                 long after = self.WorkingSet64;
                 Console.WriteLine($"  memory    : working set {before / 1048576} MB -> {after / 1048576} MB" +

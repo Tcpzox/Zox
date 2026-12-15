@@ -35,6 +35,12 @@ public sealed class AppPaths
     /// they were dumped for — the table the aimbot and ESP read through.</summary>
     public string CheatOffsetCacheFile => Path.Combine(CacheDir, "cheat_offsets.json");
     public string OfficialFlagsFile => Path.Combine(CacheDir, "official_flags.json");
+
+    /// <summary>Community identity (username + token). Local only, never synced.</summary>
+    public string CommunityDir => Path.Combine(Root, "community");
+    public string CommunityIdentityFile => Path.Combine(CommunityDir, "identity.json");
+    /// <summary>Last good board list, shown when the board is offline.</summary>
+    public string CommunityCacheFile => Path.Combine(CacheDir, "community.json");
     public string LogsDir => Path.Combine(Root, "logs");
 
     /// <summary>
@@ -75,6 +81,7 @@ public sealed class AppPaths
         Directory.CreateDirectory(Root);
         Directory.CreateDirectory(PresetsDir);
         Directory.CreateDirectory(CacheDir);
+        Directory.CreateDirectory(CommunityDir);
         Directory.CreateDirectory(LogsDir);
     }
 

@@ -518,6 +518,23 @@ public sealed class ZoxSettings
     /// playing. F8 by default; 0 means no hotkey.</summary>
     public int LagSwitchHotkey { get; set; } = 0x77;
 
+    // ---- community board ------------------------------------------------
+
+    /// <summary>
+    /// Address of the community board API
+    /// (services/community-board). An empty or invalid value falls back to the
+    /// live board in Normalize so a hand-edited settings.json cannot leave
+    /// every page call talking to nowhere.
+    /// </summary>
+    public string CommunityBoardUrl { get; set; } = Community.CommunityClient.DefaultBaseUrl;
+
+    /// <summary>
+    /// Owner admin key. Empty (default) hides the owner tools. Stored in
+    /// settings.json on this machine only; never sent to the board except in
+    /// admin requests.
+    /// </summary>
+    public string CommunityAdminKey { get; set; } = "";
+
     // ---- flag proxy ------------------------------------------------------
 
     /// <summary>
@@ -665,6 +682,8 @@ public sealed class ZoxSettings
         CustomOffsetUrl ??= "";
         CustomOffsetUrl = CustomOffsetUrl.Trim();
         OffsetTableClientVersion ??= "";
+        CommunityBoardUrl = Community.CommunityClient.NormalizeBaseUrl(CommunityBoardUrl);
+        CommunityAdminKey = (CommunityAdminKey ?? "").Trim();
         // StreamMode is a simple bool with no normalization needed.
     }
 

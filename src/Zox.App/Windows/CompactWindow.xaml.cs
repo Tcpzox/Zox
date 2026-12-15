@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -33,8 +33,6 @@ namespace Zox.App.Windows;
 /// </summary>
 public partial class CompactWindow : FluentWindow
 {
-    private DispatcherTimer? _trimTimer;
-
     public CompactWindow()
     {
         InitializeComponent();
@@ -48,8 +46,8 @@ public partial class CompactWindow : FluentWindow
         // Mini mode is the background window: it must never compete with the
         // game, so the whole process drops to idle priority and into Windows'
         // Efficiency mode (EcoQoS) here, and comes back up when the manager
-        // takes over again.
-        EnterBackgroundMode();
+        // takes over again. Hiding to the tray takes the same path.
+        BackgroundMode.Enter("mini mode");
 
         // Every path into mini mode lands here, so the decoded skin is dropped
         // in one place. In image mode that whole-frame bitmap is the single
@@ -67,147 +65,15 @@ public partial class CompactWindow : FluentWindow
         UpdateStatus();
         InjectionHost.RobloxStatusChanged += OnRobloxStatusChanged;
 
-        // Aggressive initial trim at ApplicationIdle priority (below render/input).
-        Dispatcher.BeginInvoke(
-            System.Windows.Threading.DispatcherPriority.ApplicationIdle,
-            WorkingSet.Trim);
-        // Periodic trim timer - every 15s at background priority, and only
-        // while the window is actually on screen. Measure first: the trim is
-        // not cosmetic, it takes the working set from tens of MB to ~1 MB, and
-        // an idle window is the one place a blocking collect costs nothing.
-        // (NavProbe --compact-live prints both numbers.)
-        // Only while this window is the ONLY window. The trim below stops the
-        // process' whole working set out of the manager's hands; running it
-        // every 15s with the manager open made it page its own UI back in over
-        // and over, which is a periodic freeze the user feels as lag.
-        _trimTimer = new DispatcherTimer(
-            TimeSpan.FromSeconds(15),
-            DispatcherPriority.Background,
-            (_, _) =>
-            {
-                if (IsVisible && _inBackground)
-                    WorkingSet.Trim();
-            },
-            Dispatcher.CurrentDispatcher);
-        _trimTimer.Start();
+        // The repeating trim is BackgroundMode's timer now — one loop for mini
+        // mode and the tray, instead of one per window plus a 20 s fallback.
     }
 
     protected override void OnClosed(EventArgs e)
     {
         InjectionHost.RobloxStatusChanged -= OnRobloxStatusChanged;
-        _trimTimer?.Stop();
-        _trimTimer = null;
-        LeaveBackgroundMode();
+        BackgroundMode.Leave();
         base.OnClosed(e);
-    }
-
-    /// <summary>
-    /// True while the process is in mini-mode background mode (Idle process
-    /// priority, Windows Efficiency mode, very low memory priority).
-    /// </summary>
-    private static bool _inBackground;
-
-    /// <summary>
-    /// Drop the process to background mode. Called when the compact window
-    /// opens — it is the only screen left, and the game must win every CPU and
-    /// memory contest.
-    /// </summary>
-    private static void EnterBackgroundMode()
-    {
-        if (_inBackground)
-            return;
-
-        _inBackground = true;
-        SetProcessPriority(ProcessPriorityClass.Idle);
-        SetEfficiencyMode(true);
-        WorkingSet.SetMemoryPriorityLow(true);
-    }
-
-    /// <summary>
-    /// Bring the process back up: Normal priority, no Efficiency mode, normal
-    /// memory priority. Safe to call from anywhere, as often as you like.
-    ///
-    /// WHY THIS IS PUBLIC. These three settings are PROCESS-wide, and only this
-    /// window used to undo them — in its own Closed handler. Opening Zox from
-    /// the tray while the mini window was still up therefore left the manager
-    /// running at Idle process priority with Efficiency mode on: every click
-    /// was scheduled last, and a page change read as seconds of lag. Any
-    /// window that is not the mini window calls this when it loads.
-    /// </summary>
-    public static void LeaveBackgroundMode()
-    {
-        if (!_inBackground)
-            return;
-
-        _inBackground = false;
-        SetEfficiencyMode(false);
-        WorkingSet.SetMemoryPriorityLow(false);
-        SetProcessPriority(ProcessPriorityClass.Normal);
-    }
-
-    /// <summary>Priority is a process-wide setting; a refusal (rare, and only
-    /// for idle) must not take the window down with it.</summary>
-    private static void SetProcessPriority(ProcessPriorityClass priority)
-    {
-        try
-        {
-            using var self = Process.GetCurrentProcess();
-            self.PriorityClass = priority;
-        }
-        catch (Exception ex)
-        {
-            App.Log.Warn($"compact: could not set process priority: {ex.Message}");
-        }
-    }
-
-    // ---- Efficiency mode (Windows EcoQoS) -------------------------------
-    // PROCESS_POWER_THROTTLING_EXECUTION_SPEED asks Windows to schedule the
-    // process on its efficient cores / lower clocks. Task Manager shows it as
-    // "Efficiency mode". It is process-wide like the priority class, needs
-    // Windows 10 1709 or newer, and is a hint: a refusal is logged, never
-    // thrown, because the mini window must still come up.
-    private const uint ProcessPowerThrottlingClass = 4;
-    private const uint PowerThrottlingExecutionSpeed = 0x1;
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct PowerThrottlingState
-    {
-        public uint Version;
-        public uint ControlMask;
-        public uint StateMask;
-    }
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool SetProcessInformation(
-        IntPtr process, uint informationClass, ref PowerThrottlingState state, int size);
-
-    private static void SetEfficiencyMode(bool enabled)
-    {
-        try
-        {
-            var state = new PowerThrottlingState
-            {
-                Version = 1,
-                ControlMask = PowerThrottlingExecutionSpeed,
-                StateMask = enabled ? PowerThrottlingExecutionSpeed : 0u
-            };
-
-            using var self = Process.GetCurrentProcess();
-            if (SetProcessInformation(self.Handle, ProcessPowerThrottlingClass,
-                                      ref state, Marshal.SizeOf<PowerThrottlingState>()))
-            {
-                App.Log.Info($"compact: efficiency mode {(enabled ? "on" : "off")}");
-            }
-            else
-            {
-                App.Log.Warn($"compact: efficiency mode refused (win32 {Marshal.GetLastWin32Error()})");
-            }
-        }
-        catch (Exception ex)
-        {
-            App.Log.Warn($"compact: could not set efficiency mode: {ex.Message}");
-        }
     }
 
     /// <summary>Fires on the watcher's thread; marshal before touching UI.</summary>
@@ -216,10 +82,10 @@ public partial class CompactWindow : FluentWindow
         UpdateStatus();
 
         // A transition is the one moment this window allocates and repaints;
-        // trim right after it instead of waiting up to 30s for the timer.
+        // hand the pages straight back instead of waiting for the 3 s pass.
         Dispatcher.BeginInvoke(
             System.Windows.Threading.DispatcherPriority.ApplicationIdle,
-            WorkingSet.Trim);
+            WorkingSet.TrimFast);
     });
 
     private void UpdateStatus()
@@ -235,15 +101,19 @@ public partial class CompactWindow : FluentWindow
             : "Waiting for Roblox · auto-inject armed";
     }
 
-    private void OnOpenSettings(object sender, RoutedEventArgs e)
+    private void OnOpenSettings(object sender, RoutedEventArgs e) => OpenManager("Settings");
+
+    private void OnOpenCommunity(object sender, RoutedEventArgs e) => OpenManager("Community");
+
+    private void OpenManager(string tag)
     {
-        App.Log.Info("compact: opening manager settings");
+        App.Log.Info($"compact: opening manager {tag.ToLowerInvariant()}");
 
         // Hand back to the manager. ShowPage makes it visible before this
         // returns, so the swap cannot leave the process window-less (WPF's
         // OnLastWindowClose would exit).
         MainWindow manager = MainWindow.Instance ?? new MainWindow();
-        manager.ShowPage("Settings");
+        manager.ShowPage(tag);
         Close();
     }
 }

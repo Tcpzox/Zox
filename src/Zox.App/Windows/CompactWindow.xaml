@@ -64,12 +64,21 @@
                  Foreground="{StaticResource TextQuaternary}"
                  Text="Manages flags in the background — close to exit." />
 
-      <ui:Button Content="Open manager" HorizontalAlignment="Center"
-                 Style="{StaticResource ZoxButtonPrimary}"
-                 Click="OnOpenSettings"
-                 AutomationProperties.Name="Open manager"
-                 ToolTip="Open the full manager - flags, presets, tweaks and settings"
-                 MinWidth="148" Height="30" Margin="0,13,0,0" />
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Center"
+                  Margin="0,13,0,0">
+        <ui:Button Content="Open manager"
+                   Style="{StaticResource ZoxButtonPrimary}"
+                   Click="OnOpenSettings"
+                   AutomationProperties.Name="Open manager"
+                   ToolTip="Open the full manager - flags, presets, tweaks and settings"
+                   MinWidth="128" Height="30" />
+        <ui:Button Content="Community"
+                   Style="{StaticResource ZoxButtonSecondary}"
+                   Click="OnOpenCommunity"
+                   AutomationProperties.Name="Open community"
+                   ToolTip="Open the community flags board"
+                   MinWidth="100" Height="30" Margin="8,0,0,0" />
+      </StackPanel>
     </StackPanel>
   </Grid>
 </ui:FluentWindow>

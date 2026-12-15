@@ -1,0 +1,114 @@
+<ui:FluentWindow x:Class="Zox.App.Windows.CommunityPostDialog"
+                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                 xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+                 Title="Post a list"
+                 Width="640" Height="760"
+                 MinWidth="560" MinHeight="560"
+                 WindowStartupLocation="CenterOwner"
+                 ExtendsContentIntoTitleBar="True"
+                 WindowBackdropType="Mica"
+                 FontFamily="{StaticResource ZoxFontUi}"
+                 TextOptions.TextFormattingMode="Ideal"
+                 TextOptions.TextRenderingMode="ClearType">
+
+  <Grid Background="{StaticResource SurfaceBase}">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="*" />
+      <RowDefinition Height="Auto" />
+    </Grid.RowDefinitions>
+
+    <ui:TitleBar Grid.Row="0" x:Name="Bar" Title="Post a list" ShowMinimize="False"
+                 ShowMaximize="False" ShowClose="False" />
+
+    <ScrollViewer Grid.Row="1" Margin="20,2,20,0" VerticalScrollBarVisibility="Auto">
+      <StackPanel Margin="0,0,6,0">
+
+        <TextBlock x:Name="HeadingText" Style="{StaticResource ZoxPageHeading}" FontSize="20"
+                   Text="Post a list" />
+        <TextBlock x:Name="SubtitleText" Style="{StaticResource ZoxPageSubtitle}"
+                   TextWrapping="Wrap"
+                   Text="Share a flag list. Anyone will be able to Replace or Merge it into their own list." />
+
+        <!-- Username -->
+        <TextBlock Style="{StaticResource ZoxSectionLabel}" Margin="0,18,0,8" Text="Username" />
+        <StackPanel Orientation="Horizontal">
+          <TextBox x:Name="UsernameBox" Width="240" Padding="12,7" FontSize="13.5"
+                   Background="Transparent" Style="{StaticResource ZoxTextBox}"
+                   MaxLength="20"
+                   ToolTip="3 to 20 letters, digits, _ or -" />
+          <TextBlock x:Name="IdentityHint" Margin="12,0,0,0" VerticalAlignment="Center"
+                     Style="{StaticResource ZoxCaption}" TextWrapping="Wrap" MaxWidth="300" />
+        </StackPanel>
+
+        <!-- Title -->
+        <TextBlock Style="{StaticResource ZoxSectionLabel}" Margin="0,16,0,8" Text="Title" />
+        <TextBox x:Name="TitleBox" Padding="12,7" FontSize="13.5"
+                 Background="Transparent" Style="{StaticResource ZoxTextBox}"
+                 MaxLength="48" ToolTip="1 to 48 characters" />
+
+        <!-- Description -->
+        <TextBlock Style="{StaticResource ZoxSectionLabel}" Margin="0,16,0,8" Text="Description" />
+        <TextBox x:Name="DescBox" AcceptsReturn="True" TextWrapping="Wrap"
+                 Height="70" Padding="12,8" FontSize="13"
+                 Background="Transparent" Style="{StaticResource ZoxTextBox}"
+                 MaxLength="200" VerticalContentAlignment="Top"
+                 ToolTip="Optional, up to 200 characters" />
+
+        <!-- Tags -->
+        <TextBlock Style="{StaticResource ZoxSectionLabel}" Margin="0,16,0,8" Text="Tags" />
+        <WrapPanel x:Name="TagChipsPanel" />
+        <TextBlock x:Name="TagsHint" Margin="0,2,0,0"
+                   Style="{StaticResource ZoxCaption}" />
+
+        <!-- Flag source -->
+        <TextBlock Style="{StaticResource ZoxSectionLabel}" Margin="0,16,0,8" Text="Flags" />
+        <ComboBox x:Name="SourceCombo" Width="340" HorizontalAlignment="Left"
+                  Style="{StaticResource ZoxComboBox}"
+                  SelectionChanged="OnSourceChanged" />
+
+        <StackPanel x:Name="PastePanel" Margin="0,10,0,0" Visibility="Collapsed">
+          <TextBox x:Name="PasteBox" AcceptsReturn="True" TextWrapping="NoWrap"
+                   Height="120" Padding="12,8"
+                   FontFamily="Cascadia Mono, Consolas, Courier New" FontSize="12.5"
+                   Background="Transparent" Style="{StaticResource ZoxTextBox}"
+                   VerticalContentAlignment="Top"
+                   HorizontalScrollBarVisibility="Auto"
+                   VerticalScrollBarVisibility="Auto"
+                   TextChanged="OnPasteChanged"
+                   ToolTip="Paste flags as JSON or name=value lines" />
+          <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+            <ui:Button Content="From file…" Height="30" MinWidth="96"
+                       Style="{StaticResource ZoxButtonSecondary}"
+                       Click="OnPickFile" />
+            <TextBlock x:Name="FlagPreview" Margin="12,0,0,0" VerticalAlignment="Center"
+                       Style="{StaticResource ZoxCaption}" Text="Nothing to read yet." />
+          </StackPanel>
+        </StackPanel>
+
+        <TextBlock x:Name="FlagPreviewLine" Margin="0,8,0,0"
+                   Style="{StaticResource ZoxCaption}" Text="" />
+
+        <TextBlock x:Name="ErrorText" Margin="0,12,0,0" FontSize="12.5"
+                   TextWrapping="Wrap" Foreground="{StaticResource StatusErrorBrush}"
+                   Text="" />
+
+      </StackPanel>
+    </ScrollViewer>
+
+    <Grid Grid.Row="2" Margin="20,14,20,20">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*" />
+        <ColumnDefinition Width="Auto" />
+        <ColumnDefinition Width="Auto" />
+      </Grid.ColumnDefinitions>
+      <ui:Button Grid.Column="1" Content="Cancel" Margin="0,0,12,0"
+                 Style="{StaticResource ZoxButtonSecondary}"
+                 Click="OnCancel" Height="36" MinWidth="90" />
+      <ui:Button Grid.Column="2" x:Name="PostButton" Content="Post"
+                 Style="{StaticResource ZoxButtonPrimary}"
+                 Click="OnPost" Height="36" MinWidth="110" />
+    </Grid>
+  </Grid>
+</ui:FluentWindow>
