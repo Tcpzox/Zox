@@ -91,19 +91,46 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = "${{ github.ref_name }}"
+          $version = "${{ steps.version.outputs.value }}"
           $assets = @(
             "dist/Zox.exe",
             "dist/Zox-standalone.exe",
             "dist/Zox-Setup.exe",
             "dist/SHA256SUMS.txt"
           )
+
+          # Use the matching section of RELEASE_NOTES.md as the release body.
+          # The file is the changelog players read; auto-generated notes only
+          # list commit titles.
+          $notesFile = "dist/release-notes.md"
+          $lines = Get-Content RELEASE_NOTES.md
+          $start = -1
+          for ($i = 0; $i -lt $lines.Count; $i++) {
+            if ($lines[$i] -match "^##\s+$([regex]::Escape($version))(\s|$)") { $start = $i; break }
+          }
+          if ($start -ge 0) {
+            $body = @()
+            for ($i = $start; $i -lt $lines.Count; $i++) {
+              if ($i -gt $start -and $lines[$i] -match '^##\s') { break }
+              $body += $lines[$i]
+            }
+            $body | Set-Content $notesFile -Encoding utf8
+          }
+
           # A re-run of the same tag must not fail on "release already exists".
           gh release view $tag 2>$null
           if ($LASTEXITCODE -eq 0) {
             gh release upload $tag @assets --clobber
+            if (Test-Path $notesFile) {
+              gh release edit $tag --notes-file $notesFile
+            }
+          } elseif (Test-Path $notesFile) {
+            gh release create $tag @assets `
+              --title "Zox $version" `
+              --notes-file $notesFile
           } else {
             gh release create $tag @assets `
-              --title "Zox ${{ steps.version.outputs.value }}" `
+              --title "Zox $version" `
               --generate-notes
           }
           if ($LASTEXITCODE -ne 0) { throw "gh release failed (exit $LASTEXITCODE)" }
