@@ -63,10 +63,10 @@ try {
   const taken = await call("POST", "/identities/claim", { body: { username: username.toUpperCase() } });
   check("claim case-insensitive conflict", taken.status === 409 && taken.data?.error === "name_taken");
 
-  // Bad flag name is rejected
+  // Bad flag name is rejected (a bare prefix with no name after it)
   const badFlags = await call("POST", "/posts", {
     token,
-    body: { title: "Bad", tags: ["fps"], flags: { NotAFlag: "true" } },
+    body: { title: "Bad", tags: ["fps"], flags: { FFlag: "true" } },
   });
   check("flag prefix validation", badFlags.status === 400 && badFlags.data?.error === "bad_flags");
 

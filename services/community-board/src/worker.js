@@ -240,6 +240,16 @@ function parseTags(raw) {
   return { tags };
 }
 
+// Neutral prefix for a bare name, picked from its value. Mirrors
+// FlagTypes.PrefixForType in the app.
+function prefixForValue(text) {
+  const s = text.trim();
+  if (/^(true|false)$/i.test(s)) return "FFlag";
+  if (/^-?\d+$/.test(s)) return "FInt";
+  if (/^-?(\d+\.\d*|\.\d+)$/.test(s)) return "FFloat";
+  return "FString";
+}
+
 function parseFlags(raw) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return { error: "Flags must be an object of name to value." };
@@ -251,12 +261,6 @@ function parseFlags(raw) {
   const map = {};
   for (const name of names) {
     if (!FLAG_NAME_RE.test(name)) return { error: `Bad flag name: ${name.slice(0, 40)}` };
-    if (!FLAG_PREFIXES.some((p) => name.startsWith(p))) {
-      return { error: `Flag name has no Roblox prefix: ${name.slice(0, 40)}` };
-    }
-    if (!FLAG_PREFIXES.some((p) => name.startsWith(p) && name.length > p.length)) {
-      return { error: `Flag name needs a name after its prefix: ${name.slice(0, 40)}` };
-    }
     const v = raw[name];
     let text;
     if (typeof v === "string") text = v;
@@ -266,7 +270,18 @@ function parseFlags(raw) {
     if (text.length > MAX_VALUE_TEXT) {
       return { error: `Value too long for ${name.slice(0, 40)}` };
     }
-    map[name] = text;
+    // Older app builds can send a bare name. Give it the prefix its value
+    // implies instead of asking the poster to know one.
+    const fixed = FLAG_PREFIXES.some((p) => name.startsWith(p))
+      ? name
+      : prefixForValue(text) + name;
+    if (!FLAG_PREFIXES.some((p) => fixed.startsWith(p) && fixed.length > p.length)) {
+      return { error: `Flag name needs a name after its prefix: ${fixed.slice(0, 40)}` };
+    }
+    if (fixed.length > 100) {
+      return { error: `Bad flag name: ${fixed.slice(0, 40)}` };
+    }
+    map[fixed] = text;
   }
 
   const serialized = JSON.stringify(map);

@@ -202,12 +202,16 @@ public partial class CommunityPostDialog : FluentWindow
         PastePanel.Visibility = tag == "paste" ? Visibility.Visible : Visibility.Collapsed;
 
         var (entries, note) = ReadSource(tag);
-        if (entries.Count > 0)
+        var prepared = CommunityFlagLists.PrepareForPosting(entries);
+        string fixes = prepared.DescribeFixes();
+        string extra = string.Join(" ", new[] { note, fixes }.Where(s => s.Length > 0));
+        int count = prepared.Flags.Count;
+        if (count > 0)
         {
-            FlagPreviewLine.Text = $"{entries.Count:N0} flag(s) from {SourceLabel(tag)}." +
-                                   (note.Length > 0 ? " " + note : "");
+            FlagPreviewLine.Text = $"{count:N0} flag(s) from {SourceLabel(tag)}." +
+                                   (extra.Length > 0 ? " " + extra : "");
             if (tag == "paste")
-                FlagPreview.Text = $"{entries.Count:N0} flag(s) read." + (note.Length > 0 ? " " + note : "");
+                FlagPreview.Text = $"{count:N0} flag(s) read." + (extra.Length > 0 ? " " + extra : "");
         }
         else
         {
@@ -239,7 +243,7 @@ public partial class CommunityPostDialog : FluentWindow
 
         if (tag == "paste")
         {
-            var report = FlagsImporter.ParseWithReport(PasteBox.Text);
+            var report = FlagsImporter.ParseLenient(PasteBox.Text);
             string note = report.Fixes.Count > 0
                 ? $"({string.Join("; ", report.Fixes)})"
                 : "";
@@ -295,7 +299,7 @@ public partial class CommunityPostDialog : FluentWindow
         }
 
         var (entries, _) = ReadSource(tag);
-        var wire = CommunityFlagLists.ToWireFlags(entries);
+        var wire = CommunityFlagLists.PrepareForPosting(entries).Flags;
         var tags = CommunityTags.Ids
             .Where(id => _selectedTags.Contains(id))
             .ToList();

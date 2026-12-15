@@ -33,12 +33,22 @@ public static class FlagsImporter
         ParseWithReport(json).Entries;
 
     /// <summary>
+    /// Parse a flag list the way the Community post dialog accepts it:
+    /// <paramref name="allowBareNames"/> also reads plain-text lines whose name
+    /// has no Roblox prefix ("RenderTextureTotalBudgetCount=0"). The caller
+    /// adds the prefix from the value type before sending. Other import paths
+    /// keep the strict rule so a random text file does not become flags.
+    /// </summary>
+    public static ParseReport ParseLenient(string? text) =>
+        ParseWithReport(text, allowBareNames: true);
+
+    /// <summary>
     /// Parse a flag list, healing the half-JSON shapes people actually paste
     /// (see <see cref="FlagJsonSanitizer"/>). Strict JSON parses as-is; anything
     /// else is repaired first and every repair is reported so the UI can say
     /// what it did instead of answering "0 flags".
     /// </summary>
-    public static ParseReport ParseWithReport(string? json)
+    public static ParseReport ParseWithReport(string? json, bool allowBareNames = false)
     {
         if (string.IsNullOrWhiteSpace(json))
             return ParseReport.Empty;
@@ -51,7 +61,7 @@ public static class FlagsImporter
             // Plain text before the JSON sanitizer: a list of
             // "FFlagFoo=true" lines has no JSON in it to repair, and the
             // sanitizer would only mangle it.
-            var plain = ParsePlainText(json);
+            var plain = ParsePlainText(json, allowBareNames);
             if (plain.Count > 0)
             {
                 return new ParseReport(plain,
@@ -132,7 +142,7 @@ public static class FlagsImporter
     ///
     /// Lines whose name has no known prefix are skipped, not guessed at.
     /// </summary>
-    internal static List<FlagEntry> ParsePlainText(string text)
+    internal static List<FlagEntry> ParsePlainText(string text, bool allowBareNames = false)
     {
         var result = new List<FlagEntry>();
 
@@ -188,19 +198,33 @@ public static class FlagsImporter
                 }
             }
 
-            if (!FlagTypes.IsKnownFlagName(name))
+            if (allowBareNames)
+            {
+                // Lines copied out of a JSON object without its braces:
+                //   "FFlagFoo": "true",
+                name = Unquote(name.Trim().TrimEnd(',')).Trim();
+                value = Unquote(value.Trim().TrimEnd(',')).Trim();
+            }
+
+            bool known = FlagTypes.IsKnownFlagName(name);
+            if (!known && !allowBareNames)
                 continue;
 
-            value = Unquote(value);
+            if (!allowBareNames)
+                value = Unquote(value);
             string? declared = FlagTypes.TypeForName(name);
 
             if (value.Length == 0)
             {
                 // A bool's only sensible empty form is "on"; int and float
                 // have no default worth inventing, and an empty string is a
-                // real value for the string families.
-                if (declared == "bool")
+                // real value for the string families. A bare name stands for
+                // an on switch.
+                if (declared == "bool" || (!known && allowBareNames))
+                {
                     value = "true";
+                    declared ??= "bool";
+                }
                 else if (declared != "string")
                     continue;
             }

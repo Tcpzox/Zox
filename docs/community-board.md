@@ -53,8 +53,12 @@ Limits:
 - `description`: 0–200 characters.
 - `flags`: no count limit in the app. The server keeps one large safety cap (5 MB per post, 20,000 flags) only to stop an upload from filling storage.
 - Every flag name must start with a real Roblox prefix (`FFlag`, `DFFlag`,
-  `FInt`, `DFInt`, `FString`, `DFString`, …) — the same rule
-  `FlagsImporter` uses for plain-text lines.
+  `FInt`, `DFInt`, `FString`, `DFString`, …). When a person posts a bare name
+  (for example `RenderTextureTotalBudgetCount`), the app adds the prefix from
+  the flag type or value (`FFlag` bool, `FInt` int, `FFloat` float, `FString`
+  text) before sending. The server does the same for older app builds, so a
+  poster never has to know a prefix. A name that is only a prefix (`FFlag`)
+  is still rejected.
 - Duplicate names are rejected, not merged.
 - Bad posts are rejected with a clear reason, never silently trimmed.
 

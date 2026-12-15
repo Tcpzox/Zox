@@ -9,6 +9,31 @@ Not affiliated with Roblox Corporation.
 ---
 
 
+## 0.1.7 — posting flags without a prefix
+
+### Posting a list is easier
+
+**Bare flag names are fixed for you when you post.** A flag without a Roblox
+prefix (for example `RenderTextureTotalBudgetCount`) now gets the right prefix
+automatically: `FFlag` for on/off flags, `FInt` for whole numbers, `FFloat`
+for decimals and `FString` for text. You do not need to know or type prefixes.
+
+**Pasting is more forgiving.** The Post a list dialog reads plain lines
+(`Name=value`, `Name value`, or a bare `FFlagFoo` that means on), JSON with or
+without braces, quoted `"FFlagFoo": "true",` lines and comma-separated
+objects. Spaces inside a name and a lowercase prefix (`fflagFoo`) are cleaned
+up.
+
+**The preview says what changed.** Before you post, the dialog shows notes
+such as "added prefix FInt to RenderTextureTotalBudgetCount".
+
+**The board accepts bare names too.** The server adds the same prefix for
+older app versions, so a post from 0.1.6 also works.
+
+
+---
+
+
 ## 0.1.6 — community flags board, a quieter background and a core-parking fix
 
 ### Community flags board

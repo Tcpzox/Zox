@@ -139,6 +139,14 @@ public static partial class CommunityRules
     }
 }
 
+/// <summary>A wire flag map plus the repairs made while preparing it.</summary>
+public sealed record CommunityPostFlags(Dictionary<string, string> Flags, List<string> Fixes)
+{
+    public string DescribeFixes() => Fixes.Count == 0
+        ? ""
+        : $"({string.Join("; ", Fixes.Take(3))}{(Fixes.Count > 3 ? $"; +{Fixes.Count - 3} more" : "")})";
+}
+
 /// <summary>
 /// Conversions between the app's flag entries and the board's wire shape
 /// (a plain <c>{"FFlagFoo": "true"}</c> map, the same shape as a preset file).
@@ -165,6 +173,51 @@ public static class CommunityFlagLists
         }
 
         return map;
+    }
+
+    /// <summary>
+    /// Prepares a flag list for a post: every name gets a real Roblox prefix
+    /// (a bare name like <c>RenderTextureTotalBudgetCount</c> becomes
+    /// <c>FIntRenderTextureTotalBudgetCount</c>, picked from the flag type or
+    /// value), spaces in a name are dropped, and repeated names keep the first
+    /// value. <see cref="CommunityPostFlags.Fixes"/> says what changed.
+    /// </summary>
+    public static CommunityPostFlags PrepareForPosting(IEnumerable<FlagEntry> entries)
+    {
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var fixes = new List<string>();
+
+        foreach (var entry in entries ?? [])
+        {
+            if (entry is null || string.IsNullOrWhiteSpace(entry.Name))
+                continue;
+
+            string original = entry.Name.Trim();
+            string value = entry.Value ?? "";
+            string name = FlagTypes.EnsurePrefix(original, entry.Type, value);
+            if (name.Length == 0)
+                continue;
+
+            if (!string.Equals(name, original, StringComparison.Ordinal))
+            {
+                string compact = new string(original.Where(c => !char.IsWhiteSpace(c)).ToArray());
+                string added = name.Length > compact.Length ? name[..(name.Length - compact.Length)] : "";
+                bool hadPrefix = FlagTypes.Prefixes.Any(
+                    p => original.StartsWith(p, StringComparison.OrdinalIgnoreCase));
+                string note = hadPrefix
+                    ? $"wrote {original} as {name}"
+                    : $"added prefix {added} to {original}";
+                if (!fixes.Contains(note))
+                    fixes.Add(note);
+            }
+
+            if (!seen.Add(name))
+                continue;
+            map[name] = value;
+        }
+
+        return new CommunityPostFlags(map, fixes);
     }
 
     public static List<FlagEntry> ToFlagEntries(IReadOnlyDictionary<string, string>? flags)

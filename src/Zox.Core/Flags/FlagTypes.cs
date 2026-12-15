@@ -68,6 +68,59 @@ public static class FlagTypes
     /// <summary>True when the name carries a prefix Roblox actually reads.</summary>
     public static bool IsKnownFlagName(string? name) => TypeForName(name) is not null;
 
+    /// <summary>
+    /// The neutral prefix for a value type, used when a flag name has no
+    /// prefix: FFlag for bool, FInt for int, FFloat for float, FString for text.
+    /// </summary>
+    public static string PrefixForType(string? type, string? value)
+    {
+        string t = (type ?? "").Trim().ToLowerInvariant();
+        if (t is not ("bool" or "int" or "float" or "string"))
+            t = InferType(value);
+        return t switch
+        {
+            "bool" => "FFlag",
+            "int" => "FInt",
+            "float" => "FFloat",
+            _ => "FString",
+        };
+    }
+
+    /// <summary>
+    /// Give a flag name a real Roblox prefix when it has none, so a person can
+    /// paste or post a bare name like <c>RenderTextureTotalBudgetCount</c>
+    /// without knowing which prefix to use. Spaces inside the name are dropped.
+    /// A name that already has a prefix keeps it (a lowercase prefix is
+    /// corrected to its canonical spelling). A bare prefix alone ("FFlag") is
+    /// left as-is so validation can still reject it.
+    /// </summary>
+    public static string EnsurePrefix(string? name, string? type, string? value)
+    {
+        string trimmed = (name ?? "").Trim();
+        if (trimmed.Length == 0)
+            return "";
+
+        string compact = new string(trimmed.Where(c => !char.IsWhiteSpace(c)).ToArray());
+        if (compact.Length == 0)
+            return "";
+
+        foreach (string p in Prefixes)
+        {
+            if (compact.StartsWith(p, StringComparison.Ordinal))
+                return compact;
+        }
+
+        foreach (string p in Prefixes)
+        {
+            if (string.Equals(compact, p, StringComparison.OrdinalIgnoreCase))
+                return compact;
+            if (compact.StartsWith(p, StringComparison.OrdinalIgnoreCase))
+                return p + compact[p.Length..];
+        }
+
+        return PrefixForType(type, value) + compact;
+    }
+
     /// <summary>Guess "bool" / "int" / "float" / "string" from a value string.</summary>
     public static string InferType(string? value)
     {

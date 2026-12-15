@@ -183,6 +183,49 @@ public class CommunityRulesTests
     }
 
     [Fact]
+    public void PrepareForPosting_adds_missing_prefixes_and_cleans_names()
+    {
+        var entries = new List<FlagEntry>
+        {
+            new("RenderTextureTotalBudgetCount", "0", "int"),
+            new("SomeToggle", "true"),
+            new("SomeFloat", "1.5"),
+            new("SomeText", "abc"),
+            new("fflaglower", "true"),
+            new("FFlagGood", "true"),
+            new("With Space", "1"),
+        };
+
+        var prepared = CommunityFlagLists.PrepareForPosting(entries);
+
+        Assert.Equal("0", prepared.Flags["FIntRenderTextureTotalBudgetCount"]);
+        Assert.Equal("true", prepared.Flags["FFlagSomeToggle"]);
+        Assert.Equal("1.5", prepared.Flags["FFloatSomeFloat"]);
+        Assert.Equal("abc", prepared.Flags["FStringSomeText"]);
+        Assert.Equal("true", prepared.Flags["FFlaglower"]);
+        Assert.Equal("true", prepared.Flags["FFlagGood"]);
+        Assert.Equal("1", prepared.Flags["FIntWithSpace"]);
+        Assert.Null(CommunityRules.FlagsError(prepared.Flags));
+        Assert.Contains("added prefix FInt to RenderTextureTotalBudgetCount", prepared.Fixes);
+    }
+
+    [Fact]
+    public void Lenient_paste_reads_bare_names_and_brace_less_json()
+    {
+        var lines = FlagsImporter.ParseLenient(
+            "RenderTextureTotalBudgetCount=0\nFFlagFoo=true\nSomeFlag\n");
+        Assert.Equal(3, lines.Entries.Count);
+        Assert.Contains(lines.Entries, e => e.Name == "RenderTextureTotalBudgetCount" && e.Value == "0");
+        Assert.Contains(lines.Entries, e => e.Name == "SomeFlag" && e.Value == "true");
+
+        var jsonLines = FlagsImporter.ParseLenient(
+            "\"DFIntBar\": \"60\",\n\"Baz\": true,\n\"Old\": \"x\"");
+        Assert.Equal(3, jsonLines.Entries.Count);
+        Assert.Contains(jsonLines.Entries, e => e.Name == "DFIntBar" && e.Value == "60");
+        Assert.Contains(jsonLines.Entries, e => e.Name == "Baz" && e.Value == "true");
+    }
+
+    [Fact]
     public void ToFlagEntries_of_null_is_empty()
     {
         Assert.Empty(CommunityFlagLists.ToFlagEntries(null));
