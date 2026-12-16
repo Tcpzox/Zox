@@ -185,6 +185,265 @@ public partial class MainWindow : FluentWindow
     private static string AppVersion =>
         Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "0.0.0";
 
+    // ------------------------------------------------------- feature search
+
+    /// <summary>One hit in the global feature/option search.</summary>
+    private sealed record SearchEntry(
+        string Title, string Subtitle, string Tag,
+        string? Find = null, bool RobloxTab = false, string? Keywords = null);
+
+    /// <summary>Result waiting for its page to finish navigating, then scrolled to.</summary>
+    private SearchEntry? _pendingFindEntry;
+
+    /// <summary>Curated index of pages and the options users look for by name.</summary>
+    private static readonly List<SearchEntry> SearchCatalog = BuildSearchCatalog();
+
+    private static List<SearchEntry> BuildSearchCatalog()
+    {
+        var list = new List<SearchEntry>
+        {
+            // Pages
+            new("Overview", "Status, quick actions and what Zox is doing", "Overview", Keywords: "home start dashboard status"),
+            new("Flag Manager", "Import, edit, inject and undo your flag list", "FastFlags", Keywords: "flags inject list undo import"),
+            new("Fast Flags", "Local ClientAppSettings flags without injection", "FlagEditor", Keywords: "clientappsettings launch flags"),
+            new("Offsets", "Update or dump the flag and struct offset tables", "Offsets", Keywords: "dump struct table"),
+            new("Blacklist", "Flags Zox must never write", "Blacklist", Keywords: "skip blocked"),
+            new("Presets", "Save and load flag sets", "Presets", Keywords: "profile sets"),
+            new("Community", "Shared flag lists and struct offsets", "Community", Keywords: "board posts share"),
+            new("Listfix", "Clean and repair a flag list", "ListFix", Keywords: "list fix repair clean"),
+            new("Tweaks", "Windows tweaks, one toggle each", "Tweaks", Keywords: "windows performance privacy"),
+            new("Device", "Roblox installation and device details", "Device", Keywords: "roblox install"),
+            new("Unfair", "Movement, aimbot, ESP, freeze, noclip and network tools", "Unfair", Keywords: "cheats aimbot esp noclip freeze snap tap"),
+            new("Logs", "What Zox has been doing; copy, clear or open the log", "Logs", Keywords: "errors diagnostics"),
+            new("Updates", "Check for and install Zox updates", "Updates", Keywords: "update version github"),
+            new("Settings", "Engine, offsets, launch, appearance and community options", "Settings", Keywords: "options preferences"),
+            new("About", "Version, links and credits", "About", Keywords: "info donate"),
+
+            // Settings - Zox tab
+            new("Verify writes", "Re-read and repair every value after writing", "Settings", "Verify writes", Keywords: "engine retry"),
+            new("VPEX bypass", "Write through protected memory when needed", "Settings", "VPEX bypass", Keywords: "engine protection"),
+            new("Fuzzy offsets", "Allow partial flag-name matches", "Settings", "Fuzzy offsets", Keywords: "engine match"),
+            new("Inject automatically", "Inject when Roblox starts", "Settings", "Inject automatically", Keywords: "auto inject start"),
+            new("Batch size", "How many writes go out in one batch", "Settings", "Batch size", Keywords: "delay pace"),
+            new("Offset source", "Where Update Offsets fetches from", "Settings", "Offset source", Keywords: "offsets table source"),
+            new("Match my Roblox version", "Prefer the table for the installed build", "Settings", "Match my Roblox version", Keywords: "offsets version"),
+            new("Custom table URL", "Use your own offset table address", "Settings", "Custom table URL", Keywords: "offsets url"),
+            new("Current table", "Show and refresh the loaded offset table", "Settings", "Current table", Keywords: "offsets refresh"),
+            new("Keep re-asserting", "Rewrite flags Roblox changed back", "Settings", "Keep re-asserting", Keywords: "reassert verify"),
+            new("Re-assert forever", "Keep re-asserting until Undo", "Settings", "Re-assert forever", Keywords: "reassert"),
+            new("Re-assert interval", "Time between re-assert checks", "Settings", "Re-assert interval", Keywords: "reassert ms"),
+            new("FPS uncap", "Remove Roblox's 60 FPS cap", "Settings", "FPS uncap", Keywords: "fps performance framerate"),
+            new("Target FPS", "FPS value written to GlobalBasicSettings", "Settings", "Target FPS", Keywords: "fps framerate cap"),
+            new("Discord Rich Presence", "Show Zox and play time on Discord", "Settings", "Discord Rich Presence", Keywords: "discord status"),
+            new("Discord application ID", "Your own Discord app id", "Settings", "Discord application ID", Keywords: "discord presence"),
+            new("Roblox play time", "Track how long you play", "Settings", "Roblox play time", Keywords: "playtime"),
+            new("Roblox installation", "Pick the install Launch uses", "Settings", "Roblox installation", Keywords: "launch path"),
+            new("Apply flags on launch", "Write ClientAppSettings before launch", "Settings", "Apply flags on launch", Keywords: "launch fflags"),
+            new("Auto mini mode after launch", "Shrink Zox when Roblox starts", "Settings", "Auto mini mode after launch", Keywords: "launch mini"),
+            new("Auto close after launch", "Hide Zox to the tray when Roblox starts", "Settings", "Auto close after launch", Keywords: "launch tray"),
+            new("Tray icon", "Show the Zox icon in the notification area", "Settings", "Tray icon", Keywords: "background tray"),
+            new("Roblox priority", "Set the Roblox process priority", "Settings", "Roblox priority", Keywords: "launch performance"),
+            new("Roblox channel", "Roblox release channel", "Settings", "Roblox channel", Keywords: "launch stable"),
+            new("Clean Roblox cache", "Remove the Roblox cache folder", "Settings", "Clean Roblox cache", Keywords: "cleaner cache"),
+            new("Zox logs", "Log options", "Settings", "Zox logs", Keywords: "logs cleaner"),
+            new("Background", "Pure black or custom artwork", "Settings", "Background", Keywords: "appearance theme image"),
+            new("Artwork", "Choose a background image", "Settings", "Artwork", Keywords: "appearance image wallpaper"),
+            new("Image opacity", "How strong the artwork shows", "Settings", "Image opacity", Keywords: "appearance opacity"),
+            new("Image blur", "Blur the artwork only", "Settings", "Image blur", Keywords: "appearance blur"),
+            new("Overlay tint", "Colour over the artwork", "Settings", "Overlay tint", Keywords: "appearance colour color tint"),
+            new("Tint strength", "How strong the overlay tint is", "Settings", "Tint strength", Keywords: "appearance tint opacity"),
+            new("Reset appearance", "Put appearance controls back to defaults", "Settings", "Reset appearance", Keywords: "appearance default reset"),
+            new("Log lines to show", "What the Logs page opens with", "Settings", "Log lines to show", Keywords: "logs filter"),
+            new("Animations", "Page and window motion", "Settings", "Animations", Keywords: "motion"),
+            new("Transition time", "How long a page takes to settle", "Settings", "Transition time", Keywords: "motion speed"),
+            new("Notifications", "Small corner card after an action", "Settings", "Notifications", Keywords: "toasts"),
+            new("Stream mode", "Hide paths and internal details", "Settings", "Stream mode", Keywords: "privacy stream"),
+            new("Board address", "Community board URL", "Settings", "Board address", Keywords: "community board url"),
+            new("Admin key", "Owner key for community tools", "Settings", "Admin key", Keywords: "community owner"),
+
+            // Settings - Roblox tab
+            new("Texture detail (NVIDIA)", "LOD bias slider and Default / Apply buttons", "Settings", "Texture detail (NVIDIA)", RobloxTab: true, Keywords: "nvidia texture blurry sharp lod"),
+            new("Default texture detail", "Set NVIDIA texture detail back to default", "Settings", "Texture detail (NVIDIA)", RobloxTab: true, Keywords: "nvidia reset default"),
+
+            // Unfair
+            new("Snap Tap", "Priority key groups", "Unfair", "Snap Tap", Keywords: "movement keys"),
+            new("Auto clicker", "Automatic clicking with a hotkey", "Unfair", "Auto clicker", Keywords: "clicker cps"),
+            new("Key macro", "Record and replay keys", "Unfair", "Key macro", Keywords: "macro keys"),
+            new("Noclip", "Walk through walls", "Unfair", "Noclip", Keywords: "cheat noclip"),
+            new("Freeze Roblox", "Pause the Roblox process", "Unfair", "Freeze Roblox", Keywords: "freeze cheat"),
+            new("Aimbot", "Aim assist with hotkey and smoothing", "Unfair", "Aimbot", Keywords: "cheat aim"),
+            new("ESP", "Player boxes through walls", "Unfair", "ESP", Keywords: "cheat esp boxes"),
+            new("Field of view", "Camera FOV", "Unfair", "Field of view", Keywords: "camera fov"),
+            new("Walk speed", "Change walk speed", "Unfair", "Walk speed", Keywords: "movement speed"),
+            new("Jump power", "Change jump strength", "Unfair", "Jump power", Keywords: "movement jump"),
+            new("Lag switch", "Burst firewall block for Roblox", "Unfair", "Lag switch", Keywords: "network lag firewall"),
+            new("Flags without memory", "Write flags via client settings instead", "Unfair", "Flags without memory", Keywords: "launch flags"),
+
+            // Offsets page actions
+            new("Update flag offsets", "Fetch the flag offset table", "Offsets", Keywords: "offsets flag update"),
+            new("Update struct offsets", "Fetch the struct offset table for your build", "Offsets", Keywords: "offsets struct update"),
+            new("Dump locally", "Scan the running Roblox client for struct offsets", "Offsets", Keywords: "offsets dump struct"),
+
+            // Logs page actions
+            new("Copy diagnostics", "Copy versions, offset tables and last log lines", "Logs", Keywords: "logs report bug copy"),
+            new("Clear log", "Clear the in-memory and today's log file", "Logs", Keywords: "logs clear"),
+
+            // Updates
+            new("Automatic updates", "Check for and install updates on start", "Updates", "Automatic updates", Keywords: "update auto"),
+        };
+        return list;
+    }
+
+    private void OnWindowPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.K && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            GlobalSearchBox.Focus();
+            GlobalSearchBox.SelectAll();
+            e.Handled = true;
+        }
+    }
+
+    private void OnSearchTextChanged(object sender, TextChangedEventArgs e)
+    {
+        string q = GlobalSearchBox.Text.Trim();
+        SearchPlaceholder.Visibility = q.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        if (q.Length == 0)
+        {
+            SearchResultsPanel.Visibility = Visibility.Collapsed;
+            SearchResultsList.ItemsSource = null;
+            return;
+        }
+
+        string[] tokens = q.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var matches = SearchCatalog
+            .Where(entry => tokens.All(t => MatchesSearch(entry, t)))
+            .OrderBy(entry => entry.Title.StartsWith(q, StringComparison.OrdinalIgnoreCase) ? 0
+                : entry.Title.Contains(q, StringComparison.OrdinalIgnoreCase) ? 1 : 2)
+            .Take(12)
+            .ToList();
+
+        SearchResultsList.ItemsSource = matches;
+        SearchEmpty.Visibility = matches.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        SearchResultsPanel.Visibility = Visibility.Visible;
+        SearchResultsList.SelectedIndex = matches.Count > 0 ? 0 : -1;
+    }
+
+    private static bool MatchesSearch(SearchEntry entry, string token) =>
+        entry.Title.Contains(token, StringComparison.OrdinalIgnoreCase)
+        || entry.Subtitle.Contains(token, StringComparison.OrdinalIgnoreCase)
+        || (entry.Keywords?.Contains(token, StringComparison.OrdinalIgnoreCase) ?? false);
+
+    private void OnSearchKeyDown(object sender, KeyEventArgs e)
+    {
+        int count = SearchResultsList.Items.Count;
+        if (e.Key == Key.Down && count > 0)
+        {
+            int next = Math.Min(count - 1, SearchResultsList.SelectedIndex + 1);
+            SearchResultsList.SelectedIndex = next;
+            SearchResultsList.ScrollIntoView(SearchResultsList.SelectedItem);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Up && count > 0)
+        {
+            int prev = Math.Max(0, SearchResultsList.SelectedIndex - 1);
+            SearchResultsList.SelectedIndex = prev;
+            SearchResultsList.ScrollIntoView(SearchResultsList.SelectedItem);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Enter && count > 0)
+        {
+            if ((SearchResultsList.SelectedItem as SearchEntry
+                 ?? SearchResultsList.Items[0] as SearchEntry) is { } pick)
+                OpenSearchEntry(pick);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape)
+        {
+            CloseSearch();
+            e.Handled = true;
+        }
+    }
+
+    private void OnSearchResultClick(object sender, MouseButtonEventArgs e)
+    {
+        var container = ItemsControl.ContainerFromElement(
+            SearchResultsList, e.OriginalSource as DependencyObject) as ListBoxItem;
+        if (container?.DataContext is SearchEntry entry)
+        {
+            OpenSearchEntry(entry);
+            e.Handled = true;
+        }
+    }
+
+    private void OnSearchLostFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        // Clicking a result moves focus to the list; do not close before the
+        // click lands.
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, () =>
+        {
+            if (!GlobalSearchBox.IsKeyboardFocusWithin
+                && !SearchResultsList.IsKeyboardFocusWithin)
+                CloseSearch();
+        });
+    }
+
+    private void CloseSearch()
+    {
+        SearchResultsPanel.Visibility = Visibility.Collapsed;
+        if (GlobalSearchBox.Text.Length > 0)
+            GlobalSearchBox.Text = "";
+        SearchPlaceholder.Visibility = Visibility.Visible;
+    }
+
+    private void OpenSearchEntry(SearchEntry entry)
+    {
+        CloseSearch();
+        _pendingFindEntry = entry;
+
+        if (entry.Tag == _currentTag && ContentFrame.Content is FrameworkElement current)
+        {
+            ApplyPendingFind(current);
+            return;
+        }
+
+        GoToPage(entry.Tag);
+    }
+
+    private void ApplyPendingFind(FrameworkElement page)
+    {
+        SearchEntry? entry = _pendingFindEntry;
+        _pendingFindEntry = null;
+        if (entry is null)
+            return;
+
+        if (page is SettingsPage settings)
+        {
+            settings.FindOption(entry.Find ?? entry.Title, entry.RobloxTab);
+            return;
+        }
+
+        if (!string.IsNullOrEmpty(entry.Find))
+            ScrollToLabel(page, entry.Find);
+    }
+
+    private void ScrollToLabel(DependencyObject root, string label)
+    {
+        int count = VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < count; i++)
+        {
+            DependencyObject child = VisualTreeHelper.GetChild(root, i);
+            if (child is System.Windows.Controls.TextBlock tb
+                && tb.Text.Contains(label, StringComparison.OrdinalIgnoreCase))
+            {
+                tb.BringIntoView();
+                return;
+            }
+            ScrollToLabel(child, label);
+        }
+    }
+
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         // The manager is a foreground window: undo mini mode's process-wide
@@ -367,7 +626,12 @@ public partial class MainWindow : FluentWindow
 
         // every page fades and rises into place as it arrives
         if (e.Content is FrameworkElement arriving)
+        {
             Motion.Enter(arriving, delayMs: 0, rise: 12);
+            if (_pendingFindEntry is not null)
+                Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded,
+                    () => ApplyPendingFind(arriving));
+        }
 
         // A Frame keeps a journal of the pages it has shown — up to ten of them,
         // fully realised, DataGrids and handlers and all. Measured: the manager

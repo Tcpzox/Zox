@@ -12,6 +12,7 @@
                  Background="{StaticResource SurfaceBase}"
                  FontFamily="{StaticResource ZoxFontUi}"
                  UseLayoutRounding="True"
+                 PreviewKeyDown="OnWindowPreviewKeyDown"
                  SnapsToDevicePixels="True"
                  TextOptions.TextFormattingMode="Ideal"
                  TextOptions.TextRenderingMode="ClearType">
@@ -31,6 +32,40 @@
     <SolidColorBrush x:Key="NavigationViewDefaultPaneBackground" Color="Transparent" />
     <SolidColorBrush x:Key="NavigationViewExpandedPaneBackground" Color="Transparent" />
     <SolidColorBrush x:Key="NavigationViewPaneBackground" Color="Transparent" />
+
+    <!-- Global feature search results. Own template so the stock light
+         ListBoxItem hover/selection colours never show on the dark shell. -->
+    <Style x:Key="SearchResultListStyle" TargetType="ListBox">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+    </Style>
+    <Style x:Key="SearchResultItemStyle" TargetType="ListBoxItem">
+      <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Padding" Value="10,7" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ListBoxItem">
+            <Border x:Name="Bg" Background="Transparent" CornerRadius="6"
+                    Padding="{TemplateBinding Padding}">
+              <ContentPresenter />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bg" Property="Background" Value="#14FFFFFF" />
+              </Trigger>
+              <Trigger Property="IsSelected" Value="True">
+                <Setter TargetName="Bg" Property="Background" Value="#1FFFFFFF" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
   </Window.Resources>
 
   <!-- Base layer: solid black under everything. Pure mode leaves the image and
@@ -73,6 +108,31 @@
           Data="{StaticResource ZoxWordmarkGeometry}"
           Fill="{StaticResource TextPrimary}"
           Height="16" Stretch="Uniform" IsHitTestVisible="False" />
+
+    <!-- Feature search: finds PAGES and OPTIONS (not flags). Sits in the
+         title bar clear of the caption buttons; results drop below it. -->
+    <Border Grid.Row="0" Panel.ZIndex="20"
+            HorizontalAlignment="Right" VerticalAlignment="Center"
+            Width="300" Height="30" Margin="0,0,156,0"
+            CornerRadius="8" Background="#14FFFFFF"
+            BorderBrush="{StaticResource CardBorder}" BorderThickness="1">
+      <Grid>
+        <TextBlock x:Name="SearchPlaceholder"
+                   Text="Search features and options  (Ctrl+K)"
+                   Margin="12,0,8,0" VerticalAlignment="Center"
+                   FontSize="12" Foreground="{StaticResource TextSecondary}"
+                   IsHitTestVisible="False" />
+        <TextBox x:Name="GlobalSearchBox"
+                 Margin="6,0" Background="Transparent" BorderThickness="0"
+                 Foreground="{StaticResource TextPrimary}"
+                 CaretBrush="{StaticResource TextPrimary}"
+                 FontSize="12" VerticalContentAlignment="Center"
+                 TextChanged="OnSearchTextChanged"
+                 PreviewKeyDown="OnSearchKeyDown"
+                 LostKeyboardFocus="OnSearchLostFocus"
+                 ToolTip="Search Zox features and options (Ctrl+K)" />
+      </Grid>
+    </Border>
 
     <!-- Rail backing, no divider: the rail and the page are one canvas. Width is
          218, not the 208 pane width, because the navigation template's content
@@ -256,6 +316,38 @@
         </Grid>
       </ui:NavigationView.ContentOverlay>
     </ui:NavigationView>
+
+    <!-- Search results drop under the title-bar box, above the page. -->
+    <Border x:Name="SearchResultsPanel" Grid.Row="1" Panel.ZIndex="35"
+            Visibility="Collapsed"
+            HorizontalAlignment="Right" VerticalAlignment="Top"
+            Width="380" MaxHeight="420" Margin="0,6,156,0"
+            Style="{StaticResource ZoxCardElevated}" Padding="6">
+      <Grid>
+        <ListBox x:Name="SearchResultsList"
+                 Style="{StaticResource SearchResultListStyle}"
+                 ItemContainerStyle="{StaticResource SearchResultItemStyle}"
+                 PreviewMouseLeftButtonUp="OnSearchResultClick">
+          <ListBox.ItemTemplate>
+            <DataTemplate>
+              <StackPanel>
+                <TextBlock Text="{Binding Title}"
+                           Foreground="{StaticResource TextPrimary}"
+                           FontSize="13" FontWeight="SemiBold" />
+                <TextBlock Text="{Binding Subtitle}"
+                           Foreground="{StaticResource TextSecondary}"
+                           FontSize="11" Margin="0,1,0,0"
+                           TextTrimming="CharacterEllipsis" />
+              </StackPanel>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+        <TextBlock x:Name="SearchEmpty" Visibility="Collapsed"
+                   Text="No matching feature or option."
+                   Margin="12,10" FontSize="12"
+                   Foreground="{StaticResource TextSecondary}" />
+      </Grid>
+    </Border>
 
     <!-- Toasts ride above every region, inset clear of the 60px command bar. -->
     <app:ToastHost x:Name="Toasts" Grid.RowSpan="2" Panel.ZIndex="40"

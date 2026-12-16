@@ -150,10 +150,11 @@ public partial class SettingsPage : UserControl
     /// the shell uses for its one primary action, so the active tab reads as a
     /// selection rather than as a second button.
     /// </summary>
-    private void OnSettingsTab(object sender, RoutedEventArgs e)
-    {
-        bool roblox = (sender as FrameworkElement)?.Tag as string == "roblox";
+    private void OnSettingsTab(object sender, RoutedEventArgs e) =>
+        ShowTab((sender as FrameworkElement)?.Tag as string == "roblox");
 
+    private void ShowTab(bool roblox)
+    {
         var visible = roblox ? Visibility.Collapsed : Visibility.Visible;
         var hidden = roblox ? Visibility.Visible : Visibility.Collapsed;
 
@@ -164,6 +165,39 @@ public partial class SettingsPage : UserControl
 
         ZoxTabButton.Style = (Style)FindResource(roblox ? "ZoxButtonGhost" : "ZoxButtonPrimary");
         RobloxTabButton.Style = (Style)FindResource(roblox ? "ZoxButtonPrimary" : "ZoxButtonGhost");
+    }
+
+    /// <summary>
+    /// Jump to one named option from the global search: switch the correct
+    /// tab first, then scroll its label into view once layout has run.
+    /// </summary>
+    public void FindOption(string label, bool robloxTab)
+    {
+        ShowTab(robloxTab);
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+        {
+            DependencyObject start = robloxTab ? RobloxSettingsPanel : ZoxSettingsPanel;
+            TextBlock? hit = FindTextBlock(start, label);
+            if (!robloxTab)
+                hit ??= FindTextBlock(SettingsScroll, label);
+            hit?.BringIntoView();
+        });
+    }
+
+    private static TextBlock? FindTextBlock(DependencyObject root, string label)
+    {
+        int count = System.Windows.Media.VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < count; i++)
+        {
+            DependencyObject child = System.Windows.Media.VisualTreeHelper.GetChild(root, i);
+            if (child is TextBlock tb
+                && tb.Text.Contains(label, StringComparison.OrdinalIgnoreCase))
+                return tb;
+            TextBlock? deeper = FindTextBlock(child, label);
+            if (deeper is not null)
+                return deeper;
+        }
+        return null;
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
