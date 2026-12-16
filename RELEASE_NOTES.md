@@ -9,6 +9,74 @@ Not affiliated with Roblox Corporation.
 ---
 
 
+## 0.1.8 — local offset dumps, feature search and a steadier injector
+
+### Offsets tab
+
+**A new Offsets page.** It holds both tables Zox uses: flag offsets for
+injection and struct offsets for the Unfair tools. Each has an **Update** button.
+
+**Dump struct offsets locally.** Scan the running Roblox client for the struct
+table and save it as this build's cache. A good dump is also shared to the
+board automatically, so other Zox users on the same build get it first.
+
+**Dump flag offsets locally.** New **Dump flags** button scans Roblox memory for
+the flag names and writes the table for the current build. A good dump is
+applied, cached and uploaded to the board automatically. Other users on the same
+build download it first on their next offset update — no dump needed.
+
+### Find anything fast
+
+**Search box in the title bar.** Press **Ctrl+K** (or click it) and type a page
+or option name, for example "blur", "aimbot", "walk speed", "nvidia" or
+"toast". Results open the right page and scroll the option into view, switching
+the Settings tab when needed.
+
+### Appearance
+
+**Easier on the eyes.** The whole shell can now sit over your own artwork with a
+tint. Surfaces are transparent, the blur is softer by default (8 px, was 20), and
+text and cards stay sharp.
+
+**Overlay tint and strength.** Pick a hex tint colour and how strong it is.
+Both are saved when you leave the box.
+
+**Reset appearance.** One button puts artwork, opacity, blur, tint and tint
+strength back to defaults. Your Pure black / Image choice stays.
+
+### Flags and injection
+
+**Fewer false UNSAFE results.** The write guard no longer reads the next flag's
+bytes, accepts large current int values, accepts any finite float, and no
+longer blocks strings with non-zero neighbours. Two ticked aliases that point to
+the same address with the same value now report OK instead of a collision.
+
+**Reset NVIDIA texture detail.** Settings > Roblox > Texture detail has a
+**Default** button next to Apply. It moves the slider to 0 and restores the
+driver default.
+
+### Community and logs
+
+**Several saved usernames.** Zox can keep more than one community identity.
+Edit and delete use the matching name's token, and **My posts** shows posts from
+all saved names.
+
+**Copy diagnostics.** The Logs page has a **Copy diagnostics** button. It copies
+the app version, time, client build, both offset table versions and the last 200
+shown log lines.
+
+### Fixes
+
+- Settings text boxes commit when focus leaves them, instead of on every key.
+- The overlay tint preview saves even when the window closes while the box has
+  focus.
+- Offsets buttons disable together while an update or dump is running.
+- The identity file no longer writes empty legacy fields next to the new list.
+
+
+---
+
+
 ## 0.1.7 — posting flags without a prefix
 
 ### Posting a list is easier
