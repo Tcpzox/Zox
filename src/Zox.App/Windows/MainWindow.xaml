@@ -322,7 +322,8 @@
             Visibility="Collapsed"
             HorizontalAlignment="Right" VerticalAlignment="Top"
             Width="380" MaxHeight="420" Margin="0,6,156,0"
-            Style="{StaticResource ZoxCardElevated}" Padding="6">
+            Style="{StaticResource ZoxCardElevated}" Padding="6"
+            Background="#0E0E11" BorderBrush="{StaticResource CardBorderHover}" BorderThickness="1">
       <Grid>
         <ListBox x:Name="SearchResultsList"
                  Style="{StaticResource SearchResultListStyle}"
