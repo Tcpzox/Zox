@@ -55,6 +55,9 @@ public static class InjectionHost
     /// </summary>
     public static event Action? OffsetsUpdated;
 
+    /// <summary>Tell listeners the offset table was replaced locally.</summary>
+    public static void NotifyOffsetsUpdated() => OffsetsUpdated?.Invoke();
+
     /// <summary>The shared engine. Created on first use, never disposed.</summary>
     public static InjectionService Service
     {
@@ -161,6 +164,21 @@ public static class InjectionHost
     /// </summary>
     public static string[] ChosenOffsetUrls =>
         OffsetCatalog.UrlsFor(App.Settings.OffsetSource, App.Settings.CustomOffsetUrl);
+
+    /// <summary>
+    /// The fetch list for a build: the community flag table shared from another
+    /// user's local dump comes FIRST, then the source chosen in Settings. After
+    /// a Roblox update this is what lets one user's dump serve everyone else
+    /// while the normal mirrors are still stale.
+    /// </summary>
+    public static string[] OffsetUrlsFor(string clientVersion)
+    {
+        var urls = CommunityFlagOffsets.UrlsFor(
+            ChosenOffsetUrls, clientVersion, App.Settings.OffsetSource);
+        if (urls.Length > ChosenOffsetUrls.Length)
+            App.Log.Info($"offsets: trying the community flag table first for {clientVersion}");
+        return urls;
+    }
 
     /// <summary>
     /// Whether the client is up. Prefers the watcher's answer and falls back
@@ -277,7 +295,7 @@ public static class InjectionHost
             cts.CancelAfter(timeout ?? TimeSpan.FromSeconds(30));
 
             var (ok, message) = await Offsets.FetchAsync(force: true,
-                urls: ChosenOffsetUrls,
+                urls: OffsetUrlsFor(client),
                 clientVersion: App.Settings.PreferClientVersion ? client : null,
                 ct: cts.Token).ConfigureAwait(false);
 

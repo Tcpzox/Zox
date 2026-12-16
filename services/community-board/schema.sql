@@ -119,3 +119,15 @@ CREATE TABLE IF NOT EXISTS struct_offsets (
   uploads INTEGER NOT NULL DEFAULT 1,
   reporter_hash TEXT NOT NULL DEFAULT ''
 );
+
+-- Community-shared FastFlag offset tables, one row per Roblox build. Written
+-- by POST /offsets/flags/upload (any Zox user's local flag dump) so everyone
+-- else on the same build gets the table without dumping. Read back by
+-- GET /offsets/flags/<version> (first source the app's offset fetcher tries).
+CREATE TABLE IF NOT EXISTS flag_offsets (
+  version TEXT PRIMARY KEY,
+  offsets TEXT NOT NULL,
+  uploaded_at INTEGER NOT NULL,
+  uploads INTEGER NOT NULL DEFAULT 1,
+  reporter_hash TEXT NOT NULL DEFAULT ''
+);

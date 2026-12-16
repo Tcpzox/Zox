@@ -314,6 +314,51 @@ public class ProcessMemory : IDisposable
         return ok;
     }
 
+    /// <summary>A committed, readable memory region of the process.</summary>
+    public readonly record struct MemoryRegion(nuint Base, nuint Size, uint Protect, bool Writable);
+
+    /// <summary>
+    /// Committed readable regions of the process, used by the local flag
+    /// scanner. Empty for a fake that does not override it.
+    /// </summary>
+    public virtual IReadOnlyList<MemoryRegion> ReadableRegions()
+    {
+        var list = new List<MemoryRegion>();
+        if (_handle == IntPtr.Zero)
+            return list;
+
+        const uint readableBits = 0x02 | 0x04 | 0x08 | 0x20 | 0x40 | 0x80;
+        const uint writableBits = 0x04 | 0x08 | 0x40 | 0x80;
+        nuint at = 0x10000;
+        nuint limit = (nuint)0x0000_7FFF_FFFF_FFFFUL;
+
+        while (at < limit)
+        {
+            if (NativeMethods.VirtualQueryEx(_handle, at, out var info,
+                    (nint)System.Runtime.InteropServices.Marshal.SizeOf<
+                        NativeMethods.MEMORY_BASIC_INFORMATION>()) == IntPtr.Zero)
+                break;
+
+            ulong size = (ulong)info.RegionSize.ToInt64();
+            if (size == 0)
+                break;
+
+            uint protect = info.Protect;
+            if (info.State == NativeMethods.MEM_COMMIT
+                && (protect & 0x01) == 0            // PAGE_NOACCESS
+                && (protect & 0x100) == 0           // PAGE_GUARD
+                && (protect & readableBits) != 0)
+            {
+                list.Add(new MemoryRegion((nuint)info.BaseAddress.ToInt64(), (nuint)size,
+                    protect, (protect & writableBits) != 0));
+            }
+
+            at += (nuint)size;
+        }
+
+        return list;
+    }
+
     /// <summary>Process still alive? (exit code STILL_ACTIVE == 259). Virtual so tests can fake liveness.</summary>
     public virtual bool IsAlive()
     {

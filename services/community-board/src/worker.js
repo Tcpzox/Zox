@@ -77,6 +77,15 @@ async function route(request, env) {
     return getStructOffsets(env, parts[2]);
   }
 
+  // Community-shared FastFlag tables: a local flag dump is posted here and
+  // every other user on the same build downloads it on their next update.
+  if (method === "POST" && path === "/offsets/flags/upload") {
+    return uploadFlagOffsets(request, env);
+  }
+  if (method === "GET" && parts[0] === "offsets" && parts[1] === "flags" && parts.length === 3) {
+    return getFlagOffsets(env, parts[2]);
+  }
+
   if (method === "POST" && path === "/identities/claim") {
     return claimName(request, env);
   }
@@ -952,6 +961,95 @@ async function uploadOffsets(request, env) {
     .run();
 
   return json({ ok: true, version, keys: keys.length, updatedAt: now });
+}
+
+// ---------------------------------------------------------------------------
+// Community FastFlag offset tables
+// ---------------------------------------------------------------------------
+
+const FLAG_KEY_RE = /^[A-Za-z][A-Za-z0-9_]{1,79}$/;
+const FLAG_KEY_MIN = 100;
+const FLAG_KEY_MAX = 40000;
+
+// POST /offsets/flags/upload  { version, offsets: { Name: rva, ... } }
+async function uploadFlagOffsets(request, env) {
+  const body = await readJson(request);
+  if (body.error) return body.error;
+  const b = body.json;
+
+  const version = typeof b.version === "string" ? b.version.trim() : "";
+  if (!OFFSET_VERSION_RE.test(version)) {
+    return fail(400, "bad_version", "version must look like version-<16 hex>.");
+  }
+  if (!b.offsets || typeof b.offsets !== "object" || Array.isArray(b.offsets)) {
+    return fail(400, "bad_offsets", "offsets must be an object of name -> number.");
+  }
+
+  const keys = Object.keys(b.offsets);
+  if (keys.length < FLAG_KEY_MIN) {
+    return fail(400, "too_few", `Expected at least ${FLAG_KEY_MIN} flag offsets.`);
+  }
+  if (keys.length > FLAG_KEY_MAX) {
+    return fail(400, "too_many", `Expected at most ${FLAG_KEY_MAX} flag offsets.`);
+  }
+
+  const clean = {};
+  for (const key of keys) {
+    if (!FLAG_KEY_RE.test(key)) {
+      return fail(400, "bad_key", `Bad flag name: ${key}`);
+    }
+    const value = b.offsets[key];
+    if (typeof value !== "number" || !Number.isFinite(value) ||
+        !Number.isInteger(value) || value <= 0 || value > OFFSET_VALUE_MAX) {
+      return fail(400, "bad_value", `Bad offset for ${key}.`);
+    }
+    clean[key] = value;
+  }
+
+  const ip = request.headers.get("cf-connecting-ip") || "unknown";
+  const reporter = await sha256hex("flag-offsets:" + ip);
+  const now = Date.now();
+
+  await env.DB
+    .prepare(
+      "INSERT INTO flag_offsets (version, offsets, uploaded_at, uploads, reporter_hash) " +
+      "VALUES (?, ?, ?, 1, ?) " +
+      "ON CONFLICT(version) DO UPDATE SET " +
+      "offsets = excluded.offsets, uploaded_at = excluded.uploaded_at, " +
+      "uploads = flag_offsets.uploads + 1, reporter_hash = excluded.reporter_hash"
+    )
+    .bind(version, JSON.stringify(clean), now, reporter)
+    .run();
+
+  return json({ ok: true, version, keys: keys.length, updatedAt: now });
+}
+
+async function getFlagOffsets(env, version) {
+  if (!OFFSET_VERSION_RE.test(version)) {
+    return fail(400, "bad_version", "version must look like version-<16 hex>.");
+  }
+
+  const row = await env.DB
+    .prepare("SELECT version, offsets, uploaded_at, uploads FROM flag_offsets WHERE version = ?")
+    .bind(version)
+    .first();
+  if (!row) return fail(404, "not_found", "No shared flag table for this build yet.");
+
+  let offsets;
+  try {
+    offsets = JSON.parse(row.offsets);
+  } catch {
+    return fail(500, "bad_stored", "Stored flag table is unreadable.");
+  }
+
+  return json({
+    version: row.version,
+    client_version: row.version,
+    format: 1,
+    updatedAt: row.uploaded_at,
+    uploads: row.uploads,
+    offsets,
+  });
 }
 
 async function latestOffsets(env) {

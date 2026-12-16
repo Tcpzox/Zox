@@ -24,11 +24,17 @@
               <TextBlock x:Name="FlagDetail" Style="{StaticResource ZoxRowDescription}"
                          Text="Loading…" TextWrapping="Wrap" />
             </StackPanel>
-            <ui:Button x:Name="FlagUpdateButton" Grid.Column="1" Content="Update"
-                       VerticalAlignment="Center" MinWidth="120"
-                       Style="{StaticResource ZoxButtonSecondary}"
-                       Click="OnUpdateFlagOffsets"
-                       ToolTip="Fetch the flag offset table from the source chosen in Settings" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+              <ui:Button x:Name="FlagDumpButton" Content="Dump flags"
+                         Style="{StaticResource ZoxButtonSecondary}"
+                         Height="32" MinWidth="120" Click="OnDumpFlagOffsets"
+                         ToolTip="Scan the running Roblox client for flag offsets and share the result with other Zox users on this build" />
+              <ui:Button x:Name="FlagUpdateButton" Content="Update" Margin="8,0,0,0"
+                         VerticalAlignment="Center" MinWidth="100" Height="32"
+                         Style="{StaticResource ZoxButtonSecondary}"
+                         Click="OnUpdateFlagOffsets"
+                         ToolTip="Fetch the flag offset table from the source chosen in Settings" />
+            </StackPanel>
           </Grid>
           <Border Style="{StaticResource ZoxDivider}" Margin="20,0" />
           <TextBlock x:Name="FlagStatus" Margin="20,10,20,14"

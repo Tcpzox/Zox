@@ -328,6 +328,27 @@ public sealed class OffsetManager : IDisposable
                    (clientVersion.Length > 0 ? $" (for {clientVersion})" : ""));
     }
 
+    /// <summary>
+    /// Replace the table with one dumped from the running client for
+    /// <paramref name="clientVersion"/>, save it as the last-good cache, and
+    /// stamp the build so it counts as fresh for that client.
+    /// </summary>
+    public bool ApplyLocalDump(IReadOnlyDictionary<string, ulong> offsets,
+        string clientVersion)
+    {
+        if (offsets.Count < 100)
+            return false;
+
+        Resolver.Replace(offsets);
+        Metadata = OffsetMetadata.Fresh("local flag dump", Count);
+        TableClientVersion = OffsetSource.NormalizeVersion(clientVersion) ?? "";
+        SaveCache();
+        LoadedFromCache = false;
+        _log?.Info($"offsets: applied local flag dump · {Count} entries" +
+                   (TableClientVersion.Length > 0 ? $" for {TableClientVersion}" : ""));
+        return true;
+    }
+
     private static string? ReadIfPossible(string path)
     {
         try

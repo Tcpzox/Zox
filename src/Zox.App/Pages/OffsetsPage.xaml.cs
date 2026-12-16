@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using Zox.Core.Cheats;
+using Zox.Core.Offsets;
 using Zox.Core.Storage;
 
 namespace Zox.App.Pages;
@@ -89,6 +90,7 @@ public partial class OffsetsPage : UserControl
 
         _busy = true;
         FlagUpdateButton.IsEnabled = false;
+        FlagDumpButton.IsEnabled = false;
         StructUpdateButton.IsEnabled = false;
         DumpButton.IsEnabled = false;
         FlagStatus.Text = "Fetching flag offsets…";
@@ -96,11 +98,12 @@ public partial class OffsetsPage : UserControl
         string message;
         try
         {
+            string client = InjectionHost.ClientVersion;
             var (ok, msg) = await InjectionHost.Offsets.FetchAsync(
                 force: true,
-                urls: InjectionHost.ChosenOffsetUrls,
+                urls: InjectionHost.OffsetUrlsFor(client),
                 clientVersion: App.Settings.PreferClientVersion
-                    ? InjectionHost.ClientVersion
+                    ? client
                     : null);
 
             message = ok ? msg : $"failed: {msg}";
@@ -120,10 +123,97 @@ public partial class OffsetsPage : UserControl
 
         FlagStatus.Text = "Flag offsets: " + message;
         FlagUpdateButton.IsEnabled = true;
+        FlagDumpButton.IsEnabled = true;
         StructUpdateButton.IsEnabled = true;
         DumpButton.IsEnabled = true;
         _busy = false;
         RefreshFlagDetail();
+    }
+
+    /// <summary>
+    /// Scan the running client for flag offsets, apply + cache them, then share
+    /// them to the board for this build so other users download instead of
+    /// dumping when the normal offset sources are stale after an update.
+    /// </summary>
+    private async void OnDumpFlagOffsets(object sender, RoutedEventArgs e)
+    {
+        if (_busy)
+            return;
+
+        string version = InjectionHost.ClientVersion;
+        if (!CommunityFlagOffsets.IsValidVersion(version))
+        {
+            FlagStatus.Text = "Flag offsets: no Roblox build found — check the install in Settings.";
+            return;
+        }
+
+        var names = InjectionHost.Offsets.Resolver.Snapshot().Keys.ToList();
+        if (names.Count == 0)
+        {
+            FlagStatus.Text = "Flag offsets: update once first so Zox knows the flag names to look for.";
+            return;
+        }
+
+        _busy = true;
+        FlagUpdateButton.IsEnabled = false;
+        FlagDumpButton.IsEnabled = false;
+        StructUpdateButton.IsEnabled = false;
+        DumpButton.IsEnabled = false;
+        FlagStatus.Text = "Scanning Roblox memory for flag names and offsets…";
+        App.Log.Info($"offsets page: local flag dump started for {version}");
+
+        FlagDumpResult result = await Task.Run(() =>
+            LocalFlagDumper.DumpRunning(version, names,
+                line => App.Log.Info($"flag dump: {line}")));
+
+        if (!result.Ok)
+        {
+            FlagStatus.Text = result.Message;
+            App.Log.Warn($"offsets page: local flag dump failed — {result.Message}");
+            _busy = false;
+            FlagUpdateButton.IsEnabled = true;
+            FlagDumpButton.IsEnabled = true;
+            StructUpdateButton.IsEnabled = true;
+            DumpButton.IsEnabled = true;
+            ToastHost.Show(result.Message, ToastKind.Warn);
+            return;
+        }
+
+        bool applied = InjectionHost.Offsets.ApplyLocalDump(result.Offsets, version);
+        if (applied)
+        {
+            App.Settings.OffsetTableClientVersion = InjectionHost.Offsets.TableClientVersion;
+            new SettingsStore().Save(App.Settings);
+            InjectionHost.NotifyOffsetsUpdated();
+        }
+
+        RefreshFlagDetail();
+        FlagStatus.Text = applied
+            ? $"Flag offsets: {result.Message} Sharing with the board…"
+            : "Flag offsets: dump was valid but could not be applied.";
+        ToastHost.Show(result.Message, applied ? ToastKind.Ok : ToastKind.Warn);
+
+        if (applied)
+        {
+            var (ok, share) = await CommunityFlagOffsets.UploadAsync(version, result.Offsets);
+            if (ok)
+            {
+                App.Log.Info($"offsets page: {share}");
+                FlagStatus.Text = $"Flag offsets: {result.Message} {share}.";
+                ToastHost.Show("Shared with the community — others get these flag offsets automatically.", ToastKind.Ok);
+            }
+            else
+            {
+                App.Log.Warn($"offsets page: flag share skipped — {share}");
+                FlagStatus.Text = $"Flag offsets: {result.Message} Share skipped ({share}).";
+            }
+        }
+
+        _busy = false;
+        FlagUpdateButton.IsEnabled = true;
+        FlagDumpButton.IsEnabled = true;
+        StructUpdateButton.IsEnabled = true;
+        DumpButton.IsEnabled = true;
     }
 
     // ---------------------------------------------------------- struct offsets
@@ -168,6 +258,7 @@ public partial class OffsetsPage : UserControl
     {
         _busy = busy;
         FlagUpdateButton.IsEnabled = !busy;
+        FlagDumpButton.IsEnabled = !busy;
         StructUpdateButton.IsEnabled = !busy;
         DumpButton.IsEnabled = !busy;
     }
