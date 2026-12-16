@@ -1,4 +1,5 @@
 using System.IO;
+using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using Zox.App.Windows;
@@ -287,6 +288,37 @@ public partial class LogsPage : UserControl
         catch (Exception ex)
         {
             Summary.Text = $"Could not copy: {ex.Message}";
+        }
+    }
+
+    /// <summary>
+    /// One paste for a bug report: app and client build, both offset table
+    /// versions, and the last 200 shown log lines.
+    /// </summary>
+    private void OnCopyDiagnostics(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine("Zox diagnostics");
+            sb.AppendLine($"Time: {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
+            sb.AppendLine($"App: {System.Reflection.Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "?"}");
+            sb.AppendLine($"Roblox: {(InjectionHost.IsRunning ? "running" : "not running")} · client {InjectionHost.ClientVersion}");
+            sb.AppendLine($"Flag offsets: {InjectionHost.Offsets.Count} entries · source {InjectionHost.Offsets.Metadata.Source} · table for {InjectionHost.Offsets.TableClientVersion}");
+            sb.AppendLine($"Struct offsets: {CheatHost.OffsetCount} keys · table for {CheatHost.OffsetVersion}");
+            sb.AppendLine("--- log tail (last 200 lines) ---");
+
+            string[] lines = (LogText.Text ?? "").Split('\n');
+            int start = Math.Max(0, lines.Length - 200);
+            for (int i = start; i < lines.Length; i++)
+                sb.AppendLine(lines[i].TrimEnd('\r'));
+
+            Clipboard.SetText(sb.ToString());
+            Summary.Text = "Copied diagnostics and the last log lines.";
+        }
+        catch (Exception ex)
+        {
+            Summary.Text = $"Could not copy diagnostics: {ex.Message}";
         }
     }
 

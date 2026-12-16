@@ -377,11 +377,18 @@
                           TickFrequency="1" IsSnapToTickEnabled="True"
                           ValueChanged="OnTextureDetailChanged"
                           ToolTip="Left sharpens, right removes texture detail" />
-                  <ui:Button x:Name="TextureDetailApplyButton" Content="Apply" Margin="0,8,0,0"
-                             HorizontalAlignment="Right" Height="32" MinWidth="88"
-                             Click="OnApplyTextureDetail"
-                             Style="{StaticResource ZoxButtonSecondary}"
-                             ToolTip="Write this value into the NVIDIA driver profile" />
+                  <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
+                    <ui:Button x:Name="TextureDetailResetButton" Content="Default"
+                               Height="32" MinWidth="88"
+                               Click="OnResetTextureDetail"
+                               Style="{StaticResource ZoxButtonGhost}"
+                               ToolTip="Set the slider back to the NVIDIA driver default" />
+                    <ui:Button x:Name="TextureDetailApplyButton" Content="Apply" Margin="8,0,0,0"
+                               Height="32" MinWidth="88"
+                               Click="OnApplyTextureDetail"
+                               Style="{StaticResource ZoxButtonSecondary}"
+                               ToolTip="Write this value into the NVIDIA driver profile" />
+                  </StackPanel>
                 </StackPanel>
               </Grid>
 
@@ -865,6 +872,26 @@
                   </StackPanel>
                 </Grid>
               </StackPanel>
+
+              <Border Style="{StaticResource ZoxDivider}" Margin="20,0" />
+
+              <!-- Reset appearance: always visible, pure and image alike. -->
+              <Grid Margin="20,14">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                  <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Reset appearance" />
+                  <TextBlock Style="{StaticResource ZoxRowDescription}"
+                             Text="Puts artwork, image opacity, image blur, overlay tint and tint strength back to defaults. Your Pure black / Image choice stays as it is." />
+                </StackPanel>
+                <ui:Button Grid.Column="1" x:Name="ResetAppearanceButton" Content="Reset appearance"
+                           VerticalAlignment="Center" MinWidth="150"
+                           Style="{StaticResource ZoxButtonSecondary}"
+                           Click="OnResetAppearance"
+                           ToolTip="Return all appearance controls except Pure black / Image to defaults" />
+              </Grid>
 
             </StackPanel>
           </Border>

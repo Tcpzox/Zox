@@ -187,6 +187,7 @@ public partial class SettingsPage : UserControl
         {
             TextureDetailSlider.IsEnabled = false;
             TextureDetailApplyButton.IsEnabled = false;
+            TextureDetailResetButton.IsEnabled = false;
             TextureDetailDescription.Text = "Needs an NVIDIA GPU — " +
                 NvidiaTextureDetail.UnavailableReason;
             TextureDetailValue.Text = "Unavailable";
@@ -217,9 +218,29 @@ public partial class SettingsPage : UserControl
 
     private async void OnApplyTextureDetail(object sender, RoutedEventArgs e)
     {
+        if (_loadingTextureDetail)
+            return;
         int value = (int)Math.Round(TextureDetailSlider.Value);
+        await ApplyTextureDetailAsync(value);
+    }
 
+    /// <summary>Slider and profile back to the NVIDIA driver default (0).</summary>
+    private async void OnResetTextureDetail(object sender, RoutedEventArgs e)
+    {
+        if (_loadingTextureDetail)
+            return;
+
+        _loadingTextureDetail = true;
+        TextureDetailSlider.Value = 0;
+        _loadingTextureDetail = false;
+        UpdateTextureDetailLabel(0);
+        await ApplyTextureDetailAsync(0);
+    }
+
+    private async Task ApplyTextureDetailAsync(int value)
+    {
         TextureDetailApplyButton.IsEnabled = false;
+        TextureDetailResetButton.IsEnabled = false;
         StatusText.Text = "Writing the NVIDIA profile…";
 
         var (ok, message) = await Task.Run(() =>
@@ -229,6 +250,7 @@ public partial class SettingsPage : UserControl
         });
 
         TextureDetailApplyButton.IsEnabled = true;
+        TextureDetailResetButton.IsEnabled = true;
         StatusText.Text = message;
 
         if (ok)
@@ -242,6 +264,28 @@ public partial class SettingsPage : UserControl
         }
 
         ToastHost.Show(message, ok ? ToastKind.Ok : ToastKind.Warn);
+    }
+
+    /// <summary>Put every appearance option except Pure black / Image back to defaults.</summary>
+    private void OnResetAppearance(object sender, RoutedEventArgs e)
+    {
+        if (_loading)
+            return;
+
+        var s = App.Settings;
+        s.BackgroundImagePath = "";
+        s.BackgroundOpacity = BackgroundResolver.FallbackOpacity;
+        s.BackgroundBlur = BackgroundResolver.FallbackBlur;
+        s.BackgroundTint = BackgroundResolver.DefaultTint;
+        s.BackgroundTintOpacity = BackgroundResolver.FallbackTintOpacity;
+
+        LoadFrom(s);
+        Skin.Load(s);
+        MarkDirty();
+
+        StatusText.Text = "Appearance reset to defaults.";
+        ToastHost.Show(StatusText.Text, ToastKind.Ok);
+        App.Log.Info("settings: appearance reset to defaults");
     }
 
     // ------------------------------------------------------------- load / save
