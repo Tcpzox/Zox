@@ -9,11 +9,15 @@ public readonly record struct ValueBufferResult(byte[] Data, string Kind)
 }
 
 /// <summary>
-/// Safe value buffer builder — port of build_value_buffer() from v3.1.
+/// Value buffer builder — port of build_value_buffer() from v3.1, relaxed.
 ///
 /// Guards, in order of importance:
-///   1. upper 32 bits of the 8-byte probe must be zero (rejects pointers)
-///   2. current value must be a plausible small scalar for the type
+///   1. only the bytes the write actually touches are inspected — the old
+///      upper-32-bit zero check read the NEXT flag in memory when flags are
+///      packed together, and rejected valid flags
+///   2. bools must still look like 0 / 1 / -1; ints accept any int32 current
+///      value (large values like 1e9 are real flags, not garbage); floats
+///      reject only NaN/infinity
 ///   3. strings capped at 255 bytes + NUL
 /// Refusing an unsafe write beats crashing Roblox.
 /// </summary>
@@ -40,29 +44,42 @@ public static class ValueBuffer
     public static ValueBufferResult? Build(
         byte[]? probe, string value, string ftype, int boolSize)
     {
-        if (probe is null || probe.Length < 8)
-            return null;
-
-        // pointer / big value guard: high 4 bytes must be zero
-        if (probe[4] != 0 || probe[5] != 0 || probe[6] != 0 || probe[7] != 0)
-            return null;
-
-        int lo = BitConverter.ToInt32(probe, 0);
-
         switch (ftype)
         {
             case "bool":
-                return BuildBool(value, lo, boolSize);
+            {
+                int need = boolSize == 4 ? 4 : 1;
+                if (probe is null || probe.Length < need)
+                    return null;
+                if (need == 1)
+                    return BuildBoolByte(value, probe[0]);
+                return BuildBoolWord(value, BitConverter.ToInt32(probe, 0));
+            }
             case "int":
-                return BuildInt(value, lo);
+                if (probe is null || probe.Length < 4)
+                    return null;
+                return BuildInt(value);
             case "float":
-                return BuildFloat(value, lo);
+                if (probe is null || probe.Length < 4)
+                    return null;
+                return BuildFloat(value, BitConverter.ToInt32(probe, 0));
             default:
                 return BuildString(value);
         }
     }
 
-    private static ValueBufferResult? BuildBool(string value, int current, int boolSize)
+    private static ValueBufferResult? BuildBoolByte(string value, byte current)
+    {
+        // A one-byte bool must be 0, 1 or 0xFF (-1 as a char). Neighbouring
+        // bytes do not matter and are not read.
+        if (current is not (0 or 1 or 0xFF))
+            return null;
+
+        bool isTrue = value.Trim().ToLowerInvariant() is "true" or "1";
+        return new ValueBufferResult([isTrue ? (byte)1 : (byte)0], "char");
+    }
+
+    private static ValueBufferResult? BuildBoolWord(string value, int current)
     {
         bool isTrue = value.Trim().ToLowerInvariant() is "true" or "1";
         int v = isTrue ? 1 : 0;
@@ -71,19 +88,14 @@ public static class ValueBuffer
         if (current is not (0 or 1 or -1))
             return null;
 
-        if (boolSize == 4 || (current & unchecked((int)0xFFFFFF00)) != 0)
-            return new ValueBufferResult(
-                BitConverter.GetBytes(v), "int");
-
-        return new ValueBufferResult([(byte)v], "char");
+        return new ValueBufferResult(BitConverter.GetBytes(v), "int");
     }
 
-    private static ValueBufferResult? BuildInt(string value, int current)
+    private static ValueBufferResult? BuildInt(string value)
     {
-        // guard: current value should be a "small" scalar, not random data
-        if (current < -1_000_000 || current > 1_000_000)
-            return null;
-
+        // No current-value range guard: real FInt flags can hold large
+        // numbers (ids, budgets, bitmasks), and an int32 at the address is
+        // valid whatever its value. Only the requested value must parse.
         string s = value.Trim();
         if (!TryParseInt(s, out int iv))
             return null;
@@ -94,13 +106,13 @@ public static class ValueBuffer
     private static ValueBufferResult? BuildFloat(string value, int currentBits)
     {
         float current = BitConverter.Int32BitsToSingle(currentBits);
-        if (float.IsNaN(current) || MathF.Abs(current) >= 1e12f)
+        if (float.IsNaN(current) || float.IsInfinity(current))
             return null;                        // garbage
 
         string s = value.Trim();
         if (!float.TryParse(s, System.Globalization.NumberStyles.Float,
                 System.Globalization.CultureInfo.InvariantCulture, out float fv)
-            || float.IsNaN(fv) || MathF.Abs(fv) > 3.4e38f)
+            || float.IsNaN(fv) || float.IsInfinity(fv))
             return null;
 
         return new ValueBufferResult(BitConverter.GetBytes(fv), "float");

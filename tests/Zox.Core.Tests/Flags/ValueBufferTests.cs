@@ -40,16 +40,28 @@ public class ValueBufferTests
     // ---------------- pointer / garbage guards ----------------
 
     [Fact]
-    public void Rejects_when_upper_32_bits_nonzero_pointer()
+    public void Ignores_neighbouring_bytes_in_the_8byte_probe()
     {
-        // looks like a pointer: high bytes set
+        // High bytes belong to the next flag in memory; a 1-byte bool only
+        // looks at byte 0.
         byte[] probe =
         [
             0x01, 0x00, 0x00, 0x00,
             0x00, 0x00, 0x00, 0x07,
         ];
         var result = ValueBuffer.Build(new FakeMemory(probe), Addr, "True", "bool", 1);
-        Assert.Null(result);
+        Assert.NotNull(result);
+        Assert.Equal(new byte[] { 1 }, result.Value.Data);
+    }
+
+    [Fact]
+    public void Builds_1byte_bool_when_neighbour_bytes_are_nonzero()
+    {
+        byte[] probe = [0x00, 0x7F, 0x7F, 0x7F, 0x7F, 0x7F, 0x7F, 0x7F];
+        var result = ValueBuffer.Build(new FakeMemory(probe), Addr, "True", "bool", 1);
+        Assert.NotNull(result);
+        Assert.Equal("char", result.Value.Kind);
+        Assert.Equal(new byte[] { 1 }, result.Value.Data);
     }
 
     [Fact]
@@ -115,11 +127,12 @@ public class ValueBufferTests
     }
 
     [Fact]
-    public void Rejects_int_when_current_is_huge_garbage()
+    public void Builds_int_when_current_is_large()
     {
         var result = ValueBuffer.Build(
             new FakeMemory().WithLow32(int.MaxValue - 5), Addr, "60", "int", 1);
-        Assert.Null(result);
+        Assert.NotNull(result);
+        Assert.Equal(BitConverter.GetBytes(60), result.Value.Data);
     }
 
     [Fact]
@@ -155,6 +168,15 @@ public class ValueBufferTests
     public void Builds_string_write_with_nul_terminator()
     {
         var result = ValueBuffer.Build(new FakeMemory(), Addr, "en-us", "string", 1);
+        Assert.NotNull(result);
+        Assert.Equal("en-us\0"u8.ToArray(), result.Value.Data);
+    }
+
+    [Fact]
+    public void Builds_string_write_even_when_probe_is_nonzero()
+    {
+        byte[] probe = [(byte)'e', (byte)'n', (byte)'-', (byte)'u', (byte)'s', 0, 0, 0x20];
+        var result = ValueBuffer.Build(new FakeMemory(probe), Addr, "en-us", "string", 1);
         Assert.NotNull(result);
         Assert.Equal("en-us\0"u8.ToArray(), result.Value.Data);
     }

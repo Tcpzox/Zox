@@ -220,7 +220,7 @@ public sealed class InjectionService : IDisposable
         // One address, one flag. Two names resolving to the same offset means
         // the table is ambiguous (or a stale dump collided); writing both
         // would thrash the same bytes and the last one would silently win.
-        var claimed = new Dictionary<nuint, string>();
+        var claimed = new Dictionary<nuint, (string Name, byte[] Data)>();
 
         foreach (var flag in work)
             {
@@ -309,7 +309,7 @@ public sealed class InjectionService : IDisposable
                 "Roblox is not running");
 
         int ready = 0, noOffset = 0, unsafeCount = 0, collision = 0;
-        var claimed = new Dictionary<nuint, string>();
+        var claimed = new Dictionary<nuint, (string Name, byte[] Data)>();
 
         foreach (var flag in candidates)
         {
@@ -340,13 +340,20 @@ public sealed class InjectionService : IDisposable
                 continue;
             }
 
-            if (claimed.ContainsKey(address))
+                        if (claimed.TryGetValue(address, out var owner))
             {
+                // Two names on one address with the same bytes are aliases:
+                // the first write already sets both. Different bytes really
+                // do collide.
+                if (owner.Data.AsSpan().SequenceEqual(buffer.Value.Data))
+                {
+                    ready++;
+                    continue;
+                }
                 collision++;
                 continue;
             }
-
-            claimed[address] = flag.Name;
+            claimed[address] = (flag.Name, buffer.Value.Data);
             ready++;
         }
 
@@ -435,7 +442,7 @@ public sealed class InjectionService : IDisposable
 
     /// <summary>Resolve, guard, write. Returns the outcome for one flag.</summary>
         private async Task<(FlagStatus, string?)> InjectOneAsync(
-            FlagEntry flag, int boolSize, Dictionary<nuint, string> claimed,
+            FlagEntry flag, int boolSize, Dictionary<nuint, (string Name, byte[] Data)> claimed,
             CancellationToken ct)
     {
         // 1. offset — fuzzy is a user setting, not a given: with it off, an
@@ -479,9 +486,13 @@ public sealed class InjectionService : IDisposable
 
         // 2b. the collision check. Claimed after the guards so an unreadable
         //     address still reports UNSAFE rather than blaming its neighbour.
-        if (claimed.TryGetValue(address, out string? owner))
-            return (FlagStatus.Unsafe, $"same address as {owner} — offset table collision");
-        claimed[address] = flag.Name;
+        if (claimed.TryGetValue(address, out var owner))
+        {
+            if (owner.Data.AsSpan().SequenceEqual(buffer.Value.Data))
+                return (FlagStatus.Ok, $"same value as {owner.Name}");
+            return (FlagStatus.Unsafe, $"same address as {owner.Name} — offset table collision");
+        }
+        claimed[address] = (flag.Name, buffer.Value.Data);
 
         // 3. remember the original for Undo, and notice a flag that is already
         //    exactly what the user asked for. vanta_injector counts those as OK

@@ -291,7 +291,7 @@ public class InjectionStatusLadderTests
             [{"name":"FFlagA","value":"true","type":"bool"},
              {"name":"FFlagB","value":"true","type":"bool"},
              {"name":"FFlagC","value":"true","type":"bool"},
-             {"name":"FFlagCollide","value":"true","type":"bool"},
+             {"name":"FFlagCollide","value":"false","type":"bool"},
              {"name":"FFlagMissing","value":"true","type":"bool"}]
             """);
 
