@@ -1058,6 +1058,9 @@ public partial class SettingsPage : UserControl
 
         App.Settings.BackgroundTint = normalized;
         Skin.Load(App.Settings);
+        // Persist even if the window closes without the box losing focus.
+        // Commit() keeps the box text intact while it still has focus.
+        MarkDirty();
     }
 
     /// <summary>On leaving the box, accept shorthand or restore the last valid colour.</summary>

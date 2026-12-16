@@ -89,6 +89,8 @@ public partial class OffsetsPage : UserControl
 
         _busy = true;
         FlagUpdateButton.IsEnabled = false;
+        StructUpdateButton.IsEnabled = false;
+        DumpButton.IsEnabled = false;
         FlagStatus.Text = "Fetching flag offsets…";
 
         string message;
@@ -118,6 +120,8 @@ public partial class OffsetsPage : UserControl
 
         FlagStatus.Text = "Flag offsets: " + message;
         FlagUpdateButton.IsEnabled = true;
+        StructUpdateButton.IsEnabled = true;
+        DumpButton.IsEnabled = true;
         _busy = false;
         RefreshFlagDetail();
     }
@@ -163,6 +167,7 @@ public partial class OffsetsPage : UserControl
     private void SetStructBusy(bool busy)
     {
         _busy = busy;
+        FlagUpdateButton.IsEnabled = !busy;
         StructUpdateButton.IsEnabled = !busy;
         DumpButton.IsEnabled = !busy;
     }
@@ -223,8 +228,11 @@ public partial class OffsetsPage : UserControl
 
         if (applied && result.Values.Count > 0)
         {
+            // Share the FULL active table (defaults + verified keys), not only
+            // the keys this dump derived: the board requires the core keys to
+            // be present, and some come from the built-in defaults.
             string version = InjectionHost.ClientVersion;
-            var values = new Dictionary<string, ulong>(result.Values);
+            var values = new Dictionary<string, ulong>(CheatHost.OffsetsSnapshot());
             _ = ShareDumpAsync(version, values);
         }
     }

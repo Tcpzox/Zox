@@ -885,7 +885,7 @@ async function adminClaimReserved(request, env) {
 const OFFSET_VERSION_RE = /^version-[0-9a-f]{16}$/;
 const OFFSET_KEY_RE = /^[A-Za-z][A-Za-z0-9_.]{0,79}$/;
 const OFFSET_KEY_MIN = 16;
-const OFFSET_KEY_MAX = 400;
+const OFFSET_KEY_MAX = 1000; // a full getvexor table is ~500 keys
 const OFFSET_VALUE_MAX = 256 * 1024 * 1024; // RVAs and field offsets sit far below 256 MB
 const OFFSET_REQUIRED = [
   "FakeDataModel.Pointer",

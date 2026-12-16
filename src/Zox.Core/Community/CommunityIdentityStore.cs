@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Zox.Core.Storage;
 
 namespace Zox.Core.Community;
@@ -23,8 +24,13 @@ public sealed class CommunityIdentityStore
 {
     private sealed class FileShape
     {
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? Username { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? Token { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public List<CommunityIdentity>? Identities { get; set; }
     }
 
