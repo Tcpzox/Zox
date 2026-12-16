@@ -11,7 +11,7 @@
                  FontFamily="{StaticResource ZoxFontUi}"
                  UseLayoutRounding="True"
                  SnapsToDevicePixels="True"
-                 TextOptions.TextFormattingMode="Display"
+                 TextOptions.TextFormattingMode="Ideal"
                  TextOptions.TextRenderingMode="ClearType"
                  Loaded="OnLoaded">
 
@@ -38,8 +38,9 @@
            Stretch="UniformToFill" SnapsToDevicePixels="True"
            RenderOptions.BitmapScalingMode="HighQuality"
            IsHitTestVisible="False" Opacity="0" />
-    <Rectangle Grid.Row="0" Grid.RowSpan="2" IsHitTestVisible="False"
-               Fill="{StaticResource ZoxSplashScrim}" />
+    <!-- User-chosen overlay tint over the artwork, under every control. -->
+    <Rectangle x:Name="SkinTint" Grid.Row="0" Grid.RowSpan="2" IsHitTestVisible="False"
+               Fill="Transparent" Visibility="Collapsed" />
 
     <!-- Top strip: drag area + titlebar. About/Donate live under the version
          line in the body now - they are content links, not chrome, and the

@@ -203,19 +203,86 @@ public class CheatOffsetTableTests
     }
 
     [Fact]
-    public void The_dump_urls_start_with_the_live_build_and_end_with_our_own()
+    public void The_dump_urls_put_the_community_table_first_and_end_with_our_own()
     {
         var urls = CheatOffsetFetcher.UrlsFor("version-02c37bc51a384b8f");
 
-        Assert.Equal(3, urls.Length);
+        Assert.Equal(4, urls.Length);
+        // The community table is for this exact build: first.
+        Assert.Equal("https://zox-board.zoxboard.workers.dev/offsets/struct/version-02c37bc51a384b8f", urls[0]);
         // The LIVE route is unversioned on purpose: a Roblox update must not
         // change the address, or every feature breaks after a deploy.
-        Assert.Equal("https://getvexor.fyi/offsets.json", urls[0]);
-        Assert.Contains("getvexor.fyi", urls[1]);
-        Assert.Contains("version-02c37bc51a384b8f", urls[1]);
-        Assert.Contains("zox-offsets", urls[2]);
+        Assert.Equal("https://getvexor.fyi/offsets.json", urls[1]);
+        Assert.Contains("getvexor.fyi", urls[2]);
         Assert.Contains("version-02c37bc51a384b8f", urls[2]);
+        Assert.Contains("zox-offsets", urls[3]);
+        Assert.Contains("version-02c37bc51a384b8f", urls[3]);
         Assert.Empty(CheatOffsetFetcher.UrlsFor(""));
+
+        // A non-build string still gets the getvexor routes, not a bad community URL.
+        var odd = CheatOffsetFetcher.UrlsFor("version-abc");
+        Assert.Equal(3, odd.Length);
+        Assert.Equal("https://getvexor.fyi/offsets.json", odd[0]);
+    }
+
+    [Fact]
+    public void Community_upload_validates_the_build_id_and_table_shape()
+    {
+        Assert.True(CommunityOffsets.IsValidVersion("version-02c37bc51a384b8f"));
+        Assert.False(CommunityOffsets.IsValidVersion("version-abc"));
+        Assert.False(CommunityOffsets.IsValidVersion(""));
+        Assert.False(CommunityOffsets.IsValidVersion(null));
+        Assert.Equal("https://zox-board.zoxboard.workers.dev/offsets/struct/version-02c37bc51a384b8f",
+            CommunityOffsets.TableUrl("version-02c37bc51a384b8f"));
+    }
+
+    [Fact]
+    public async Task Community_upload_posts_the_table_and_reports_the_result()
+    {
+        Uri? posted = null;
+        string? bodyText = null;
+        var handler = new Handler(async req =>
+        {
+            posted = req.RequestUri;
+            bodyText = await req.Content!.ReadAsStringAsync();
+            return new HttpResponseMessage(System.Net.HttpStatusCode.OK);
+        });
+
+        var values = new Dictionary<string, ulong> { ["Camera.Rotation"] = 176 };
+        for (int i = 0; i < CheatOffsetTable.MinValidEntries; i++)
+            values[$"Test.Key{i}"] = (ulong)(i + 1);
+
+        using var http = new HttpClient(handler);
+        var (ok, message) = await CommunityOffsets.UploadAsync(
+            "version-02c37bc51a384b8f", values, http);
+
+        Assert.True(ok);
+        Assert.Contains("version-02c37bc51a384b8f", message);
+        Assert.Equal("https://zox-board.zoxboard.workers.dev/offsets/upload", posted!.ToString());
+        Assert.Contains("\"Camera.Rotation\":176", bodyText);
+        Assert.Contains("version-02c37bc51a384b8f", bodyText);
+
+        // Too few keys or a bad version never hit the network.
+        Uri? none = null;
+        using var http2 = new HttpClient(new Handler(req =>
+        {
+            none = req.RequestUri;
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK));
+        }));
+        var (fewOk, _) = await CommunityOffsets.UploadAsync(
+            "version-02c37bc51a384b8f", new Dictionary<string, ulong> { ["A.B"] = 1 }, http2);
+        Assert.False(fewOk);
+        var (badVersionOk, _) = await CommunityOffsets.UploadAsync("nope", values, http2);
+        Assert.False(badVersionOk);
+        Assert.Null(none);
+    }
+
+    private sealed class Handler : HttpMessageHandler
+    {
+        private readonly Func<HttpRequestMessage, Task<HttpResponseMessage>> _respond;
+        public Handler(Func<HttpRequestMessage, Task<HttpResponseMessage>> respond) => _respond = respond;
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken) => _respond(request);
     }
 
     [Fact]

@@ -1285,17 +1285,48 @@ public sealed class GameSession : IDisposable
     /// <summary>The speed the client is actually using right now, for the log:
     /// a game script that overwrites WalkSpeed every frame shows up here as the
     /// game's number instead of ours.</summary>
-    public float CurrentWalkSpeed => LocalHumanoidAddress == 0
+    public float CurrentWalkSpeed => LocalHumanoid() == 0
         ? 0f
-        : _reader.ReadFloat(LocalHumanoidAddress + Offsets.HumanoidWalkSpeed);
+        : _reader.ReadFloat(LocalHumanoid() + Offsets.HumanoidWalkSpeed);
 
-    public float CurrentJumpPower => LocalHumanoidAddress == 0
+    public float CurrentJumpPower => LocalHumanoid() == 0
         ? 0f
-        : _reader.ReadFloat(LocalHumanoidAddress + Offsets.HumanoidJumpPower);
+        : _reader.ReadFloat(LocalHumanoid() + Offsets.HumanoidJumpPower);
+
+    /// <summary>
+    /// The local Humanoid, resolved on demand when the ESP/aim read pass has
+    /// not run. With only Walk speed, Jump or Noclip enabled that pass never
+    /// ran, so the cached address was 0 and every write quietly did nothing.
+    /// </summary>
+    private long LocalHumanoid()
+    {
+        if (LocalHumanoidAddress != 0)
+            return LocalHumanoidAddress;
+
+        long subject = CameraSubjectAddress;
+        if (subject != 0 && string.Equals(new RbxInstance(subject, _reader, Offsets).ClassName,
+                "Humanoid", StringComparison.Ordinal))
+            return subject;
+
+        long local = _localPlayer;
+        if (local == 0)
+            return 0;
+
+        long model = _reader.ReadInt64(local + Offsets.PlayerModelInstance);
+        if (model is <= 0 or > 0x7FFF_FFFF_FFFF)
+            model = FindCharacterModel(local);
+        if (model is <= 0 or > 0x7FFF_FFFF_FFFF)
+            return 0;
+
+        var instance = new RbxInstance(model, _reader, Offsets);
+        var humanoid = instance.FindFirstChildByClass("Humanoid")
+                       ?? instance.FindFirstChild("Humanoid");
+        return humanoid?.Address ?? 0;
+    }
 
     public bool TrySetWalkSpeed(float studsPerSecond)
     {
-        long humanoid = LocalHumanoidAddress;
+        long humanoid = LocalHumanoid();
         if (humanoid == 0 || Offsets.HumanoidWalkSpeed <= 0)
             return false;
 
@@ -1316,7 +1347,7 @@ public sealed class GameSession : IDisposable
 
     public bool RestoreWalkSpeed()
     {
-        long humanoid = LocalHumanoidAddress;
+        long humanoid = LocalHumanoid();
         bool sameCharacter = humanoid != 0 && _movementCachedFor == humanoid;
 
         if (!sameCharacter)
@@ -1365,26 +1396,22 @@ public sealed class GameSession : IDisposable
 
         byte bit = Offsets.PrimitiveCanCollideBit;
 
-        PlayerSnapshot? local = null;
-        foreach (var player in _lastPlayers)
-        {
-            if (player.Address == _localPlayer)
-            {
-                local = player;
-                break;
-            }
-        }
-
-        if (local is null)
+        // Do not depend on the ESP/aim read pass: when ONLY noclip is switched
+        // on, ReadPlayers never runs, _lastPlayers is empty, and noclip stood
+        // at "no local character parts" forever. The character is reachable
+        // straight from the local Player, so resolve it here when the cache
+        // has nothing.
+        var parts = LocalCharacterPrimitives();
+        if (parts.Count == 0)
             return false;
 
         bool wrote = false;
-        foreach (var part in local.Parts)
+        foreach (var (_, primitive) in parts)
         {
-            if (part.Primitive == 0)
+            if (primitive == 0)
                 continue;
 
-            long field = part.Primitive + flagsOffset;
+            long field = primitive + flagsOffset;
             if (!_originalCollide.TryGetValue(field, out byte original))
             {
                 var buffer = new byte[1];
@@ -1402,9 +1429,66 @@ public sealed class GameSession : IDisposable
         return wrote;
     }
 
+    /// <summary>
+    /// The local character's part primitives, from the ESP cache when it has
+    /// them and straight from the object tree otherwise (so noclip works with
+    /// every other Unfair feature off).
+    /// </summary>
+    private List<(string Name, long Primitive)> LocalCharacterPrimitives()
+    {
+        var list = new List<(string Name, long Primitive)>();
+
+        foreach (var player in _lastPlayers)
+        {
+            if (player.Address != _localPlayer)
+                continue;
+
+            foreach (var part in player.Parts)
+            {
+                if (part.Primitive != 0)
+                    list.Add((part.Name, part.Primitive));
+            }
+            if (list.Count > 0)
+                return list;
+        }
+
+        long local = _localPlayer;
+        if (local == 0)
+            return list;
+
+        long model = _reader.ReadInt64(local + Offsets.PlayerModelInstance);
+        if (model is <= 0 or > 0x7FFF_FFFF_FFFF)
+            model = FindCharacterModel(local);
+        if (model is <= 0 or > 0x7FFF_FFFF_FFFF)
+            return list;
+
+        var queue = new Queue<RbxInstance>();
+        queue.Enqueue(new RbxInstance(model, _reader, Offsets));
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        int visited = 0;
+        while (queue.Count > 0 && visited < 512)
+        {
+            var node = queue.Dequeue();
+            visited++;
+            foreach (var child in node.GetChildren())
+            {
+                queue.Enqueue(child);
+                long primitive = child.Primitive;
+                if (primitive == 0)
+                    continue;
+                string name = child.Name;
+                if (!RigParts.Contains(name) || !seen.Add(name))
+                    continue;
+                list.Add((name, primitive));
+            }
+        }
+
+        return list;
+    }
+
     public bool TrySetJumpPower(float power)
     {
-        long humanoid = LocalHumanoidAddress;
+        long humanoid = LocalHumanoid();
         if (humanoid == 0 || Offsets.HumanoidJumpPower <= 0)
             return false;
 
@@ -1422,7 +1506,7 @@ public sealed class GameSession : IDisposable
 
     public bool RestoreJumpPower()
     {
-        long humanoid = LocalHumanoidAddress;
+        long humanoid = LocalHumanoid();
         bool sameCharacter = humanoid != 0 && _movementCachedFor == humanoid;
 
         if (!sameCharacter)

@@ -159,18 +159,23 @@ public sealed class CheatOffsetFetcher : IDisposable
         if (version.Length == 0)
             return [];
 
-        string hash = version.StartsWith("version-", StringComparison.OrdinalIgnoreCase)
-            ? version["version-".Length..]
-            : version;
+        var urls = new List<string>();
 
-        return
-        [
-            "https://getvexor.fyi/offsets.json",
-            $"https://getvexor.fyi/{version}/offsets.json",
-            // Our own table: published only for the exact build, only after the
-            // app's own required keys validated, with the build id in the file.
-            $"https://raw.githubusercontent.com/Tcpzox/zox-offsets/main/struct/{version}.json",
-        ];
+        // The community table on the Zox board first: it is for this exact
+        // build and was uploaded by a user's own dump (Offsets page), so it
+        // needs no manual update when Roblox ships a new version.
+        if (CommunityOffsets.IsValidVersion(version))
+            urls.Add(CommunityOffsets.TableUrl(version));
+
+        // The LIVE route is unversioned on purpose: a Roblox update must not
+        // change the address, or every feature breaks after a deploy.
+        urls.Add("https://getvexor.fyi/offsets.json");
+        urls.Add($"https://getvexor.fyi/{version}/offsets.json");
+        // Our own table: published only for the exact build, only after the
+        // app's own required keys validated, with the build id in the file.
+        urls.Add($"https://raw.githubusercontent.com/Tcpzox/zox-offsets/main/struct/{version}.json");
+
+        return [.. urls];
     }
 
     /// <summary>

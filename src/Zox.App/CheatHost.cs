@@ -134,6 +134,9 @@ public static class CheatHost
             if (_session is null)
                 return "Waiting for Roblox — noclip writes as soon as a client is attached.";
 
+            if (!_session.HasLocalPlayer)
+                return "Attached — waiting for your character. Join a game, or wait for it to load.";
+
             return _noclipApplied
                 ? "On — CanCollide is off on your character."
                 : $"Attached, but no character parts were written yet ({_status}).";
@@ -249,23 +252,83 @@ public static class CheatHost
             string.Equals(_offsetVersion, version, StringComparison.OrdinalIgnoreCase))
             return;
 
+        await UpdateOffsetsAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Fetch the struct offset table for the installed client and apply it.
+    /// The Offsets tab's Update button; the automatic path uses the same call.
+    /// Returns a message fit for the page's status line.
+    /// </summary>
+    public static async Task<(bool Ok, string Message)> UpdateOffsetsAsync()
+    {
+        string version = InjectionHost.ClientVersion;
+        if (version.Length == 0)
+            return (false, "No Roblox build found — check the install in Settings first.");
+
         try
         {
             using var fetcher = new CheatOffsetFetcher { Log = App.Log };
-            var (table, source, _) = await fetcher.FetchAsync(version).ConfigureAwait(false);
+            var (table, source, errors) = await fetcher.FetchAsync(version).ConfigureAwait(false);
             if (table is null)
-                return;
+            {
+                string why = errors.Count > 0 ? errors[0] : "no source returned a table";
+                App.Log.Warn($"cheats: offset update failed for {version} — {why}");
+                return (false, $"No table found for {version} ({why}).");
+            }
 
             ApplyOffsets(table, version);
 
             var store = new CheatOffsetStore(log: App.Log);
             store.Save(MergeWithDefaults(table), version);
             App.Log.Ok($"cheats: offsets for {version} from {source}");
+            return (true, $"Updated {OffsetCount} offsets for {version} from {source}.");
         }
         catch (Exception ex)
         {
             App.Log.Warn($"cheats: offset fetch failed — {ex.Message}");
+            return (false, $"Update failed: {ex.Message}");
         }
+    }
+
+    /// <summary>
+    /// Apply a table derived from the running client by
+    /// <see cref="LocalOffsetDumper"/> and save it as this build's cache, so the
+    /// next launch uses it too. Merged over the defaults by name, exactly like a
+    /// fetched table.
+    /// </summary>
+    public static (bool Ok, string Message) ApplyLocalDump(
+        IReadOnlyDictionary<string, ulong> values)
+    {
+        if (values.Count < CheatOffsetTable.MinValidEntries)
+            return (false, $"The dump had only {values.Count} keys — not a usable table.");
+
+        string version = InjectionHost.ClientVersion;
+
+        // Merge the dump over what is ALREADY active (a fetched table can carry
+        // hundreds of extra keys) rather than over the shipped defaults alone,
+        // so a dump only corrects the keys it could verify.
+        var table = new CheatOffsetTable();
+        lock (Sync)
+            table.Merge(_offsets.Snapshot());
+        table.Merge(values);
+
+        if (!table.IsUsable)
+            return (false, "The dump is missing required keys and was not applied.");
+
+        ApplyOffsets(table, version);
+        new CheatOffsetStore(log: App.Log).Save(MergeWithDefaults(table), version);
+
+        string forWhat = version.Length > 0 ? $" for {version}" : "";
+        App.Log.Ok($"cheats: local dump applied · {OffsetCount} offsets{forWhat}");
+        return (true, $"Local dump applied: {values.Count} keys verified, {OffsetCount} offsets{forWhat}.");
+    }
+
+    /// <summary>A copy of the active struct offset table, for the Offsets page.</summary>
+    public static IReadOnlyDictionary<string, ulong> OffsetsSnapshot()
+    {
+        lock (Sync)
+            return new Dictionary<string, ulong>(_offsets.Snapshot(), StringComparer.Ordinal);
     }
 
     private static CheatOffsetTable MergeWithDefaults(CheatOffsetTable table)
@@ -642,7 +705,10 @@ public static class CheatHost
         {
             Diagnose(_offsets.PrimitiveFlags <= 0
                 ? "noclip: the offset table has no Primitive.Flags entry"
-                : "noclip: no local character parts to write yet", key: "noclip");
+                : !session.HasLocalPlayer
+                    ? "noclip: waiting for your character to load"
+                    : "noclip: the local character has no readable parts",
+                key: "noclip");
         }
     }
 

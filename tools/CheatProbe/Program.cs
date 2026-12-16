@@ -19,9 +19,20 @@ if (pids.Count == 0)
 }
 
 // --dump derives the table for THIS client instead of trusting a downloaded
-// one: every value is checked against a structural invariant.
+// one: every value is checked against a structural invariant. The scan lives
+// in Zox.Core (LocalOffsetDumper) so the shipped Offsets tab runs the same code.
 if (args.Contains("--dump"))
-    return Discover.Run(pids[0]);
+{
+    var dump = LocalOffsetDumper.DumpRunning("", line => Console.WriteLine(line));
+    Console.WriteLine();
+    Console.WriteLine(dump.Message);
+    Console.WriteLine("{\"offsets\":{");
+    int index = 0;
+    foreach (var (key, value) in dump.Values.OrderBy(kv => kv.Key, StringComparer.Ordinal))
+        Console.WriteLine($"  \"{key}\": {value}{(++index < dump.Values.Count ? "," : "")}");
+    Console.WriteLine("}}");
+    return dump.Ok ? 0 : 2;
+}
 
 var (cached, version) = new CheatOffsetStore().Load();
 var table = cached is null ? CheatOffsetTable.Defaults : Merge(cached);

@@ -323,20 +323,13 @@ public partial class CommunityPostDialog : FluentWindow
         string token;
         if (_editing is not null)
         {
-            var saved = _identityStore.Load();
+            // Look up the token saved for THIS post's author, so a post from an
+            // older username can still be edited after switching names.
+            var saved = _identityStore.Find(_editing.Author);
             if (saved is null)
             {
                 RestoreButton();
-                ShowError("Your saved username is missing on this PC. Post a list once to claim a username, then edit this post.");
-                return;
-            }
-            if (!string.Equals(
-                    CommunityRules.UsernameKey(saved.Username),
-                    CommunityRules.UsernameKey(_editing.Author),
-                    StringComparison.Ordinal))
-            {
-                RestoreButton();
-                ShowError($"This post belongs to {_editing.Author}. Saved username is {saved.Username}.");
+                ShowError($"This PC has no saved username for {_editing.Author}. Post a list once with that name to edit this post.");
                 return;
             }
             token = saved.Token;
@@ -344,11 +337,8 @@ public partial class CommunityPostDialog : FluentWindow
         else
         {
             string username = UsernameBox.Text.Trim();
-            var saved = _identityStore.Load();
-            if (saved is not null && string.Equals(
-                    CommunityRules.UsernameKey(saved.Username),
-                    CommunityRules.UsernameKey(username),
-                    StringComparison.Ordinal))
+            var saved = _identityStore.Find(username);
+            if (saved is not null)
             {
                 token = saved.Token;
             }

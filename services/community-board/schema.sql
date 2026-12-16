@@ -108,3 +108,14 @@ INSERT OR IGNORE INTO reserved (pattern, kind, created_at) VALUES
   ('neon', 'exact', 0),
   ('shadow', 'exact', 0),
   ('frost', 'exact', 0);
+
+-- Community-shared struct offset tables, one row per Roblox build.
+-- Written by POST /offsets/upload (any Zox user's local dump) and read back
+-- by GET /offsets/struct/<version> (the app's offset fetcher).
+CREATE TABLE IF NOT EXISTS struct_offsets (
+  version TEXT PRIMARY KEY,
+  offsets TEXT NOT NULL,
+  uploaded_at INTEGER NOT NULL,
+  uploads INTEGER NOT NULL DEFAULT 1,
+  reporter_hash TEXT NOT NULL DEFAULT ''
+);

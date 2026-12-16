@@ -25,10 +25,57 @@ public static class BackgroundResolver
     public const double FallbackOpacity = 0.35;
 
     /// <summary>Blur radius (px) used when the settings object has nothing sane.</summary>
-    public const double FallbackBlur = 20.0;
+    public const double FallbackBlur = 8.0;
 
     /// <summary>Largest supported blur radius, in pixels.</summary>
     public const double MaxBlur = 40.0;
+
+    /// <summary>Overlay tint used when the setting is missing or malformed.</summary>
+    public const string DefaultTint = "#0B0B0D";
+
+    /// <summary>Tint strength used when the setting is missing or not a number.</summary>
+    public const double FallbackTintOpacity = 0.55;
+
+    /// <summary>
+    /// Normalize a tint colour to <c>#RRGGBB</c>. Accepts <c>#RGB</c>,
+    /// <c>#RRGGBB</c> with or without the hash. Returns null for anything else,
+    /// so a half-typed hex value in the settings box never reaches a brush.
+    /// </summary>
+    public static string? NormalizeTint(string? raw)
+    {
+        string text = (raw ?? "").Trim().TrimStart('#');
+        if (text.Length == 3)
+        {
+            text = $"{text[0]}{text[0]}{text[1]}{text[1]}{text[2]}{text[2]}";
+        }
+        if (text.Length != 6)
+            return null;
+        foreach (char c in text)
+        {
+            if (!Uri.IsHexDigit(c))
+                return null;
+        }
+        return "#" + text.ToUpperInvariant();
+    }
+
+    /// <summary>The overlay tint colour as <c>#RRGGBB</c>.</summary>
+    public static string ResolveTint(ZoxSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        return NormalizeTint(settings.BackgroundTint) ?? DefaultTint;
+    }
+
+    /// <summary>Overlay tint strength, clamped to 0..1. NaN and infinities fall back.</summary>
+    public static double ResolveTintOpacity(ZoxSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+
+        double value = settings.BackgroundTintOpacity;
+        if (double.IsNaN(value) || double.IsInfinity(value))
+            return FallbackTintOpacity;
+
+        return Math.Clamp(value, 0.0, 1.0);
+    }
 
     /// <summary>
     /// Which appearance the windows should use. Unknown/missing values mean

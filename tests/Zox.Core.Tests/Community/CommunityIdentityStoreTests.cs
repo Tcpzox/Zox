@@ -83,6 +83,56 @@ public class CommunityIdentityStoreTests : IDisposable
     }
 
     [Fact]
+    public void Save_keeps_every_username_this_pc_has_claimed()
+    {
+        var store = new CommunityIdentityStore(IdentityPath);
+        store.Save(new CommunityIdentity("first", "token-one"));
+        store.Save(new CommunityIdentity("second", "token-two"));
+
+        var all = store.LoadAll();
+        Assert.Equal(2, all.Count);
+        Assert.Equal("first", all[0].Username);
+        Assert.Equal("token-one", all[0].Token);
+        Assert.Equal("second", all[1].Username);
+        Assert.Equal("token-two", all[1].Token);
+
+        // Load still means the most recent one.
+        Assert.Equal("second", store.Load()!.Username);
+
+        // Find returns the token for an older post's author, any casing.
+        Assert.Equal("token-one", store.Find("FIRST")!.Token);
+        Assert.Null(store.Find("never-used"));
+    }
+
+    [Fact]
+    public void Saving_the_same_username_again_replaces_its_token_only()
+    {
+        var store = new CommunityIdentityStore(IdentityPath);
+        store.Save(new CommunityIdentity("alpha", "old-token"));
+        store.Save(new CommunityIdentity("beta", "beta-token"));
+        store.Save(new CommunityIdentity("Alpha", "new-token"));
+
+        var all = store.LoadAll();
+        Assert.Equal(2, all.Count);
+        Assert.Equal("beta", all[0].Username);
+        Assert.Equal("Alpha", all[1].Username);
+        Assert.Equal("new-token", all[1].Token);
+        Assert.Equal("new-token", store.Find("alpha")!.Token);
+    }
+
+    [Fact]
+    public void The_old_single_identity_file_still_loads()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(IdentityPath)!);
+        File.WriteAllText(IdentityPath,
+            """{ "Username": "zox", "Token": "old-token" }""");
+
+        var store = new CommunityIdentityStore(IdentityPath);
+        Assert.Equal("zox", store.Load()!.Username);
+        Assert.Equal("old-token", store.Find("zox")!.Token);
+    }
+
+    [Fact]
     public void Clear_deletes_the_file_and_is_safe_on_a_missing_one()
     {
         var store = new CommunityIdentityStore(IdentityPath);

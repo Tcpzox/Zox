@@ -248,13 +248,16 @@
   <!-- The content field stays translucent so image mode shows through the
        gutters; over the black canvas in pure mode it still reads black. -->
   <SolidColorBrush x:Key="ZoxContentFill" Color="#00000000" />
+  <!-- Base layer only: the window paints this black underneath everything in
+       pure mode; in image mode the artwork + tint sit on top of it. Every
+       surface above is transparent so the base shows through the whole UI. -->
   <SolidColorBrush x:Key="SurfaceBase" Color="#000000" />
-  <SolidColorBrush x:Key="SurfaceRail" Color="#101012" />
-  <SolidColorBrush x:Key="SurfaceHover" Color="#101012" />
-  <SolidColorBrush x:Key="Surface1" Color="#101012" />
-  <SolidColorBrush x:Key="Surface2" Color="#161618" />
-  <SolidColorBrush x:Key="Surface3" Color="#101013" />
-  <SolidColorBrush x:Key="Surface4" Color="#17171A" />
+  <SolidColorBrush x:Key="SurfaceRail" Color="Transparent" />
+  <SolidColorBrush x:Key="SurfaceHover" Color="#12FFFFFF" />
+  <SolidColorBrush x:Key="Surface1" Color="Transparent" />
+  <SolidColorBrush x:Key="Surface2" Color="#14FFFFFF" />
+  <SolidColorBrush x:Key="Surface3" Color="Transparent" />
+  <SolidColorBrush x:Key="Surface4" Color="#0DFFFFFF" />
   <SolidColorBrush x:Key="BorderStrong" Color="#24FFFFFF" />
   <!-- Input edges were #76767F, a mid grey that drew a bright box around every
        field on a black page ("why are the borders so harsh"). A control edge
@@ -276,18 +279,18 @@
   <SolidColorBrush x:Key="ZoxWordmarkGradient" Color="#EDEDEF" />
   <SolidColorBrush x:Key="TextFillColorSecondaryBrush" Color="#A8A8B0" />
   <SolidColorBrush x:Key="TextFillColorTertiaryBrush" Color="#8B8B94" />
-  <SolidColorBrush x:Key="ZoxSplashScrim" Color="#66000000" />
+  <SolidColorBrush x:Key="ZoxSplashScrim" Color="Transparent" />
   <!-- Panels sit a hair above black, not a step above it. Vercel/Linear panels
        are almost the canvas with a 1px rule doing the separation; #161618 read
        as three grey boxes on white, which is what made the shell look like a
        settings dialog rather than a product. -->
-  <SolidColorBrush x:Key="SurfaceCard" Color="#000000" />
-  <SolidColorBrush x:Key="SurfaceCardHover" Color="#111113" />
-  <SolidColorBrush x:Key="SurfaceElevated" Color="#101012" />
-  <SolidColorBrush x:Key="SurfaceOverlay" Color="#17171A" />
+  <SolidColorBrush x:Key="SurfaceCard" Color="Transparent" />
+  <SolidColorBrush x:Key="SurfaceCardHover" Color="#0DFFFFFF" />
+  <SolidColorBrush x:Key="SurfaceElevated" Color="Transparent" />
+  <SolidColorBrush x:Key="SurfaceOverlay" Color="#CC0B0B0D" />
   <!-- Fields sit a hair above the canvas, not a step above it: the search box
        and the combos are the same object type, so they share one fill. -->
-  <SolidColorBrush x:Key="SurfaceInput" Color="#0C0C0E" />
+  <SolidColorBrush x:Key="SurfaceInput" Color="Transparent" />
 
   <!-- Hairline structure: a 1px edge, never a drop shadow. -->
   <!-- Edges are the only structure a flat black card has, so they are set at
@@ -299,8 +302,13 @@
   <SolidColorBrush x:Key="DividerBrush" Color="#12FFFFFF" />
 
   <!-- Manager image layer: artwork sits under this scrim so page text stays
-       crisp and cards stay readable. -->
-  <SolidColorBrush x:Key="ZoxImageScrim" Color="#66000000" />
+       crisp and cards stay readable. A light 40% film let bright areas of the
+       artwork bleed through as grey smears behind headings and table gutters;
+       65% keeps the artwork as a soft tint and keeps secondary text legible. -->
+  <SolidColorBrush x:Key="ZoxImageScrim" Color="Transparent" />
+  <!-- Rail backing in image mode: near-opaque dark plate so navigation labels
+       never sit on raw artwork. -->
+  <SolidColorBrush x:Key="ZoxRailImageFill" Color="Transparent" />
 
   <!-- ==================================================================
        INPUT / CONTROL BASE STYLES
@@ -505,7 +513,7 @@
         <Setter Property="BorderBrush" Value="{StaticResource BorderStrong}" />
       </Trigger>
       <Trigger Property="IsPressed" Value="True">
-        <Setter Property="Background" Value="#28282C" />
+        <Setter Property="Background" Value="#26FFFFFF" />
       </Trigger>
     </Style.Triggers>
   </Style>

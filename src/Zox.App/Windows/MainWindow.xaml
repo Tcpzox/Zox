@@ -13,7 +13,7 @@
                  FontFamily="{StaticResource ZoxFontUi}"
                  UseLayoutRounding="True"
                  SnapsToDevicePixels="True"
-                 TextOptions.TextFormattingMode="Display"
+                 TextOptions.TextFormattingMode="Ideal"
                  TextOptions.TextRenderingMode="ClearType">
 
   <!-- Precision Dark app shell: a quiet rail, a flat content field, one
@@ -33,7 +33,10 @@
     <SolidColorBrush x:Key="NavigationViewPaneBackground" Color="Transparent" />
   </Window.Resources>
 
-  <Grid>
+  <!-- Base layer: solid black under everything. Pure mode leaves the image and
+       tint collapsed, so the whole window is this black. Image mode paints the
+       artwork and tint over it, and every surface above stays transparent. -->
+  <Grid Background="{StaticResource SurfaceBase}">
     <Grid.RowDefinitions>
       <RowDefinition Height="48" />
       <RowDefinition Height="*" />
@@ -45,14 +48,15 @@
            Stretch="UniformToFill" SnapsToDevicePixels="True"
            RenderOptions.BitmapScalingMode="HighQuality"
            IsHitTestVisible="False" Opacity="0" />
-    <Rectangle Grid.RowSpan="2" IsHitTestVisible="False"
-               Fill="{StaticResource ZoxImageScrim}" />
+    <!-- User-chosen overlay tint over the artwork, under every control. -->
+    <Rectangle x:Name="SkinTint" Grid.RowSpan="2" IsHitTestVisible="False"
+               Fill="Transparent" Visibility="Collapsed" />
 
     <!-- Titlebar -->
     <!-- The bar is 48 tall but the TitleBar inside it is 30 and centred, so the
          band above it also drags: otherwise the top 9px of the window is a dead
          strip at the very place people grab to move a window. -->
-    <Border Grid.Row="0" Background="{StaticResource SurfaceBase}"
+    <Border Grid.Row="0" Background="Transparent"
             BorderBrush="{StaticResource DividerBrush}" BorderThickness="0,0,0,1"
             PreviewMouseLeftButtonDown="OnTitleBarDrag" />
     <!-- 30px and centred: WPF-UI's caption buttons are 30 tall and top-align
@@ -81,7 +85,7 @@
          always the same colour as every other card edge. -->
     <Border Grid.Row="1" x:Name="RailSurface" Width="218" HorizontalAlignment="Left"
             Background="Transparent"
-            BorderBrush="{StaticResource CardBorderHover}" BorderThickness="0,0,2,0" />
+            BorderBrush="{StaticResource CardBorder}" BorderThickness="0,0,1,0" />
 
     <ui:NavigationView x:Name="Nav" Grid.Row="1"
                        PaneDisplayMode="Left"
@@ -123,11 +127,11 @@
                 </Border>
                 <ControlTemplate.Triggers>
                   <Trigger Property="IsMouseOver" Value="True">
-                    <Setter TargetName="Root" Property="Background" Value="#0E0E10" />
+                    <Setter TargetName="Root" Property="Background" Value="#12FFFFFF" />
                     <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
                   </Trigger>
                   <Trigger Property="IsActive" Value="True">
-                    <Setter TargetName="Root" Property="Background" Value="#17171A" />
+                    <Setter TargetName="Root" Property="Background" Value="#1FFFFFFF" />
                     <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
                   </Trigger>
                 </ControlTemplate.Triggers>
@@ -150,6 +154,8 @@
                                 Icon="{ui:SymbolIcon Symbol=Flag24}" />
         <ui:NavigationViewItem Content="Fast Flags" TargetPageTag="FlagEditor"
                                 Icon="{ui:SymbolIcon Symbol=Beaker20}" />
+        <ui:NavigationViewItem Content="Offsets" TargetPageTag="Offsets"
+                                Icon="{ui:SymbolIcon Symbol=DocumentTable20}" />
         <ui:NavigationViewItem Content="Blacklist" TargetPageTag="Blacklist"
                                 Icon="{ui:SymbolIcon Symbol=Shield20}" />
         <ui:NavigationViewItem Content="Presets" TargetPageTag="Presets"
@@ -190,7 +196,7 @@
                NOT reach that template in this build, so every page sat on a
                grey film instead of black. Nothing shows through now. -->
           <Border Grid.Row="0" x:Name="ContentPanel"
-                  Background="{StaticResource SurfaceBase}"
+                  Background="Transparent"
                   SnapsToDevicePixels="True"
                   SizeChanged="OnContentPanelSizeChanged">
             <Frame x:Name="ContentFrame" Navigated="OnFrameNavigated" />
@@ -198,7 +204,7 @@
 
           <!-- Command bar: hairline-separated, fixed height, one primary action
                and one quiet way out. Mini mode is a real action again. -->
-          <Border Grid.Row="1" Background="{StaticResource SurfaceBase}"
+          <Border Grid.Row="1" Background="Transparent"
                   BorderBrush="{StaticResource CardBorder}" BorderThickness="0,1,0,0"
                   Padding="20,0">
             <Grid>

@@ -867,7 +867,7 @@ internal static class Program
             // the blue accent overrides and the Precision Dark surface ladder
             "SystemAccentColorBrush", "AccentFillColorDefaultBrush",
             "ZoxAccentStrongBrush", "ZoxPrimaryActionBrush", "ZoxPrimaryActionTextBrush",
-            "ZoxImageScrim", "Surface1", "Surface2", "Surface3", "Surface4",
+            "ZoxImageScrim", "ZoxRailImageFill", "Surface1", "Surface2", "Surface3", "Surface4",
             "BorderControl", "TextDisabled",
         };
 

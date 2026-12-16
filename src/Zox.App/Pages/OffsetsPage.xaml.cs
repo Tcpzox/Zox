@@ -1,0 +1,257 @@
+using System.Windows;
+using System.Windows.Controls;
+using Zox.Core.Cheats;
+using Zox.Core.Storage;
+
+namespace Zox.App.Pages;
+
+/// <summary>
+/// Offsets: one place for the two tables. Flag offsets feed injection and come
+/// from the source picked in Settings; struct offsets feed the Unfair tools and
+/// can be fetched online or dumped from the running Roblox client.
+/// </summary>
+public partial class OffsetsPage : UserControl
+{
+    private sealed record OffsetRow(string Key, string Hex, string Decimal);
+
+    private bool _busy;
+    private bool _loading;
+
+    public OffsetsPage()
+    {
+        InitializeComponent();
+        Loaded += OnLoaded;
+        Unloaded += OnUnloaded;
+    }
+
+    private void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        InjectionHost.OffsetsUpdated += OnOffsetsUpdated;
+        CheatHost.Changed += OnCheatChanged;
+        RefreshAll();
+    }
+
+    private void OnUnloaded(object sender, RoutedEventArgs e)
+    {
+        InjectionHost.OffsetsUpdated -= OnOffsetsUpdated;
+        CheatHost.Changed -= OnCheatChanged;
+    }
+
+    private void OnOffsetsUpdated() => Dispatcher.BeginInvoke(RefreshFlagDetail);
+    private void OnCheatChanged() => Dispatcher.BeginInvoke(RefreshStructDetail);
+
+    private void RefreshAll()
+    {
+        RefreshFlagDetail();
+        RefreshStructDetail();
+    }
+
+    // ------------------------------------------------------------ flag offsets
+
+    private void RefreshFlagDetail()
+    {
+        try
+        {
+            var offsets = InjectionHost.Offsets;
+            if (offsets.Count == 0)
+            {
+                FlagDetail.Text = "Empty — press Update to fetch a table.";
+                return;
+            }
+
+            string source = offsets.Metadata.Source;
+            string detail = source.Length == 0
+                ? $"{offsets.Count:N0} entries, updated {offsets.Metadata.UpdatedDate}."
+                : $"{offsets.Count:N0} entries from {source}, updated {offsets.Metadata.UpdatedDate}.";
+
+            string table = offsets.TableClientVersion;
+            string client = InjectionHost.ClientVersion;
+            detail += table.Length == 0
+                ? "\nBuild unknown."
+                : client.Length == 0
+                    ? $"\nMade for {table}."
+                    : string.Equals(table, client, StringComparison.OrdinalIgnoreCase)
+                        ? "\nMatches your client."
+                        : $"\nMade for {table}, but your client is {client}.";
+
+            FlagDetail.Text = detail;
+        }
+        catch (Exception ex)
+        {
+            FlagDetail.Text = $"Could not read the flag offset table: {ex.Message}";
+        }
+    }
+
+    private async void OnUpdateFlagOffsets(object sender, RoutedEventArgs e)
+    {
+        if (_busy)
+            return;
+
+        _busy = true;
+        FlagUpdateButton.IsEnabled = false;
+        FlagStatus.Text = "Fetching flag offsets…";
+
+        string message;
+        try
+        {
+            var (ok, msg) = await InjectionHost.Offsets.FetchAsync(
+                force: true,
+                urls: InjectionHost.ChosenOffsetUrls,
+                clientVersion: App.Settings.PreferClientVersion
+                    ? InjectionHost.ClientVersion
+                    : null);
+
+            message = ok ? msg : $"failed: {msg}";
+
+            if (ok)
+            {
+                App.Settings.OffsetTableClientVersion =
+                    InjectionHost.Offsets.TableClientVersion;
+                new SettingsStore().Save(App.Settings);
+            }
+        }
+        catch (Exception ex)
+        {
+            message = $"failed: {ex.Message}";
+            App.Log.Error($"offsets page: flag refresh — {ex.Message}");
+        }
+
+        FlagStatus.Text = "Flag offsets: " + message;
+        FlagUpdateButton.IsEnabled = true;
+        _busy = false;
+        RefreshFlagDetail();
+    }
+
+    // ---------------------------------------------------------- struct offsets
+
+    private void RefreshStructDetail()
+    {
+        try
+        {
+            string version = CheatHost.OffsetVersion;
+            string client = InjectionHost.ClientVersion;
+            int count = CheatHost.OffsetCount;
+
+            string detail = count == 0
+                ? "Using the built-in table."
+                : $"{count} keys loaded.";
+            detail += version.Length == 0
+                ? "\nBuild unknown."
+                : client.Length == 0
+                    ? $"\nMade for {version}."
+                    : string.Equals(version, client, StringComparison.OrdinalIgnoreCase)
+                        ? $"\nMatches your client."
+                        : $"\nMade for {version}, but your client is {client}.";
+
+            StructDetail.Text = detail;
+
+            var rows = CheatHost.OffsetsSnapshot()
+                .OrderBy(kv => kv.Key, StringComparer.Ordinal)
+                .Select(kv => new OffsetRow(
+                    kv.Key,
+                    "0x" + kv.Value.ToString("X"),
+                    kv.Value.ToString("N0")))
+                .ToList();
+            StructGrid.ItemsSource = rows;
+        }
+        catch (Exception ex)
+        {
+            StructDetail.Text = $"Could not read the struct offset table: {ex.Message}";
+        }
+    }
+
+    private void SetStructBusy(bool busy)
+    {
+        _busy = busy;
+        StructUpdateButton.IsEnabled = !busy;
+        DumpButton.IsEnabled = !busy;
+    }
+
+    private async void OnUpdateStructOffsets(object sender, RoutedEventArgs e)
+    {
+        if (_busy)
+            return;
+
+        SetStructBusy(true);
+        StructStatus.Text = "Fetching struct offsets…";
+
+        var (ok, message) = await CheatHost.UpdateOffsetsAsync();
+
+        StructStatus.Text = message;
+        SetStructBusy(false);
+        RefreshStructDetail();
+        ToastHost.Show(message, ok ? ToastKind.Ok : ToastKind.Warn);
+    }
+
+    private async void OnDumpLocally(object sender, RoutedEventArgs e)
+    {
+        if (_busy)
+            return;
+
+        SetStructBusy(true);
+        StructStatus.Text = "Scanning the running Roblox client…";
+        App.Log.Info("offsets page: local dump started");
+
+        LocalDumpResult result;
+        try
+        {
+            string version = InjectionHost.ClientVersion;
+            result = await Task.Run(() =>
+                LocalOffsetDumper.DumpRunning(version, line => App.Log.Info($"dump: {line}")));
+        }
+        catch (Exception ex)
+        {
+            App.Log.Error($"offsets page: local dump threw — {ex.Message}");
+            result = new LocalDumpResult(false, $"Dump failed: {ex.Message}",
+                new Dictionary<string, ulong>(), []);
+        }
+
+        if (!result.Ok)
+        {
+            App.Log.Warn($"offsets page: local dump failed — {result.Message}");
+            StructStatus.Text = result.Message;
+            SetStructBusy(false);
+            ToastHost.Show(result.Message, ToastKind.Warn);
+            return;
+        }
+
+        var (applied, message) = CheatHost.ApplyLocalDump(result.Values);
+        StructStatus.Text = message;
+        SetStructBusy(false);
+        RefreshStructDetail();
+        ToastHost.Show(message, applied ? ToastKind.Ok : ToastKind.Warn);
+
+        if (applied && result.Values.Count > 0)
+        {
+            string version = InjectionHost.ClientVersion;
+            var values = new Dictionary<string, ulong>(result.Values);
+            _ = ShareDumpAsync(version, values);
+        }
+    }
+
+    /// <summary>
+    /// Share a working dump so every other Zox user with the same Roblox build
+    /// gets it automatically. Background and best-effort: a failed upload
+    /// never changes the local result.
+    /// </summary>
+    private async Task ShareDumpAsync(string version, Dictionary<string, ulong> values)
+    {
+        try
+        {
+            var (ok, shareMessage) = await CommunityOffsets.UploadAsync(version, values);
+            if (ok)
+            {
+                App.Log.Info($"offsets page: {shareMessage}");
+                ToastHost.Show("Shared with the community — others get these offsets automatically.", ToastKind.Ok);
+            }
+            else
+            {
+                App.Log.Warn($"offsets page: share skipped — {shareMessage}");
+            }
+        }
+        catch (Exception ex)
+        {
+            App.Log.Warn($"offsets page: share failed — {ex.Message}");
+        }
+    }
+}

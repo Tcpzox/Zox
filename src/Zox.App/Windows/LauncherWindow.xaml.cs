@@ -64,6 +64,7 @@ public partial class LauncherWindow : FluentWindow
                 == ZoxSettings.AppearanceModes.Image)
             Skin.Load(App.Settings);
         Skin.Bind(SkinImage);
+        Skin.BindTint(SkinTint);
 
         // Minimized counts as background use: give the working set back at idle
         // (see WorkingSet.TrimLater).

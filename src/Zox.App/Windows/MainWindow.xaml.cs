@@ -104,6 +104,7 @@ public partial class MainWindow : FluentWindow
             Skin.Load(App.Settings);
 
         Skin.Bind(SkinImage);
+        Skin.BindTint(SkinTint);
 
         // The page surface follows the appearance: pure black by default, a
         // near-black scrim over the artwork in image mode. It cannot just stay
@@ -163,21 +164,13 @@ public partial class MainWindow : FluentWindow
     /// </summary>
     private void UpdateContentFill()
     {
-        Brush? fill = Skin.Enabled ? null : (Brush)FindResource("SurfaceBase");
-
-        ContentPanel.Background = fill;
-        // One fill for the rail and the page in every mode. A clear plate let the
-        // raw artwork sit beside the page's scrim, which read as a border; the
-        // plate sits above the artwork, so the same brush composites the same
-        // way on both sides of the pane edge.
-        RailSurface.Background = fill;
-        // Same fill behind the WHOLE navigation area. The pane itself is
-        // transparent (verified in the visual tree), but the template leaves an
-        // 8px gutter inside its content presenter; without this the gutter fell
-        // through to the window's own black while the page sat on the scrim,
-        // which is the vertical band the user read as a stray border after the
-        // sidebar.
-        Nav.Background = fill;
+        // Every surface above the base layer is transparent. In pure mode the
+        // window's own black is the lowest layer; in image mode the artwork
+        // and the overlay tint are. Nothing on top fills in a dark plate, so
+        // the same base shows through the rail, the page and every card.
+        ContentPanel.Background = Brushes.Transparent;
+        Nav.Background = Brushes.Transparent;
+        RailSurface.Background = Brushes.Transparent;
     }
 
     /// <summary>Bring the manager forward on a given page. Called by the hub.</summary>
@@ -300,6 +293,7 @@ public partial class MainWindow : FluentWindow
             "Community" => PageUri("CommunityPage"),
             "ListFix" => PageUri("ListFixPage"),
             "FlagEditor" => PageUri("FlagEditorPage"),
+            "Offsets" => PageUri("OffsetsPage"),
             "Logs" => PageUri("LogsPage"),
             "Device" => PageUri("DevicePage"),
             "Unfair" => PageUri("UnfairPage"),

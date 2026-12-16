@@ -177,7 +177,7 @@ public class BackgroundResolverTests : IDisposable
         var settings = new ZoxSettings();
 
         Assert.Equal(ZoxSettings.AppearanceModes.Pure, settings.AppearanceMode);
-        Assert.Equal(20.0, settings.BackgroundBlur);
+        Assert.Equal(8.0, settings.BackgroundBlur);
     }
 
     [Fact]
@@ -228,5 +228,37 @@ public class BackgroundResolverTests : IDisposable
         Assert.Throws<ArgumentNullException>(() => BackgroundResolver.ResolveOpacity(null!));
         Assert.Throws<ArgumentNullException>(() => BackgroundResolver.ResolveMode(null!));
         Assert.Throws<ArgumentNullException>(() => BackgroundResolver.ResolveBlur(null!));
+        Assert.Throws<ArgumentNullException>(() => BackgroundResolver.ResolveTint(null!));
+        Assert.Throws<ArgumentNullException>(() => BackgroundResolver.ResolveTintOpacity(null!));
+    }
+
+    [Theory]
+    [InlineData("#0b0b0d", "#0B0B0D")]
+    [InlineData("0B0B0D", "#0B0B0D")]
+    [InlineData("  #abc  ", "#AABBCC")]
+    [InlineData("#12345", null)]
+    [InlineData("#GGGGGG", null)]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    public void Tint_hex_accepts_only_real_colours(string? input, string? expected)
+    {
+        Assert.Equal(expected, BackgroundResolver.NormalizeTint(input));
+    }
+
+    [Fact]
+    public void Tint_resolves_to_a_default_and_clamps_its_strength()
+    {
+        var bad = new ZoxSettings { BackgroundTint = "nope", BackgroundTintOpacity = 4.0 };
+        Assert.Equal(BackgroundResolver.DefaultTint, BackgroundResolver.ResolveTint(bad));
+        Assert.Equal(1.0, BackgroundResolver.ResolveTintOpacity(bad));
+
+        var nan = new ZoxSettings { BackgroundTintOpacity = double.NaN };
+        Assert.Equal(BackgroundResolver.FallbackTintOpacity,
+            BackgroundResolver.ResolveTintOpacity(nan));
+
+        nan.BackgroundTint = "#112233";
+        nan.Normalize();
+        Assert.Equal("#112233", nan.BackgroundTint);
+        Assert.Equal(BackgroundResolver.FallbackTintOpacity, nan.BackgroundTintOpacity);
     }
 }

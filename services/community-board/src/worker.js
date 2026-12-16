@@ -65,6 +65,18 @@ async function route(request, env) {
     return json({ ok: true, service: "zox-board", schema: 1 });
   }
 
+  // Public shared struct offsets: anyone who dumps a build contributes it, and
+  // Zox reads the table for its own build from here (see CheatOffsetFetcher).
+  if (method === "POST" && path === "/offsets/upload") {
+    return uploadOffsets(request, env);
+  }
+  if (method === "GET" && path === "/offsets/latest") {
+    return latestOffsets(env);
+  }
+  if (method === "GET" && parts[0] === "offsets" && parts[1] === "struct" && parts.length === 3) {
+    return getStructOffsets(env, parts[2]);
+  }
+
   if (method === "POST" && path === "/identities/claim") {
     return claimName(request, env);
   }
@@ -860,4 +872,128 @@ async function adminClaimReserved(request, env) {
 
   await adminLog(env, "claim-reserved", u.key);
   return json({ username: u.display, token, owner: true }, 201);
+}
+
+// ---------------------------------------------------------------------------
+// Shared struct offsets
+// ---------------------------------------------------------------------------
+// Shape is the same object Zox's dumper writes:
+//   { "version": "version-<16 hex>", "offsets": { "Camera.Rotation": 192, ... } }
+// The uploader is anonymous (no username needed): these are offsets, not posts.
+// Validation is structural so a junk/truncated upload cannot poison a build.
+
+const OFFSET_VERSION_RE = /^version-[0-9a-f]{16}$/;
+const OFFSET_KEY_RE = /^[A-Za-z][A-Za-z0-9_.]{0,79}$/;
+const OFFSET_KEY_MIN = 16;
+const OFFSET_KEY_MAX = 400;
+const OFFSET_VALUE_MAX = 256 * 1024 * 1024; // RVAs and field offsets sit far below 256 MB
+const OFFSET_REQUIRED = [
+  "FakeDataModel.Pointer",
+  "FakeDataModel.RealDataModel",
+  "Instance.ChildrenStart",
+  "Primitive.Position",
+  "VisualEngine.ViewMatrix",
+  "Workspace.CurrentCamera",
+];
+
+async function uploadOffsets(request, env) {
+  const body = await readJson(request);
+  if (body.error) return body.error;
+  const b = body.json;
+
+  const version = typeof b.version === "string" ? b.version.trim() : "";
+  if (!OFFSET_VERSION_RE.test(version)) {
+    return fail(400, "bad_version", "version must look like version-<16 hex>.");
+  }
+  if (!b.offsets || typeof b.offsets !== "object" || Array.isArray(b.offsets)) {
+    return fail(400, "bad_offsets", "offsets must be an object of key -> number.");
+  }
+
+  const keys = Object.keys(b.offsets);
+  if (keys.length < OFFSET_KEY_MIN) {
+    return fail(400, "too_few", `Expected at least ${OFFSET_KEY_MIN} offset keys.`);
+  }
+  if (keys.length > OFFSET_KEY_MAX) {
+    return fail(400, "too_many", `Expected at most ${OFFSET_KEY_MAX} offset keys.`);
+  }
+
+  const clean = {};
+  for (const key of keys) {
+    if (!OFFSET_KEY_RE.test(key)) {
+      return fail(400, "bad_key", `Bad offset key: ${key}`);
+    }
+    const value = b.offsets[key];
+    if (typeof value !== "number" || !Number.isFinite(value) || !Number.isInteger(value) ||
+        value < 0 || value > OFFSET_VALUE_MAX) {
+      return fail(400, "bad_value", `Bad value for ${key}.`);
+    }
+    clean[key] = value;
+  }
+
+  for (const key of OFFSET_REQUIRED) {
+    if (!(key in clean) || clean[key] <= 0) {
+      return fail(400, "missing_required", `Missing required offset: ${key}`);
+    }
+  }
+
+  const ip = request.headers.get("cf-connecting-ip") || "unknown";
+  const reporter = await sha256hex("offsets:" + ip);
+  const now = Date.now();
+
+  await env.DB
+    .prepare(
+      "INSERT INTO struct_offsets (version, offsets, uploaded_at, uploads, reporter_hash) " +
+      "VALUES (?, ?, ?, 1, ?) " +
+      "ON CONFLICT(version) DO UPDATE SET " +
+      "offsets = excluded.offsets, uploaded_at = excluded.uploaded_at, " +
+      "uploads = struct_offsets.uploads + 1, reporter_hash = excluded.reporter_hash"
+    )
+    .bind(version, JSON.stringify(clean), now, reporter)
+    .run();
+
+  return json({ ok: true, version, keys: keys.length, updatedAt: now });
+}
+
+async function latestOffsets(env) {
+  const row = await env.DB
+    .prepare(
+      "SELECT version, uploaded_at, uploads, length(offsets) AS size " +
+      "FROM struct_offsets ORDER BY uploaded_at DESC LIMIT 1"
+    )
+    .first();
+  if (!row) return json({ ok: true, latest: null });
+  return json({
+    ok: true,
+    latest: {
+      version: row.version,
+      updatedAt: row.uploaded_at,
+      uploads: row.uploads,
+    },
+  });
+}
+
+async function getStructOffsets(env, version) {
+  if (!OFFSET_VERSION_RE.test(version)) {
+    return fail(400, "bad_version", "version must look like version-<16 hex>.");
+  }
+  const row = await env.DB
+    .prepare("SELECT version, offsets, uploaded_at, uploads FROM struct_offsets WHERE version = ?")
+    .bind(version)
+    .first();
+  if (!row) return fail(404, "not_found", "No shared table for this build yet.");
+
+  let offsets;
+  try {
+    offsets = JSON.parse(row.offsets);
+  } catch {
+    return fail(500, "bad_stored", "Stored table is unreadable.");
+  }
+
+  return json({
+    version: row.version,
+    format: 1,
+    updatedAt: row.uploaded_at,
+    uploads: row.uploads,
+    offsets,
+  });
 }

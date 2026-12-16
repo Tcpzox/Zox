@@ -24,16 +24,15 @@ public partial class CommunityPage : UserControl
         public bool IsMine { get; }
         public bool HasIdentity { get; }
 
-        public PostRow(CommunityPost post, bool isAdmin, string? myNameKey, bool hasIdentity)
+        public PostRow(CommunityPost post, bool isAdmin, IReadOnlySet<string> myNameKeys, bool hasIdentity)
         {
             Post = post;
             IsAdmin = isAdmin;
             HasIdentity = hasIdentity;
-            IsMine = myNameKey is not null
-                     && string.Equals(
-                         CommunityRules.UsernameKey(post.Author),
-                         myNameKey,
-                         StringComparison.Ordinal);
+            // Any username saved on this PC owns its post, not only the last
+            // one used. Switching names used to hide Edit and Delete on the
+            // older posts.
+            IsMine = myNameKeys.Contains(CommunityRules.UsernameKey(post.Author));
         }
 
         public string Title => Post.Title;
@@ -94,6 +93,7 @@ public partial class CommunityPage : UserControl
     private readonly HashSet<string> _selectedTags = new(StringComparer.Ordinal);
 
     private CommunityIdentity? _identity;
+    private List<CommunityIdentity> _identities = [];
     private string _adminKey = "";
     private CommunitySort _sort = CommunitySort.Latest;
     private int _loadSeq;
@@ -175,9 +175,15 @@ public partial class CommunityPage : UserControl
         _suppress = false;
     }
 
+    private void ReloadIdentities()
+    {
+        _identities = _identityStore.LoadAll().ToList();
+        _identity = _identities.Count > 0 ? _identities[^1] : null;
+    }
+
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
-        _identity = _identityStore.Load();
+        ReloadIdentities();
         _adminKey = (App.Settings.CommunityAdminKey ?? "").Trim();
         _client.BaseUrl = App.Settings.CommunityBoardUrl;
         OwnerPanel.Visibility = Visibility.Collapsed;
@@ -223,7 +229,9 @@ public partial class CommunityPage : UserControl
     {
         IdentityText.Text = _identity is null
             ? "No username yet. Pick one when you post or vote."
-            : $"Posting as {_identity.Username}.";
+            : _identities.Count > 1
+                ? $"Posting as {_identity.Username} · {_identities.Count} saved usernames."
+                : $"Posting as {_identity.Username}.";
     }
 
     private void UpdateSearchHint()
@@ -259,7 +267,7 @@ public partial class CommunityPage : UserControl
             StatusText.Text = "Loading the board…";
 
         var query = BuildQuery();
-        var result = await _client.ListAsync(query, Token);
+        var result = await ListBoardAsync(query);
         if (seq != _loadSeq || !IsLoaded)
             return;
 
@@ -298,11 +306,60 @@ public partial class CommunityPage : UserControl
         }
     }
 
+    /// <summary>
+    /// List the board. "My posts" asks the server once per saved username and
+    /// merges the answers, so posts from an older username still show up after
+    /// the user switches to a new name.
+    /// </summary>
+    private async Task<CommunityResult<List<CommunityPost>>> ListBoardAsync(CommunityQuery query)
+    {
+        if (!query.Mine || _identities.Count <= 1)
+            return await _client.ListAsync(query, Token);
+
+        var merged = new Dictionary<string, CommunityPost>(StringComparer.Ordinal);
+        CommunityResult<List<CommunityPost>>? lastError = null;
+        bool anyOk = false;
+        foreach (var identity in _identities)
+        {
+            var part = await _client.ListAsync(query, identity.Token);
+            if (!part.Ok || part.Value is null)
+            {
+                lastError = part;
+                continue;
+            }
+            anyOk = true;
+            foreach (var post in part.Value)
+                merged[post.Id] = post;
+        }
+
+        if (!anyOk)
+            return lastError ?? CommunityResult<List<CommunityPost>>.Fail(
+                "network", "Could not reach the board. Check your connection and try again.");
+
+        return CommunityResult<List<CommunityPost>>.Success(SortMerged(merged.Values, query.Sort));
+    }
+
+    private static List<CommunityPost> SortMerged(IEnumerable<CommunityPost> posts, CommunitySort sort)
+    {
+        var list = posts.ToList();
+        return sort switch
+        {
+            CommunitySort.Uses => list.OrderByDescending(p => p.Pinned)
+                .ThenByDescending(p => p.Uses).ThenByDescending(p => p.UpdatedAt).ToList(),
+            CommunitySort.Random => list.OrderByDescending(p => p.Pinned)
+                .ThenBy(_ => Random.Shared.Next()).ToList(),
+            _ => list.OrderByDescending(p => p.Pinned)
+                .ThenByDescending(p => p.UpdatedAt).ToList(),
+        };
+    }
+
     private void ApplyPosts(List<CommunityPost> posts)
     {
-        var myKey = _identity is null ? null : CommunityRules.UsernameKey(_identity.Username);
+        var myKeys = _identities
+            .Select(id => CommunityRules.UsernameKey(id.Username))
+            .ToHashSet(StringComparer.Ordinal);
         var rows = posts
-            .Select(post => new PostRow(post, _adminKey.Length > 0, myKey, _identity is not null))
+            .Select(post => new PostRow(post, _adminKey.Length > 0, myKeys, _identities.Count > 0))
             .ToList();
 
         PostsList.ItemsSource = rows;
@@ -358,7 +415,7 @@ public partial class CommunityPage : UserControl
         if (_suppress)
             return;
 
-        if (MineToggle.IsChecked == true && _identity is null)
+        if (MineToggle.IsChecked == true && _identities.Count == 0)
         {
             _suppress = true;
             MineToggle.IsChecked = false;
@@ -390,7 +447,7 @@ public partial class CommunityPage : UserControl
 
     private void OnRefresh(object sender, RoutedEventArgs e)
     {
-        _identity = _identityStore.Load();
+        ReloadIdentities();
         UpdateIdentityText();
         _ = LoadBoardAsync();
     }
@@ -403,7 +460,7 @@ public partial class CommunityPage : UserControl
         if (dialog.ShowDialog() != true)
             return;
 
-        _identity = _identityStore.Load();
+        ReloadIdentities();
         UpdateIdentityText();
         StatusText.Text = dialog.Result is not null
             ? $"Posted \"{dialog.Result.Title}\"."
@@ -425,7 +482,7 @@ public partial class CommunityPage : UserControl
         if (dialog.ShowDialog() != true)
             return;
 
-        _identity = _identityStore.Load();
+        ReloadIdentities();
         UpdateIdentityText();
         StatusText.Text = "Post updated.";
         ToastHost.Show(StatusText.Text, ToastKind.Ok);
@@ -437,10 +494,13 @@ public partial class CommunityPage : UserControl
         if (sender is not FrameworkElement fe || fe.Tag is not PostRow row)
             return;
 
-        var token = Token;
+        // Use the token of the username that OWNS this post, not the last
+        // username used on this PC. Older posts stay deletable after a switch.
+        var token = _identityStore.Find(row.Post.Author)?.Token;
         if (token is null)
         {
-            StatusText.Text = "Your saved username is missing. Cannot delete this post.";
+            StatusText.Text = $"This PC has no saved username for {row.Post.Author}. Cannot delete this post.";
+            ToastHost.Show(StatusText.Text, ToastKind.Warn);
             return;
         }
 
@@ -777,7 +837,7 @@ public partial class CommunityPage : UserControl
         bool stored = _identityStore.Save(identity);
         if (stored)
         {
-            _identity = identity;
+            ReloadIdentities();
             UpdateIdentityText();
         }
 

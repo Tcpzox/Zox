@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using Zox.App.Windows;
@@ -113,6 +114,11 @@ public partial class SettingsPage : UserControl
         // Number boxes commit on focus loss, not on ValueChanged: losing focus
         // is the built-in "you have finished typing here" signal, and it fires
         // when you click Save or a sidebar entry anyway.
+        // LostFocus only. LostMouseCapture fires the moment you CLICK into a
+        // box, so the debounce commit ran half a second later while the user
+        // was still typing and LoadFrom rewrote the box text under them (the
+        // "doesn't let me enter a value" bug). Text fields follow the same
+        // rule, so a half-written URL or key is never saved or applied.
         foreach (var box in new[]
                  {
                      ProxyDelayBox, WriteDelayBox, BatchSizeBox,
@@ -121,10 +127,17 @@ public partial class SettingsPage : UserControl
                  })
         {
             box.LostFocus += (_, _) => MarkDirty();
-            box.LostMouseCapture += (_, _) => MarkDirty();
         }
 
-        DiscordClientIdBox.TextChanged += (_, _) => MarkDirty();
+        foreach (var box in new[]
+                 {
+                     DiscordClientIdBox, CommunityUrlBox, CommunityAdminKeyBox,
+                 })
+        {
+            box.LostFocus += (_, _) => MarkDirty();
+        }
+
+        BackgroundTintBox.LostFocus += OnBackgroundTintLostFocus;
 
         Loaded += OnLoaded;
         Unloaded += (_, _) => Flush();
@@ -313,6 +326,9 @@ public partial class SettingsPage : UserControl
         BackgroundStrengthBox.Value = (int)Math.Round(
             BackgroundResolver.ResolveOpacity(s) * 100);
         BackgroundBlurBox.Value = (int)Math.Round(BackgroundResolver.ResolveBlur(s));
+        BackgroundTintBox.Text = BackgroundResolver.ResolveTint(s);
+        BackgroundTintStrengthBox.Value = (int)Math.Round(
+            BackgroundResolver.ResolveTintOpacity(s) * 100);
 
         UpdateBackgroundDetail();
         UpdateAppearanceVisibility();
@@ -321,13 +337,6 @@ public partial class SettingsPage : UserControl
     }
 
     private void OnToggleChanged(object sender, RoutedEventArgs e) => MarkDirty();
-
-    private void OnCommunityFieldChanged(object sender, TextChangedEventArgs e)
-    {
-        if (_loading)
-            return;
-        MarkDirty();
-    }
 
     // ----------------------------------------------- closed vocabularies
 
@@ -540,7 +549,10 @@ public partial class SettingsPage : UserControl
         // it, so out-of-range numbers typed here come back in range. Re-reading
         // afterwards is what makes that visible instead of mysterious.
         s.Normalize();
-        LoadFrom(s);
+        // Never rewrite the boxes while a text field has focus: a debounced
+        // commit landing mid-word would replace what the user is typing.
+        if (Keyboard.FocusedElement is not System.Windows.Controls.Primitives.TextBoxBase)
+            LoadFrom(s);
 
         bool ok = _store.Save(s);
 
@@ -1026,6 +1038,54 @@ public partial class SettingsPage : UserControl
             return;
 
         App.Settings.BackgroundOpacity = percent / 100.0;
+        Skin.Load(App.Settings);
+        MarkDirty();
+    }
+
+    /// <summary>
+    /// Live tint preview, but only once six hex digits are typed. Accepting the
+    /// 3-digit shorthand mid-word guessed a colour ahead of the user's text
+    /// (#FFF became white before the rest of #FFFFFF was typed).
+    /// </summary>
+    private void OnBackgroundTintChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_loading)
+            return;
+
+        string text = (BackgroundTintBox.Text ?? "").Trim().TrimStart('#');
+        if (text.Length != 6 || BackgroundResolver.NormalizeTint(text) is not { } normalized)
+            return;
+
+        App.Settings.BackgroundTint = normalized;
+        Skin.Load(App.Settings);
+    }
+
+    /// <summary>On leaving the box, accept shorthand or restore the last valid colour.</summary>
+    private void OnBackgroundTintLostFocus(object sender, RoutedEventArgs e)
+    {
+        if (_loading)
+            return;
+
+        string? normalized = BackgroundResolver.NormalizeTint(BackgroundTintBox.Text);
+        string applied = normalized ?? BackgroundResolver.ResolveTint(App.Settings);
+        if (!string.Equals(BackgroundTintBox.Text, applied, StringComparison.Ordinal))
+            BackgroundTintBox.Text = applied;
+
+        if (normalized is not null)
+        {
+            App.Settings.BackgroundTint = normalized;
+            Skin.Load(App.Settings);
+            MarkDirty();
+        }
+    }
+
+    /// <summary>Live tint strength preview.</summary>
+    private void OnBackgroundTintStrengthChanged(object sender, RoutedEventArgs e)
+    {
+        if (_loading || BackgroundTintStrengthBox.Value is not { } percent)
+            return;
+
+        App.Settings.BackgroundTintOpacity = Math.Clamp(percent, 0, 100) / 100.0;
         Skin.Load(App.Settings);
         MarkDirty();
     }

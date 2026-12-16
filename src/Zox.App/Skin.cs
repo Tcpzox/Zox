@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
+using System.Windows.Shapes;
 using Zox.Core.Storage;
 
 namespace Zox.App;
@@ -30,6 +31,12 @@ public static class Skin
     /// <summary>Blur radius applied to the artwork only, per <see cref="ZoxSettings.BackgroundBlur"/>.</summary>
     public static double Blur { get; private set; } = BackgroundResolver.FallbackBlur;
 
+    /// <summary>Overlay tint colour laid over the artwork, per <see cref="ZoxSettings.BackgroundTint"/>.</summary>
+    public static string TintHex { get; private set; } = BackgroundResolver.DefaultTint;
+
+    /// <summary>Overlay tint strength, per <see cref="ZoxSettings.BackgroundTintOpacity"/>.</summary>
+    public static double TintOpacity { get; private set; } = BackgroundResolver.FallbackTintOpacity;
+
     /// <summary>"pure" or "image", per <see cref="ZoxSettings.AppearanceMode"/>.</summary>
     public static string Mode { get; private set; } = ZoxSettings.AppearanceModes.Pure;
 
@@ -49,6 +56,8 @@ public static class Skin
         Mode = BackgroundResolver.ResolveMode(settings);
         Opacity = BackgroundResolver.ResolveOpacity(settings);
         Blur = BackgroundResolver.ResolveBlur(settings);
+        TintHex = BackgroundResolver.ResolveTint(settings);
+        TintOpacity = BackgroundResolver.ResolveTintOpacity(settings);
 
         if (Mode != ZoxSettings.AppearanceModes.Image)
         {
@@ -154,14 +163,19 @@ public static class Skin
             // the bitmap entirely.
             image.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
 
-            // Blur the artwork, never the UI on top of it. Box is used instead of
-            // Gaussian because at 20px+ they are indistinguishable and Box is a
-            // fraction of the cost — this effect re-renders the full window-sized
-            // bitmap, in software, on every repaint. A zero-radius effect is
-            // detached rather than left attached: an attached BlurEffect keeps
-            // the subtree on the software render path forever.
+            // Blur the artwork, never the UI on top of it. Gaussian + Quality
+            // bias: WPF's default Performance bias and Box kernel made the
+            // blurred picture look cheap and blocky ("blur is lowering image
+            // quality a lot"). A zero-radius effect is detached rather than
+            // left attached: an attached BlurEffect keeps the subtree on the
+            // software render path forever.
             image.Effect = show && Blur >= 0.5
-                ? new BlurEffect { Radius = Blur, KernelType = KernelType.Box }
+                ? new BlurEffect
+                {
+                    Radius = Blur,
+                    KernelType = KernelType.Gaussian,
+                    RenderingBias = RenderingBias.Quality,
+                }
                 : null;
         }
 
@@ -174,6 +188,52 @@ public static class Skin
         {
             owner.Unloaded += (_, _) => Changed -= Apply;
         }
+    }
+
+    /// <summary>
+    /// Point a window's overlay tint rectangle at the current tint. The tint
+    /// sits over the artwork and under every control, so with the surfaces
+    /// transparent it is the one layer that keeps text readable over any image.
+    /// Hidden in pure mode and when the strength is 0.
+    /// </summary>
+    public static void BindTint(Rectangle tint)
+    {
+        ArgumentNullException.ThrowIfNull(tint);
+
+        void Apply()
+        {
+            bool show = Enabled && TintOpacity > 0.001 && TintHex.Length == 7;
+            if (show)
+            {
+                var brush = new SolidColorBrush(ParseTint(TintHex));
+                brush.Freeze();
+                tint.Fill = brush;
+            }
+            tint.Opacity = show ? TintOpacity : 0;
+            tint.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        Apply();
+        Changed += Apply;
+
+        if (tint is FrameworkElement owner)
+        {
+            owner.Unloaded += (_, _) => Changed -= Apply;
+        }
+    }
+
+    private static Color ParseTint(string hex)
+    {
+        try
+        {
+            if (ColorConverter.ConvertFromString(hex) is Color color)
+                return color;
+        }
+        catch
+        {
+            // fall through to the default tint
+        }
+        return Color.FromRgb(0x0B, 0x0B, 0x0D);
     }
 
     private static ImageSource? TryLoad(string sourceUri)
@@ -225,6 +285,18 @@ public static class Skin
     /// more saturated skin stays a background rather than a wash.
     /// </summary>
     private const double Saturation = 0.45;
+
+    /// <summary>
+    /// Brightness ceiling for the skin's pixels, 0..255, checked at the 98th
+    /// percentile so a small highlight does not drag the whole image down.
+    ///
+    /// A light image (a white photo, a light grey wallpaper) turned the manager
+    /// gutters into a pale grey wash behind white headings, which made every
+    /// page unreadable. Dark artwork sits below this line and is unchanged; a
+    /// bright skin is scaled down until its bright areas are no longer brighter
+    /// than a dark skin's, so white text stays readable on any image.
+    /// </summary>
+    private const int PeakLuma = 128;
 
     /// <summary>
     /// Pull a loaded skin down to <see cref="Saturation"/> of its colour, once,
@@ -284,13 +356,43 @@ public static class Skin
                 buffer[i + 2] = Clamp8(r + (((luma - r) * keep) >> 8));
             }
 
+            // Cap the bright end (see PeakLuma). The desaturation keeps luma
+            // the same, so the same luminance formula reads the result.
+            var histogram = new int[256];
+            for (int i = 0; i < buffer.Length; i += 4)
+            {
+                int luma = (buffer[i + 2] * Yr + buffer[i + 1] * Yg + buffer[i] * Yb) >> 8;
+                histogram[luma]++;
+            }
+
+            long cutoff = (long)(buffer.Length / 4 * 0.98);
+            int accumulated = 0, peak = 0;
+            for (; peak < 255; peak++)
+            {
+                accumulated += histogram[peak];
+                if (accumulated >= cutoff)
+                    break;
+            }
+
+            if (peak > PeakLuma)
+            {
+                double factor = (double)PeakLuma / peak;
+                for (int i = 0; i < buffer.Length; i += 4)
+                {
+                    buffer[i]     = (byte)(buffer[i] * factor);
+                    buffer[i + 1] = (byte)(buffer[i + 1] * factor);
+                    buffer[i + 2] = (byte)(buffer[i + 2] * factor);
+                }
+            }
+
             target.WritePixels(new Int32Rect(0, 0, width, height), buffer, target.BackBufferStride, 0);
             target.Freeze();
 
             // Say it happened. This pass can silently no-op, and a background
             // that quietly stopped being the thing you designed is exactly
             // what cost us the artwork for a whole session once already.
-            App.Log.Info($"skin: {width}x{height} desaturated to {Saturation:P0}");
+            string cap = peak > PeakLuma ? $", brightness capped from {peak} to {PeakLuma}" : "";
+            App.Log.Info($"skin: {width}x{height} desaturated to {Saturation:P0}{cap}");
             return target;
         }
         catch (Exception ex)

@@ -150,7 +150,17 @@ public sealed class ZoxSettings
     /// Gaussian blur radius in pixels applied to the background image only
     /// (never to the UI over it). 0 = sharp. Clamped to 0..40.
     /// </summary>
-    public double BackgroundBlur { get; set; } = 20;
+    public double BackgroundBlur { get; set; } = 8;
+
+    /// <summary>
+    /// Overlay tint laid over the background image (and under the whole UI),
+    /// as a hex colour like <c>#0B0B0D</c>. The UI is transparent, so this is
+    /// the only thing that dims the artwork behind text.
+    /// </summary>
+    public string BackgroundTint { get; set; } = "#0B0B0D";
+
+    /// <summary>How strong the overlay tint is, 0..1. 0 = no tint at all.</summary>
+    public double BackgroundTintOpacity { get; set; } = 0.55;
 
     /// <summary>The closed vocabulary <see cref="AppearanceMode"/> draws from.</summary>
     public static class AppearanceModes
@@ -586,8 +596,12 @@ public sealed class ZoxSettings
             BackgroundOpacity = 0.35;
         BackgroundOpacity = Math.Clamp(BackgroundOpacity, 0.0, 1.0);
         if (double.IsNaN(BackgroundBlur) || double.IsInfinity(BackgroundBlur))
-            BackgroundBlur = 20;
+            BackgroundBlur = 8;
         BackgroundBlur = Math.Clamp(BackgroundBlur, 0.0, 40.0);
+        BackgroundTint = BackgroundResolver.ResolveTint(this);
+        if (double.IsNaN(BackgroundTintOpacity) || double.IsInfinity(BackgroundTintOpacity))
+            BackgroundTintOpacity = BackgroundResolver.FallbackTintOpacity;
+        BackgroundTintOpacity = Math.Clamp(BackgroundTintOpacity, 0.0, 1.0);
         AnimationDurationMs = Math.Clamp(AnimationDurationMs, 80, 3000);
 
         // FPS uncap target: 0 = uncapped (Roblox treats as unlimited), or a high
