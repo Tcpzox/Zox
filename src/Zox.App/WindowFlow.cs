@@ -18,6 +18,15 @@ public static class WindowFlow
     {
         var settings = App.Settings;
 
+        // Listfix test mode keeps Zox where it is: no mini mode and no tray
+        // hand-off after a launch, so the Listfix page stays in front while the
+        // user restarts Roblox between parts.
+        if (settings.ListFixTestMode)
+        {
+            App.Log.Info("launch: Listfix test mode — staying open");
+            return;
+        }
+
         if (settings.AutoCloseAfterLaunch)
         {
             App.Log.Info("launch: auto close — hiding to the tray");

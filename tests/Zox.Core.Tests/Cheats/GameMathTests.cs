@@ -197,6 +197,51 @@ public class GameMathTests
         Assert.DoesNotContain(new Vec2(5, 5), hull);
     }
 
+    private static readonly Mat4 Perspective = Mat4.FromRowMajor([
+        1, 0, 0, 0,
+        0, 1, 0, 0,
+        0, 0, 1, 0,
+        0, 0, 1, 0,
+    ]);
+
+    [Fact]
+    public void Character_box_comes_from_head_and_feet_plus_its_proportions()
+    {
+        Assert.True(GameMath.TryCharacterBox(Perspective, Viewport, Vec2.Zero,
+            new Vec3(0, 1, 10), new Vec3(0, -1, 10), worldWidth: 2f, worldHeight: 2f,
+            minDepth: 0.5f, out float x0, out float y0, out float x1, out float y1));
+
+        // Height is 2 studs at depth 10 -> 108 px; a 1:1 character makes a 108 px
+        // wide box centred on the screen.
+        Assert.Equal(960f, (x0 + x1) * 0.5f, 2);
+        Assert.Equal(108f, y1 - y0, 2);
+        Assert.Equal(108f, x1 - x0, 2);
+        Assert.Equal(486f, y0, 2);
+    }
+
+    [Fact]
+    public void Character_box_is_rejected_near_the_camera_plane_instead_of_exploding()
+    {
+        // A point 0.05 studs from the eye projects tens of thousands of pixels
+        // away. That is the giant rectangle the old corner union drew.
+        Assert.False(GameMath.TryCharacterBox(Perspective, Viewport, Vec2.Zero,
+            new Vec3(0, 1, 0.05f), new Vec3(0, -1, 10), 2f, 2f, 0.5f,
+            out _, out _, out _, out _));
+
+        Assert.False(GameMath.TryCharacterBox(Perspective, Viewport, Vec2.Zero,
+            new Vec3(0, 3, 1), new Vec3(0, -3, 1), 1f, 1f, 0.5f,
+            out _, out _, out _, out _));
+    }
+
+    [Fact]
+    public void A_point_closer_than_the_min_depth_is_rejected()
+    {
+        Assert.False(GameMath.WorldToScreen(Perspective, Viewport, new Vec3(0, 0, 0.2f),
+            Vec2.Zero, out _, minDepth: 0.5f));
+        Assert.True(GameMath.WorldToScreen(Perspective, Viewport, new Vec3(0, 0, 2f),
+            Vec2.Zero, out _, minDepth: 0.5f));
+    }
+
     [Theory]
     [InlineData(0f, 2000f, 1f)]
     [InlineData(1000f, 2000f, 1f)]         // still inside the 70 % plateau

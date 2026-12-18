@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using Zox.Core.Flags;
 using Zox.Core.Launch;
+using Zox.Core.Memory;
 using Zox.Core.Proxy;
 using Zox.Core.Storage;
 
@@ -81,7 +82,10 @@ public static class FlagProxyHost
     /// switch acts immediately rather than at the next launch.</summary>
     public static void Apply(ZoxSettings settings)
     {
-        if (settings.FlagProxyEnabled)
+        // Listfix test mode turns the launch-file path off: leaving every flag
+        // in ClientAppSettings.json would inject the whole list on the next
+        // Roblox start, which is exactly what the bisect is trying to avoid.
+        if (settings.FlagProxyEnabled && !settings.ListFixTestMode)
             Enable();
         else
             Disable();
@@ -107,7 +111,16 @@ public static class FlagProxyHost
                 return (false, Status);
             }
 
-            if (!ClientAppSettings.Write(install, store.Flags, out string writeMessage))
+            // Blacklisted flags are never injected through memory; they must
+            // not reach the launch file either.
+            var active = store.Flags.Where(f => !BlacklistStore.Shared.Contains(f.Name)).ToList();
+            if (active.Count == 0)
+            {
+                SetStatus("Every flag is blacklisted — nothing to apply.");
+                return (false, Status);
+            }
+
+            if (!ClientAppSettings.Write(install, active, out string writeMessage))
             {
                 App.Log.Warn($"flags: {writeMessage}");
                 SetStatus(writeMessage);
@@ -115,14 +128,14 @@ public static class FlagProxyHost
             }
 
             int primed = RobloxFlagCache.TryRewrite(RobloxFlagCache.DefaultPath,
-                NameValue(store.Flags));
+                NameValue(active));
 
             lock (Sync)
                 _applied = true;
 
             StartWatchdog();
 
-            string status = $"Applied · {store.Flags.Count} flag(s) · " +
+            string status = $"Applied · {active.Count} flag(s) · " +
                             $"{ClientAppSettings.FileName} in {install.VersionGuid}" +
                             (primed > 0 ? $" · cache primed ({primed})" : "");
 
@@ -202,24 +215,35 @@ public static class FlagProxyHost
     {
         try
         {
+            if (App.Settings.ListFixTestMode)
+            {
+                Disable();
+                return;
+            }
+
             RobloxInstall? install = FindInstall();
             if (install is null)
                 return;
 
             var store = new FlagStore();
             store.Load();
-            if (store.Flags.Count == 0)
+            var active = store.Flags.Where(f => !BlacklistStore.Shared.Contains(f.Name)).ToList();
+            if (active.Count == 0)
                 return;
 
             // Only rewrite the launch file when it actually drifted: a moving
             // file while the client starts is worse than a stale one.
             string path = ClientAppSettings.PathFor(install);
-            string json = ClientAppSettings.ToJson(store.Flags);
+            string json = ClientAppSettings.ToJson(active);
 
             if (!File.Exists(path) || File.ReadAllText(path) != json)
-                ClientAppSettings.Write(install, store.Flags, out _);
+                ClientAppSettings.Write(install, active, out _);
 
-            RobloxFlagCache.TryRewrite(RobloxFlagCache.DefaultPath, NameValue(store.Flags));
+            // The client rewrites its flag cache on exit and during an update; a
+            // 3-second timer rewriting it underneath a running/updating client is
+            // needless risk. Only prime it while no client is running.
+            if (ProcessLocator.FindPid() == 0)
+                RobloxFlagCache.TryRewrite(RobloxFlagCache.DefaultPath, NameValue(active));
         }
         catch (Exception ex)
         {

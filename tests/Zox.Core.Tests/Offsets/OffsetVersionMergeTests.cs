@@ -56,9 +56,11 @@ public class OffsetVersionMergeTests
     }
 
     [Fact]
-    public void Foreign_tables_fill_keys_the_client_dump_lacks()
+    public void Foreign_keys_are_dropped_when_a_client_matching_dump_exists()
     {
-        // A foreign table is still data — it just never gets the last word.
+        // A foreign address can name a different flag on this build, so a key
+        // only the foreign table defines is not safe to write. The client
+        // dump's keys are the whole table.
         var merged = OffsetSource.Merge(
         [
             Table(0, "imtheo.lol", ClientA, ("FFlagMine", 0x1)),
@@ -66,7 +68,7 @@ public class OffsetVersionMergeTests
         ], ClientA);
 
         Assert.Equal(0x1ul, merged.Offsets["FFlagMine"]);
-        Assert.Equal(0x2ul, merged.Offsets["FFlagTheirs"]);
+        Assert.False(merged.Offsets.ContainsKey("FFlagTheirs"));
         Assert.Equal(ClientA, merged.RobloxVersion);
     }
 

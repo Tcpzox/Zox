@@ -43,6 +43,14 @@ public static class CheatHost
     private static readonly MouseAimPlanner MouseAim = new();
     private static bool _aimActive;
 
+    // The camera angles when the last aim move was sent, and when. The client
+    // applies mouse input once a rendered frame; this worker ticks at 4 ms, so
+    // without this gate it sent the same correction several times per frame,
+    // overshot, and the aim bounced back and forth (the jitter).
+    private static AimAngles _lastAimSendAngles;
+    private static DateTime _lastAimSendAt = DateTime.MinValue;
+    private const int AimSendTimeoutMs = 60;
+
     // How long a client may stay characterless before a newer Roblox process is
     // preferred over it. Covers a join in progress (no switch) versus the app
     // shell (switch).
@@ -143,6 +151,27 @@ public static class CheatHost
         }
     }
 
+    /// <summary>The one line the Fly switch shows, same honesty rule as Noclip.</summary>
+    public static string FlyStatus
+    {
+        get
+        {
+            if (!App.Settings.FlyEnabled)
+                return "Off.";
+
+            if (_offsets.PrimitivePosition <= 0)
+                return "The loaded offset table has no Primitive.Position entry, so nothing was written. "
+                       + "Use Update or Dump locally in the offsets panel to get a table that has it.";
+
+            if (_session is null)
+                return "Waiting for Roblox — fly writes as soon as a client is attached.";
+
+            return _flyApplied
+                ? "On — WASD moves, Space goes up, Ctrl goes down. Hovers when no key is pressed."
+                : $"Attached, but the root part was not written yet ({_status}).";
+        }
+    }
+
     /// <summary>Raised when the status line changes meaning (attach, offsets).</summary>
     public static event Action? Changed;
 
@@ -238,7 +267,7 @@ public static class CheatHost
         var settings = App.Settings;
         if (!settings.AimbotEnabled && !settings.EspEnabled && !settings.FovEnabled &&
             !settings.WalkSpeedEnabled && !settings.JumpPowerEnabled &&
-            !settings.NoclipEnabled)
+            !settings.NoclipEnabled && !settings.FlyEnabled)
             return;
 
         string version = InjectionHost.ClientVersion;
@@ -250,7 +279,15 @@ public static class CheatHost
 
         if (_offsetCount >= CheatOffsetTable.MinValidEntries &&
             string.Equals(_offsetVersion, version, StringComparison.OrdinalIgnoreCase))
-            return;
+        {
+            // Same-build cache can still be wrong: the 88aa board table carried
+            // a dead VisualEngine pointer. When a client is running, check the
+            // loaded table against it before trusting the cache.
+            uint running = ProcessLocator.FindPids().FirstOrDefault();
+            if (running == 0 || CheatOffsetProbe.Accepts(currentTable(), running))
+                return;
+            App.Log.Warn("cheats: loaded offsets failed the live check on the running client — fetching another table");
+        }
 
         await UpdateOffsetsAsync().ConfigureAwait(false);
     }
@@ -268,19 +305,35 @@ public static class CheatHost
 
         try
         {
-            using var fetcher = new CheatOffsetFetcher { Log = App.Log };
+            // When a client is running, every candidate table is checked against
+            // it before it is accepted, so a complete-looking but wrong table
+            // (dead VisualEngine pointer) cannot replace a working one.
+            uint runningPid = ProcessLocator.FindPids().FirstOrDefault();
+            Func<CheatOffsetTable, bool>? liveCheck = runningPid != 0
+                ? table => CheatOffsetProbe.Accepts(table, runningPid)
+                : null;
+
+            using var fetcher = new CheatOffsetFetcher { Log = App.Log, Validate = liveCheck };
             var (table, source, errors) = await fetcher.FetchAsync(version).ConfigureAwait(false);
             if (table is null)
             {
                 string why = errors.Count > 0 ? errors[0] : "no source returned a table";
                 App.Log.Warn($"cheats: offset update failed for {version} — {why}");
-                return (false, $"No table found for {version} ({why}).");
+                return (false,
+                    $"No table passed for {version} ({why}). " +
+                    (runningPid != 0
+                        ? "Stay in a game and use Dump locally to build a verified table."
+                        : "Start Roblox and join a game, then try again."));
             }
 
             ApplyOffsets(table, version);
 
             var store = new CheatOffsetStore(log: App.Log);
             store.Save(MergeWithDefaults(table), version);
+
+            // A freshly fetched table was just checked against the running
+            // client, so mark the session validated.
+            _offsetRefetch = 0;
             App.Log.Ok($"cheats: offsets for {version} from {source}");
             return (true, $"Updated {OffsetCount} offsets for {version} from {source}.");
         }
@@ -338,6 +391,58 @@ public static class CheatHost
         return merged;
     }
 
+    /// <summary>A copy of the active table as a testable object.</summary>
+    private static CheatOffsetTable currentTable()
+    {
+        lock (Sync)
+            return new CheatOffsetTable(_offsets.Snapshot());
+    }
+
+    private static int _offsetRefetch;
+
+    /// <summary>Fetch once for this attach when the loaded table cannot resolve the
+    /// running client's VisualEngine (the 88aa board-table failure).</summary>
+    private static void RefetchForInvalidTable(uint pid)
+    {
+        if (Interlocked.Exchange(ref _offsetRefetch, 1) == 1)
+            return;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                App.Log.Warn($"cheats: offsets {_offsetVersion} do not resolve the VisualEngine " +
+                             $"in pid {pid} — refreshing the struct table");
+                var (ok, _) = await UpdateOffsetsAsync().ConfigureAwait(false);
+                if (ok)
+                    return;
+
+                // No online table passed the live check (typical right after a
+                // Roblox update). Derive it from the running client with the
+                // hardened dumper and apply it, instead of leaving ESP/aimbot
+                // dead until the user finds the Dump locally button.
+                App.Log.Warn("cheats: no online table passed the live check — deriving offsets locally from the running client");
+                string version = InjectionHost.ClientVersion;
+                var dump = await Task.Run(() => LocalOffsetDumper.DumpRunning(
+                    version, line => App.Log.Info($"dump: {line}"))).ConfigureAwait(false);
+                if (!dump.Ok)
+                {
+                    App.Log.Warn($"cheats: local recovery dump failed — {dump.Message}");
+                    return;
+                }
+                var (applied, message) = ApplyLocalDump(dump.Values);
+                if (applied)
+                    App.Log.Ok($"cheats: auto local dump — {message}");
+                else
+                    App.Log.Warn($"cheats: local recovery dump was not applied — {message}");
+            }
+            finally
+            {
+                _offsetRefetch = 0;
+            }
+        });
+    }
+
     private static void ApplyOffsets(CheatOffsetTable table, string version)
     {
         var merged = MergeWithDefaults(table);
@@ -368,7 +473,8 @@ public static class CheatHost
         // that is when the dump is fetched — not on every launch.
         bool needsOffsets = settings.AimbotEnabled || settings.EspEnabled ||
                             settings.FovEnabled || settings.WalkSpeedEnabled ||
-                            settings.JumpPowerEnabled || settings.NoclipEnabled;
+                            settings.JumpPowerEnabled || settings.NoclipEnabled ||
+                            settings.FlyEnabled;
 
         // Switching a feature back on must not wait out the attach backoff, and
         // must not trust a session that died while everything was off. This is
@@ -455,7 +561,7 @@ public static class CheatHost
 
         if (!settings.AimbotEnabled && !settings.EspEnabled && !settings.FovEnabled &&
             !settings.WalkSpeedEnabled && !settings.JumpPowerEnabled &&
-            !settings.NoclipEnabled)
+            !settings.NoclipEnabled && !settings.FlyEnabled)
         {
             if (_session is not null)
                 Teardown();
@@ -544,6 +650,7 @@ public static class CheatHost
         ApplyFov(settings, session);
         ApplyMovement(settings, session);
         ApplyNoClip(settings, session);
+        ApplyFly(settings, session);
         UpdateEsp(settings, session);
         UpdateAim(settings, session);
     }
@@ -560,6 +667,8 @@ public static class CheatHost
             SetStatus($"Attached to Roblox (pid {pid}) · {_offsets.Count} offsets");
             App.Log.Ok($"cheats: attached (pid {pid}) · {session.DescribeResolution()} · " +
                        $"{session.LastVisualEngineNote}");
+            if (session.VisualEngine == 0)
+                RefetchForInvalidTable(pid);
             return;
         }
 
@@ -583,8 +692,13 @@ public static class CheatHost
         _attachedPid = 0;
         Gate.Reset();
         _target = null;
+        _aimActive = false;
+        _probeInFlight = false;
+        _lastAimSendAt = DateTime.MinValue;
+        MouseAim.Reset();
         _fovApplied = false;
         _nextMovement = DateTime.MinValue;
+        _nextNoClip = DateTime.MinValue;
 
         // Put the game's own movement numbers back before dropping the handle:
         // detaching while our speed is still in the client would leave it there
@@ -605,6 +719,8 @@ public static class CheatHost
 
         _speedApplied = false;
         _jumpApplied = false;
+        _flyApplied = false;
+        _lastFlyTick = DateTime.MinValue;
 
         // NOT cosmetic. A stale true here made the next attach think noclip was
         // already in force, so the "off" path restored nothing and the "on"
@@ -694,6 +810,11 @@ public static class CheatHost
             return;
         }
 
+        var now = DateTime.UtcNow;
+        if (now < _nextNoClip)
+            return;
+        _nextNoClip = now.AddMilliseconds(250);
+
         bool wrote = session.TrySetNoClip(true);
         if (wrote && !_noclipApplied)
         {
@@ -713,6 +834,86 @@ public static class CheatHost
     }
 
     private static bool _noclipApplied;
+    private static DateTime _nextNoClip = DateTime.MinValue;
+
+    // ---- fly ----------------------------------------------------------
+
+    private static bool _flyApplied;
+    private static DateTime _lastFlyTick = DateTime.MinValue;
+
+    /// <summary>
+    /// Fly: every tick, move the local root part along the camera's horizontal
+    /// axes with WASD, Space up, Ctrl down, and zero its velocity so gravity
+    /// does not pull it down between ticks. Only reads keys while Roblox is the
+    /// foreground window; otherwise it holds position.
+    /// </summary>
+    private static void ApplyFly(ZoxSettings settings, GameSession session)
+    {
+        if (!settings.FlyEnabled)
+        {
+            if (_flyApplied)
+            {
+                _flyApplied = false;
+                App.Log.Info("cheats: fly off");
+            }
+            _lastFlyTick = DateTime.MinValue;
+            return;
+        }
+
+        if (_offsets.PrimitivePosition <= 0)
+        {
+            Diagnose("fly: the offset table has no Primitive.Position entry", key: "fly");
+            return;
+        }
+
+        var now = DateTime.UtcNow;
+        float dt = _lastFlyTick == DateTime.MinValue
+            ? 0.015f
+            : (float)(now - _lastFlyTick).TotalSeconds;
+        _lastFlyTick = now;
+        if (dt <= 0f)
+            return;
+
+        var direction = Vec3.Zero;
+        if (RobloxWindow.IsForeground)
+        {
+            float forwardInput = (RobloxWindow.IsKeyDown(0x57) ? 1f : 0f) -
+                                 (RobloxWindow.IsKeyDown(0x53) ? 1f : 0f);
+            float sideInput = (RobloxWindow.IsKeyDown(0x44) ? 1f : 0f) -
+                              (RobloxWindow.IsKeyDown(0x41) ? 1f : 0f);
+            float verticalInput = (RobloxWindow.IsKeyDown(0x20) ? 1f : 0f) -
+                                  (RobloxWindow.IsKeyDown(0x11) ? 1f : 0f);
+
+            if (forwardInput != 0f || sideInput != 0f || verticalInput != 0f)
+            {
+                var m = session.CameraRotation.ToRowMajor();
+                var forward = new Vec3(-m[2], 0f, -m[8]);
+                var right = new Vec3(m[0], 0f, m[6]);
+                float fl = MathF.Sqrt(forward.X * forward.X + forward.Z * forward.Z);
+                float rl = MathF.Sqrt(right.X * right.X + right.Z * right.Z);
+                if (fl > 0.01f)
+                    forward = new Vec3(forward.X / fl, 0f, forward.Z / fl);
+                if (rl > 0.01f)
+                    right = new Vec3(right.X / rl, 0f, right.Z / rl);
+
+                direction = forward * forwardInput + right * sideInput +
+                            new Vec3(0f, verticalInput, 0f);
+            }
+        }
+
+        if (session.TryFly(direction, settings.FlySpeed, dt))
+        {
+            if (!_flyApplied)
+            {
+                _flyApplied = true;
+                App.Log.Ok($"cheats: fly on ({settings.FlySpeed:0.#} studs/s) — WASD, Space up, Ctrl down");
+            }
+        }
+        else
+        {
+            Diagnose("fly: waiting for your character's root part", key: "fly");
+        }
+    }
 
     private static void ApplyMovement(ZoxSettings settings, GameSession session)
     {
@@ -739,7 +940,9 @@ public static class CheatHost
         var now = DateTime.UtcNow;
         if (now < _nextMovement)
             return;
-        _nextMovement = now.AddMilliseconds(250);
+        // 150 ms instead of 250 ms: a game script or the client itself can reset
+        // WalkSpeed/JumpPower between writes, and that read as "works 50/50".
+        _nextMovement = now.AddMilliseconds(150);
 
         if (speed)
         {
@@ -784,6 +987,10 @@ public static class CheatHost
         {
             Gate.Reset();
             _target = null;
+            _aimActive = false;
+            _probeInFlight = false;
+            _lastAimSendAt = DateTime.MinValue;
+            MouseAim.Reset();
             return;
         }
 
@@ -794,6 +1001,9 @@ public static class CheatHost
         {
             _target = null;
             _aimActive = false;
+            _probeInFlight = false;
+            _lastAimSendAt = DateTime.MinValue;
+            MouseAim.CancelProbe();
             return;
         }
 
@@ -809,17 +1019,20 @@ public static class CheatHost
             _target = null;
             _aimActive = false;
             _probeInFlight = false;
-            MouseAim.Reset();
+            _lastAimSendAt = DateTime.MinValue;
+            MouseAim.CancelProbe();
             return;
         }
 
-        // A fresh press starts a fresh sensitivity measurement: the user may
-        // have changed the game's sensitivity or their DPI since last time.
+        // The gain is measured once per session and kept across presses.
+        // Resetting on every press meant a quick tap only sent the 60-count
+        // probe nudge and returned before aiming, so tap-aiming never worked
+        // and every press jerked the view. Teardown (new session) resets it.
         if (!_aimActive)
         {
             _aimActive = true;
             _probeInFlight = false;
-            MouseAim.Reset();
+            _lastAimSendAt = DateTime.MinValue;
         }
 
         var (cursorX, cursorY) = RobloxWindow.CursorInClient();
@@ -856,10 +1069,12 @@ public static class CheatHost
         var target = _target;
         if (target is null)
         {
-            // Losing the target mid-probe would leave a stale "before" reading
-            // behind, so the next press measures again from a clean state.
-            MouseAim.Reset();
+            // Abort an in-flight probe but keep a measured gain: resetting it
+            // here re-ran the 60-count probe nudge every time the target left
+            // the circle, which jerked the view and made the aim unstable.
             _probeInFlight = false;
+            _lastAimSendAt = DateTime.MinValue;
+            MouseAim.CancelProbe();
 
             Diagnose($"aim: no target in the circle ({session.LastPlayerCount} player(s), " +
                      $"viewport {session.Viewport.X:0}x{session.Viewport.Y:0})");
@@ -918,9 +1133,22 @@ public static class CheatHost
         if (cameraPosition.IsZero || !cameraPosition.IsFinite)
             return;
 
+        // One correction per applied camera change, with a timeout in case the
+        // game dropped the move. Sending again while the previous move is still
+        // pending multiplies it by the ticks per frame and overshoots.
+        if ((now - _lastAimSendAt).TotalMilliseconds < AimSendTimeoutMs &&
+            MathF.Abs(GameMath.ShortestAngleDelta(_lastAimSendAngles.Yaw, current.Yaw)) < 0.0002f &&
+            MathF.Abs(current.Pitch - _lastAimSendAngles.Pitch) < 0.0002f)
+            return;
+
         var desired = GameMath.LookAngles(cameraPosition, target.World);
         var (dx, dy) = MouseAim.Plan(current, desired, settings.AimbotSmoothing, dt, MaxAimStep);
-        MouseInput.MoveRelative(dx, dy);
+        if (dx != 0 || dy != 0)
+        {
+            MouseInput.MoveRelative(dx, dy);
+            _lastAimSendAngles = current;
+            _lastAimSendAt = now;
+        }
 
         // What the aim decided, once per five seconds: the gain it measured,
         // the cursor, where the target projects and the counts it sent. "The

@@ -105,10 +105,23 @@ public static class LocalOffsetDumper
         foreach (var hit in hits)
             Say($"  global rva {hit.Rva} wrapper 0x{hit.Wrapper:X} dm '{hit.Name}' ws={hit.Ws}");
 
-        var best = hits.OrderByDescending(x => x.Ws).First();
+        // Several module globals can point at a struct whose +RealDataModel
+        // lands on the SAME game DataModel (the 23:33 log had one at rva
+        // 114450208 and the real FakeDataModel at 164176656). Only the real
+        // FakeDataModel is the wrapper every VisualEngine links to, so prefer
+        // the cached FakeDataModel.Pointer RVA when it still resolves a game
+        // DataModel, then the wrapper referenced by the most globals.
+        var knownHit = hits.FirstOrDefault(h =>
+            h.Rva == table.FakeDataModelPointer && h.Ws >= 8);
+        var best = knownHit.Wrapper != 0
+            ? knownHit
+            : hits.OrderByDescending(x => x.Ws)
+                  .ThenByDescending(x => hits.Count(h => h.Wrapper == x.Wrapper))
+                  .First();
         long wrapper = best.Wrapper;
         long dmAddr = best.DataModel;
-        Say($"using wrapper 0x{wrapper:X} dm '{best.Name}' ws={best.Ws}");
+        Say($"using wrapper 0x{wrapper:X} dm '{best.Name}' ws={best.Ws} " +
+            $"(rva {best.Rva}, {(knownHit.Wrapper != 0 ? "cached FakeDataModel.Pointer" : "most referenced")})");
 
         var dm = new RbxInstance(dmAddr, r, table);
         var ws = dm.FindFirstChildByClass("Workspace") ?? dm.FindFirstChild("Workspace");
@@ -148,18 +161,6 @@ public static class LocalOffsetDumper
         foreach (var f in frames)
             Say($"  camera CFrame +{f.Off} pos {f.Pos}");
 
-        var probes = new List<(long Off, Vec3 Point)>();
-        foreach (var f in frames)
-        {
-            var basis = ProcessGameReader.ReadMat3(r, camera + f.Off).ToRowMajor();
-            var forward = new Vec3(-basis[2], -basis[5], -basis[8]);
-            if (forward.Length < 0.5f)
-                continue;
-            probes.Add((f.Off, new Vec3(f.Pos.X + forward.X * 20f,
-                                       f.Pos.Y + forward.Y * 20f,
-                                       f.Pos.Z + forward.Z * 20f)));
-        }
-
         var viewport = new Vec2(clientWidth > 0 ? clientWidth : 1280,
                                 clientHeight > 0 ? clientHeight : 720);
         var centre = new Vec2(viewport.X / 2, viewport.Y / 2);
@@ -198,10 +199,96 @@ public static class LocalOffsetDumper
             return list;
         }
 
+        // STRONG CHECKS, NOT JUST "FINITE". The old dump accepted the first
+        // candidate with matching viewport floats and any finite 4x4 that put a
+        // forward probe somewhere in range. On version-88aaf40a21dd48a5 that
+        // picked a fake engine (dims +2576, view +2164) AND kept the old
+        // VisualEngine.Pointer from the previous build, so GameSession read an
+        // empty global, viewport stayed 0x0, and ESP/aimbot saw 0 players. A
+        // candidate now must:
+        //   * have a module vtable and point at this game's wrapper,
+        //   * have the exact client viewport size,
+        //   * have a orthonormal-row/column 4x4 that projects forward to the
+        //     centre, right to the right and up upward,
+        //   * be reachable from the module (inline struct or a module qword).
+        bool DimsAt(long address, out float w, out float h)
+        {
+            w = r.ReadFloat(address);
+            h = r.ReadFloat(address + 4);
+            if (w is <= 200 or >= 10000 || h is <= 200 or >= 10000)
+                return false;
+            if (clientWidth > 0)
+                return Math.Abs(w - clientWidth) <= Math.Max(3, clientWidth * 0.01f) &&
+                       Math.Abs(h - clientHeight) <= Math.Max(3, clientHeight * 0.01f);
+            return true;
+        }
+
+        bool VerifyView(long matrixAddress, long frameOff, Vec3 pos, Vec2 vp)
+        {
+            var m = ProcessGameReader.ReadMat4(r, matrixAddress);
+            if (!m.IsFinite)
+                return false;
+            var rows = m.ToRowMajor();
+            bool affineLastRow = Math.Abs(rows[12]) < 0.01f && Math.Abs(rows[13]) < 0.01f &&
+                                 Math.Abs(rows[14]) < 0.01f && Math.Abs(rows[15] - 1f) < 0.01f;
+            bool perspectiveRow = MathF.Abs(m.M30) + MathF.Abs(m.M31) + MathF.Abs(m.M32) > 0.01f;
+            if (!affineLastRow && !perspectiveRow)
+                return false;
+
+            // A plain view matrix (rotation + translation only) has [0,0,0,1]
+            // in its last row: w is always 1, so every point projects as if it
+            // were one stud from the eye. That was the 88aaf40a bug: the dump
+            // accepted the view matrix at +304 and boxes came out thousands of
+            // pixels wide. A real view-projection matrix has a perspective row.
+            if (!perspectiveRow)
+                return false;
+
+            var basis = ProcessGameReader.ReadMat3(r, camera + frameOff).ToRowMajor();
+            var fwd = new Vec3(-basis[2], -basis[5], -basis[8]);
+            var right = new Vec3(basis[0], basis[3], basis[6]);
+            var up = new Vec3(basis[1], basis[4], basis[7]);
+            if (fwd.Length < 0.5f || right.Length < 0.5f || up.Length < 0.5f)
+                return false;
+
+            var ahead = new Vec3(pos.X + fwd.X * 20f, pos.Y + fwd.Y * 20f, pos.Z + fwd.Z * 20f);
+            var vpCentre = new Vec2(vp.X * 0.5f, vp.Y * 0.5f);
+            if (!GameMath.WorldToScreen(m, vp, ahead, Vec2.Zero, out var c))
+                return false;
+            if ((c - vpCentre).Length > MathF.Min(vp.X, vp.Y) * 0.08f + 2f)
+                return false;
+
+            // The same ray at twice the distance must still land on the centre
+            // (perspective), and a point behind the eye must be rejected.
+            if (!GameMath.WorldToScreen(m, vp, new Vec3(pos.X + fwd.X * 40f,
+                    pos.Y + fwd.Y * 40f, pos.Z + fwd.Z * 40f), Vec2.Zero, out var c2))
+                return false;
+            if ((c2 - vpCentre).Length > MathF.Min(vp.X, vp.Y) * 0.08f + 2f)
+                return false;
+            if (GameMath.WorldToScreen(m, vp, new Vec3(pos.X - fwd.X * 20f,
+                    pos.Y - fwd.Y * 20f, pos.Z - fwd.Z * 20f), Vec2.Zero, out _))
+                return false;
+
+            Vec3 Add(Vec3 a, Vec3 d, float k) => new(a.X + d.X * k, a.Y + d.Y * k, a.Z + d.Z * k);
+            if (!GameMath.WorldToScreen(m, vp, Add(ahead, right, 5f), Vec2.Zero, out var rp))
+                return false;
+            if (!GameMath.WorldToScreen(m, vp, Add(ahead, right, -5f), Vec2.Zero, out var lp))
+                return false;
+            if (!GameMath.WorldToScreen(m, vp, Add(ahead, up, 5f), Vec2.Zero, out var upS))
+                return false;
+
+            // Screen y grows downward: "up" must project with a smaller y.
+            // The pixel offsets must also be in a believable perspective range
+            // (5 studs at 20 studs is a few hundred pixels, not thousands).
+            float rightPx = rp.X - c.X;
+            float upPx = c.Y - upS.Y;
+            return rp.X > c.X + 0.5f && lp.X < c.X - 0.5f && upS.Y < c.Y - 0.5f &&
+                   rightPx > 40f && rightPx < vp.X * 0.9f &&
+                   upPx > 40f && upPx < vp.Y * 0.9f;
+        }
+
         long ve = 0, veFakeOffset = 0, veRva = 0, dimsOffset = 0, viewMatrixOffset = 0;
         long bestFrame = 0;
         var vm = default(Mat4);
-        var camPos = Vec3.Zero;
         int examined = 0, withDims = 0;
 
         void Search(IEnumerable<(long Addr, long Off, bool Inline, long Rva)> candidates)
@@ -214,18 +301,23 @@ public static class LocalOffsetDumper
                 long vtable = r.ReadInt64(c.Addr);
                 if (vtable < b || vtable >= b + size)
                     continue;
+                // The engine must link to the wrapper of the GAME DataModel we
+                // chose, not the desktop app's shell.
                 if (r.ReadInt64(c.Addr + c.Off) != wrapper)
                     continue;
                 examined++;
 
                 long dims = 0;
-                for (long off = 0; off <= 4096; off += 4)
+                float dw = 0, dh = 0;
+                long knownDims = table.VisualEngineDimensions;
+                if (knownDims > 0 && DimsAt(c.Addr + knownDims, out dw, out dh))
+                    dims = knownDims;
+                else
                 {
-                    float fw = r.ReadFloat(c.Addr + off), fh = r.ReadFloat(c.Addr + off + 4);
-                    if (clientWidth > 0 &&
-                        Math.Abs(fw - clientWidth) <= Math.Max(3, clientWidth * 0.01f) &&
-                        Math.Abs(fh - clientHeight) <= Math.Max(3, clientHeight * 0.01f))
+                    for (long off = 0; off <= 4096; off += 4)
                     {
+                        if (!DimsAt(c.Addr + off, out dw, out dh))
+                            continue;
                         dims = off;
                         break;
                     }
@@ -234,57 +326,85 @@ public static class LocalOffsetDumper
                     continue;
                 withDims++;
 
+                var candidateViewport = new Vec2(clientWidth > 0 ? clientWidth : dw,
+                                                  clientHeight > 0 ? clientHeight : dh);
                 long vmAt = 0;
                 long frameAt = 0;
-                float near = float.MaxValue, far = 0;
-                for (long off = 0; off <= 4096; off += 4)
-                {
-                    var m = ProcessGameReader.ReadMat4(r, c.Addr + off);
-                    if (!m.IsFinite)
-                        continue;
-                    var rows = m.ToRowMajor();
-                    bool rowMajor = Math.Abs(rows[12]) < 0.01f && Math.Abs(rows[13]) < 0.01f &&
-                                    Math.Abs(rows[14]) < 0.01f && Math.Abs(rows[15] - 1f) < 0.01f;
-                    bool columnMajor = Math.Abs(rows[3]) < 0.01f && Math.Abs(rows[7]) < 0.01f &&
-                                       Math.Abs(rows[11]) < 0.01f && Math.Abs(rows[15] - 1f) < 0.01f;
-                    if (!rowMajor && !columnMajor)
-                        continue;
+                long knownVm = table.VisualEngineViewMatrix;
 
-                    foreach (var f in probes)
+                bool TryViewOffset(long off, out long frame)
+                {
+                    frame = 0;
+                    if (off < 0 || off > 4096)
+                        return false;
+                    foreach (var f in frames)
                     {
-                        if (!GameMath.WorldToScreen(m, viewport, f.Point, Vec2.Zero, out var s))
+                        if (!VerifyView(c.Addr + off, f.Off, f.Pos, candidateViewport))
                             continue;
-                        float err = (s - centre).Length;
-                        if (err < near)
-                        {
-                            near = err;
-                            frameAt = f.Off;
-                            vmAt = off;
-                        }
-                        if (err > far)
-                            far = err;
+                        frame = f.Off;
+                        return true;
+                    }
+                    return false;
+                }
+
+                if (knownVm > 0 && TryViewOffset(knownVm, out frameAt))
+                    vmAt = knownVm;
+                else
+                {
+                    for (long off = 0; off <= 4096; off += 4)
+                    {
+                        if (off == knownVm)
+                            continue;
+                        if (!TryViewOffset(off, out frameAt))
+                            continue;
+                        vmAt = off;
+                        break;
                     }
                 }
+                if (vmAt == 0)
+                    continue;
 
-                if (vmAt != 0 && near < 3f && far is > 30f and < 100000f)
+                // Wire the engine to a stable module address. Keeping a stale
+                // pointer here from another build was the silent killer.
+                long rva = c.Inline ? c.Rva : FindModuleRvaFor(r, b, size, c.Addr);
+                if (rva == 0)
                 {
-                    Say($"  engine candidate 0x{c.Addr:X} " +
-                        $"({(c.Inline ? "inline rva " + c.Rva : "heap")}) " +
-                        $"wrapper +{c.Off} dims +{dims} " +
-                        $"({r.ReadFloat(c.Addr + dims):0}x{r.ReadFloat(c.Addr + dims + 4):0}) " +
-                        $"view +{vmAt} err {near:0.00}/{far:0.0}");
-                    ve = c.Addr;
-                    veFakeOffset = c.Off;
-                    veRva = c.Inline ? c.Rva : 0;
-                    dimsOffset = dims;
-                    viewMatrixOffset = vmAt;
-                    bestFrame = frameAt;
+                    Say($"  engine candidate 0x{c.Addr:X} verified but has no module pointer — skipped");
+                    continue;
                 }
+
+                Say($"  engine candidate 0x{c.Addr:X} " +
+                    $"({(c.Inline ? "inline rva " + rva : "module qword rva " + rva)}) " +
+                    $"wrapper +{c.Off} dims +{dims} ({dw:0}x{dh:0}) view +{vmAt} verified");
+                ve = c.Addr;
+                veFakeOffset = c.Off;
+                veRva = rva;
+                dimsOffset = dims;
+                viewMatrixOffset = vmAt;
+                bestFrame = frameAt;
             }
         }
 
+        // First try the cached table's own VisualEngine values directly (inline
+        // and module-global-pointer forms) — the common case after a working
+        // dump, and it finishes without sweeping.
+        var knownCandidates = new List<(long Addr, long Off, bool Inline, long Rva)>();
+        long knownPointer = table.VisualEnginePointer;
+        if (knownPointer > 0x1000 && knownPointer < size && table.VisualEngineFakeDataModel > 0)
+        {
+            knownCandidates.Add((b + knownPointer, table.VisualEngineFakeDataModel, true, knownPointer));
+            long pointed = r.ReadInt64(b + knownPointer);
+            if (Heap(pointed))
+                knownCandidates.Add((pointed, table.VisualEngineFakeDataModel, false, 0));
+        }
+        if (knownCandidates.Count > 0)
+        {
+            Say("  checking the cached VisualEngine first");
+            Search(knownCandidates);
+        }
+
         long preferredOffset = table.VisualEngineFakeDataModel;
-        if (preferredOffset > 0)
+        if (ve == 0 && preferredOffset > 0)
         {
             Say($"  trying known FakeDataModel offset +{preferredOffset} first");
             Search(CandidatesAt(preferredOffset));
@@ -300,20 +420,13 @@ public static class LocalOffsetDumper
         }
 
         if (ve == 0)
-            return Fail($"No VisualEngine found among {examined} object-like candidates ({withDims} had the viewport size).");
+            return Fail($"No VisualEngine could be verified among {examined} object-like candidates " +
+                        $"({withDims} had the viewport size). Join a game and try again.");
 
-        Say($"visual engine 0x{ve:X} ({(veRva > 0 ? "inline rva " + veRva : "heap")}), " +
+        Say($"visual engine 0x{ve:X} ({(veRva > 0 ? "module rva " + veRva : "heap")}), " +
             $"FakeDataModel +{veFakeOffset}, ViewMatrix +{viewMatrixOffset}, Dimensions +{dimsOffset}");
 
-        if (veRva == 0)
-        {
-            long pointerRva = FindModuleRvaFor(r, b, size, ve);
-            if (pointerRva != 0)
-                veRva = pointerRva;
-        }
-
         vm = ProcessGameReader.ReadMat4(r, ve + viewMatrixOffset);
-        camPos = ProcessGameReader.ReadVec3(r, camera + bestFrame + 36);
 
         void Keep(string key, long value, string why)
         {
@@ -418,17 +531,41 @@ public static class LocalOffsetDumper
                     foreach (var hv in health.Take(12))
                         Say($"    humanoid float +{hv.Off} = {hv.V:0.##}");
 
+                    // FIRST matching pair wins. The old inner-loop break only left
+                    // the inner loop, so every later pair overwrote it — the dump
+                    // ended up with the LAST pair (416/424 instead of the real
+                    // pair) and ESP health read a wrong field.
                     long healthOffset = 0, maxHealthOffset = 0;
                     foreach (var hv in health)
+                    {
+                        if (healthOffset != 0)
+                            break;
+                        if (hv.V <= 1f)
+                            continue;
                         foreach (var mv in health)
-                            if (mv.Off > hv.Off && mv.Off - hv.Off <= 64 &&
-                                Math.Abs(mv.V - hv.V) < 0.01f && hv.V > 1)
-                            {
-                                healthOffset = hv.Off;
-                                maxHealthOffset = mv.Off;
-                                break;
-                            }
-                    Keep("Humanoid.Health", healthOffset, "matches MaxHealth");
+                        {
+                            if (mv.Off <= hv.Off || mv.Off - hv.Off > 64)
+                                continue;
+                            if (Math.Abs(mv.V - hv.V) >= 0.01f)
+                                continue;
+                            healthOffset = hv.Off;
+                            maxHealthOffset = mv.Off;
+                            break;
+                        }
+                    }
+                    // Damaged character (health != max) or no equal pair: fall
+                    // back to the table's pair only when it reads plausibly.
+                    if (healthOffset == 0 && table.HumanoidHealth > 0 && table.HumanoidMaxHealth > 0)
+                    {
+                        float th = r.ReadFloat(ha + table.HumanoidHealth);
+                        float tm = r.ReadFloat(ha + table.HumanoidMaxHealth);
+                        if (th is > 0.5f and < 100000f && tm is > 0.5f and < 100000f && th <= tm + 0.01f)
+                        {
+                            healthOffset = table.HumanoidHealth;
+                            maxHealthOffset = table.HumanoidMaxHealth;
+                        }
+                    }
+                    Keep("Humanoid.Health", healthOffset, "first pair matching MaxHealth");
                     Keep("Humanoid.MaxHealth", maxHealthOffset, "matches Health");
 
                     long rootOffset = 0;
@@ -472,34 +609,55 @@ public static class LocalOffsetDumper
                         if (m.V is > 8f and < 40f)
                             Say($"    humanoid speed-ish +{m.Off} = {m.V:0.###}");
 
-                    long walk = floats.FirstOrDefault(f => Math.Abs(f.V - 16f) < 0.01f).Off;
+                    // Prefer the existing table's value when it reads like a walk
+                    // speed (8..40), so a good offset is not replaced by a
+                    // heuristic guess; derive only when it does not.
+                    long walk = 0;
+                    if (table.HumanoidWalkSpeed > 0)
+                    {
+                        float kw = r.ReadFloat(ha + table.HumanoidWalkSpeed);
+                        if (kw is > 8f and < 40f)
+                            walk = table.HumanoidWalkSpeed;
+                    }
+                    if (walk == 0)
+                        walk = floats.FirstOrDefault(f => Math.Abs(f.V - 16f) < 0.01f).Off;
                     if (walk == 0)
                         walk = floats.FirstOrDefault(f => f.V is > 8f and < 40f).Off;
-                    var mirrorCandidates = floats.Where(f => f.Off != walk &&
-                        Math.Abs(f.V - r.ReadFloat(ha + walk)) < 0.001f).Select(f => f.Off).ToList();
-                    Keep("Humanoid.Walkspeed", walk, "16 studs/s by default");
-                    if (mirrorCandidates.Count > 0)
+                    var mirrorCandidates = walk == 0
+                        ? new List<long>()
+                        : floats.Where(f => f.Off != walk &&
+                            Math.Abs(f.V - r.ReadFloat(ha + walk)) < 0.001f).Select(f => f.Off).ToList();
+                    Keep("Humanoid.Walkspeed", walk, "existing offset or 16 studs/s default");
+                    if (walk > 0 && mirrorCandidates.Count > 0)
                         Keep("Humanoid.WalkspeedCheck", mirrorCandidates[0], "same value, mirror");
                     foreach (long m in mirrorCandidates)
                         Say($"    walk mirror candidate +{m}");
 
-                    // JumpPower is closest to 50 among the 30..120 fields; the
-                    // old "first field in range" picked a 100 (a height-style
-                    // value) on a build whose real JumpPower sat at 50.15.
+                    // JumpPower: keep the table's value when it reads in range;
+                    // otherwise closest to 50 among the 30..120 fields.
                     long jump = 0;
-                    float bestJump = float.MaxValue;
-                    foreach (var f in floats)
+                    if (table.HumanoidJumpPower > 0)
                     {
-                        if (f.V is not (> 30f and < 120f))
-                            continue;
-                        float score = MathF.Abs(f.V - 50f) + MathF.Abs(f.Off - walk) * 0.01f;
-                        if (score < bestJump)
+                        float kj = r.ReadFloat(ha + table.HumanoidJumpPower);
+                        if (kj is > 30f and < 120f)
+                            jump = table.HumanoidJumpPower;
+                    }
+                    if (jump == 0)
+                    {
+                        float bestJump = float.MaxValue;
+                        foreach (var f in floats)
                         {
-                            bestJump = score;
-                            jump = f.Off;
+                            if (f.V is not (> 30f and < 120f))
+                                continue;
+                            float score = MathF.Abs(f.V - 50f) + MathF.Abs(f.Off - walk) * 0.01f;
+                            if (score < bestJump)
+                            {
+                                bestJump = score;
+                                jump = f.Off;
+                            }
                         }
                     }
-                    Keep("Humanoid.JumpPower", jump, "closest to the 50 default");
+                    Keep("Humanoid.JumpPower", jump, "existing offset or closest to the 50 default");
                 }
             }
         }
@@ -542,26 +700,72 @@ public static class LocalOffsetDumper
             long primOffset = 0, posOffset = 0;
             float bestPrimError = float.MaxValue;
             float maxError = MathF.Max(80f, MathF.Min(viewport.X, viewport.Y) * 0.45f);
+            var cameraPos = frames.Count > 0 ? frames[0].Pos : Vec3.Zero;
+            long fallbackPrim = 0, fallbackPos = 0;
+            float fallbackDistance = float.MaxValue;
+            int heapFields = 0, vecFields = 0;
 
-            for (long off = 0; off <= 800; off += 8)
+            for (long off = 0; off <= 2048; off += 8)
             {
                 long prim = r.ReadInt64(pt.Address + off);
                 if (!Heap(prim))
                     continue;
-                for (long po = 0; po <= 800; po += 4)
+                heapFields++;
+                for (long po = 0; po <= 1024; po += 4)
                 {
                     var p = ProcessGameReader.ReadVec3(r, prim + po);
                     if (!p.IsFinite || p.IsZero)
                         continue;
-                    if (!GameMath.WorldToScreen(vm, viewport, p, Vec2.Zero, out var screen))
+                    // A random heap pointer can hold huge floats that still
+                    // project near the centre (w is huge too). The local root
+                    // part is always within a few hundred studs of the camera.
+                    if (p.Length > 1e6f)
                         continue;
-                    float err = (screen - centre).Length;
-                    if (err > maxError || err >= bestPrimError)
+                    if (!cameraPos.IsZero && p.DistanceTo(cameraPos) > 500f)
                         continue;
-                    bestPrimError = err;
-                    primOffset = off;
-                    posOffset = po;
+                    vecFields++;
+
+                    // Primary: the part's position must project on screen near
+                    // the centre through the verified view matrix.
+                    if (GameMath.WorldToScreen(vm, viewport, p, Vec2.Zero, out var screen))
+                    {
+                        float err = (screen - centre).Length;
+                        if (err <= maxError && err < bestPrimError)
+                        {
+                            bestPrimError = err;
+                            primOffset = off;
+                            posOffset = po;
+                        }
+                    }
+
+                    // Fallback: the local root part sits within a few studs of
+                    // the camera. Used only when the projection check found
+                    // nothing (a view matrix that is valid but not the one the
+                    // projection expects), and still verified by rotation/size.
+                    if (!cameraPos.IsZero)
+                    {
+                        float d = p.DistanceTo(cameraPos);
+                        if (d is > 0.5f and < 60f && d < fallbackDistance)
+                        {
+                            fallbackDistance = d;
+                            fallbackPrim = off;
+                            fallbackPos = po;
+                        }
+                    }
                 }
+            }
+
+            if (primOffset == 0 && fallbackPrim != 0)
+            {
+                primOffset = fallbackPrim;
+                posOffset = fallbackPos;
+                Say($"  primitive found by camera proximity (distance {fallbackDistance:0.##} studs) " +
+                    $"at part+{primOffset} prim+{posOffset}");
+            }
+            else if (primOffset == 0)
+            {
+                Say($"  no primitive position found ({heapFields} pointer fields, {vecFields} vectors, " +
+                    $"nearest projection error {(bestPrimError == float.MaxValue ? "none" : bestPrimError.ToString("0"))})");
             }
 
             if (primOffset != 0)
@@ -638,7 +842,9 @@ public static class LocalOffsetDumper
                 // Primitive.Flags is the byte that carries the CanCollide bit.
                 // Verify the table's value against the live primitive, and put
                 // BOTH keys into the dump so a table without them gets noclip.
-                byte bit = table.PrimitiveCanCollideBit;
+                // The CanCollide bit comes from the table; older tables say 8,
+                // current dumps say 2. Verify the bit against several character
+                // parts, trying the alternative when the first does not match.
                 var flagProbes = new List<long> { prim };
                 if (characterAddress != 0)
                 {
@@ -652,73 +858,89 @@ public static class LocalOffsetDumper
                     }
                 }
 
-                bool FlagByteMatches(long off)
+                bool FlagByteMatches(long off, byte testBit)
                 {
                     foreach (long probe in flagProbes)
                     {
                         var buf = new byte[1];
                         if (!r.ReadBytes(probe + off, buf, 1))
                             return false;
-                        if ((buf[0] & bit) == 0)
+                        if ((buf[0] & testBit) == 0)
                             return false;
                     }
                     return true;
                 }
 
-                long flagsOffset = table.PrimitiveFlags > 0 ? table.PrimitiveFlags : 446;
-                if (!FlagByteMatches(flagsOffset))
+                long flagsOffset = 0;
+                byte bit = 0;
+                foreach (byte testBit in new[] { table.PrimitiveCanCollideBit, (byte)2, (byte)8 })
                 {
-                    flagsOffset = 0;
-                    for (long off = 0; off <= 600; off++)
+                    long knownFlags = table.PrimitiveFlags > 0 ? table.PrimitiveFlags : 446;
+                    if (knownFlags <= 600 && FlagByteMatches(knownFlags, testBit))
                     {
-                        if (!FlagByteMatches(off))
+                        flagsOffset = knownFlags;
+                        bit = testBit;
+                        break;
+                    }
+                    for (long off = 0; off <= 1024; off++)
+                    {
+                        if (!FlagByteMatches(off, testBit))
                             continue;
                         var buf = new byte[1];
-                        if (r.ReadBytes(prim + off, buf, 1) && buf[0] is > 0 and < 0x40)
-                        {
-                            flagsOffset = off;
-                            break;
-                        }
+                        if (!r.ReadBytes(prim + off, buf, 1) || buf[0] == 0)
+                            continue;
+                        flagsOffset = off;
+                        bit = testBit;
+                        break;
                     }
+                    if (flagsOffset > 0)
+                        break;
                 }
 
                 if (flagsOffset > 0)
                 {
-                    Keep("Primitive.Flags", flagsOffset, "CanCollide bit set on character parts");
+                    Keep("Primitive.Flags", flagsOffset, $"CanCollide bit 0x{bit:X} set on character parts");
                     Keep("PrimitiveFlags.CanCollide", bit, "bit verified on Primitive.Flags");
                 }
             }
         }
 
         // ------------------------------------------------------------- 7. result
-        // Usability is judged on the MERGED table: a dump that recovers most
-        // keys still has the shipped values for the rest. Judging the partial
-        // dump alone rejected a 25-key dump over one missing key and told the
-        // user to join a game while they were already in one.
-        var merged = CheatOffsetTable.Defaults;
-        merged.Merge(found);
-        bool usable = merged.IsUsable;
-
+        // Only a COMPLETE, locally verified table is usable. The old rule merged
+        // the partial dump over the shipped defaults and called it usable, so a
+        // dump that failed to derive Primitive.Position or VisualEngine still
+        // "succeeded" and was uploaded as if it were for the new build — that is
+        // how the board got a table with a dead VisualEngine pointer.
         string[] required =
         [
             "FakeDataModel.Pointer", "FakeDataModel.RealDataModel",
-            "Instance.ChildrenStart", "Primitive.Position",
-            "VisualEngine.ViewMatrix", "Workspace.CurrentCamera",
+            "VisualEngine.Pointer", "VisualEngine.FakeDataModel",
+            "VisualEngine.ViewMatrix", "VisualEngine.Dimensions",
+            "Instance.ChildrenStart", "Instance.ChildrenEnd",
+            "Instance.NameContainer", "Instance.Name", "Instance.Parent",
+            "Instance.ClassDescriptor", "Instance.ClassName",
+            "Workspace.CurrentCamera",
+            "Camera.Rotation", "Camera.Position",
+            "Player.LocalPlayer", "Player.ModelInstance",
+            "Humanoid.Health", "Humanoid.MaxHealth",
+            "Humanoid.Walkspeed", "Humanoid.JumpPower",
+            "Humanoid.HumanoidRootPart",
+            "BasePart.Primitive", "Primitive.Position", "Primitive.Rotation",
+            "Primitive.Size", "Primitive.Flags", "PrimitiveFlags.CanCollide",
         ];
-        var missing = required.Where(k => merged.Get(k) == 0).ToList();
-        var notDerived = required.Where(k => !found.ContainsKey(k)).ToList();
+        var missing = required.Where(k => !found.TryGetValue(k, out ulong v) ||
+                                           (v == 0 && k != "Instance.Name")).ToList();
 
-        Say($"dumped {found.Count} key(s){(usable ? "" : " — missing: " + string.Join(", ", missing))}");
+        Say($"dumped {found.Count} verified key(s)" +
+            (missing.Count == 0 ? "" : " — could not verify: " + string.Join(", ", missing)));
 
-        string note = "";
-        if (usable && notDerived.Count > 0)
-            note = $" Built-in value kept for: {string.Join(", ", notDerived)}.";
+        if (missing.Count > 0)
+            return Fail($"Dump incomplete — could not verify: {string.Join(", ", missing)}. " +
+                        "Stay in a game with your character loaded and try again.");
 
         return new LocalDumpResult(
-            usable,
-            usable
-                ? $"Dumped {found.Count} keys from Roblox (pid {pid}).{note}"
-                : $"Dump could not find: {string.Join(", ", missing)}. Stay in a game and try again.",
+            true,
+            $"Dumped {found.Count} verified keys from Roblox (pid {pid}).",
             found,
             lines);
     }

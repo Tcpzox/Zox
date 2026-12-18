@@ -382,6 +382,8 @@ public sealed class GameSession : IDisposable
         _dataModel = _workspace = _players = _visualEngine = _localPlayer = 0;
         _lastPlayers = [];
         _lastPlayerRead = DateTime.MinValue;
+        _viewMatrixOffset = 0;
+        _viewMatrixResolvedFor = -1;
     }
 
     /// <summary>
@@ -436,7 +438,120 @@ public sealed class GameSession : IDisposable
             ? _reader.ReadInt64(_players + Offsets.PlayerLocalPlayer)
             : 0;
 
+        ResolveViewMatrixOffset();
+
         return IsReady;
+    }
+
+    // The view-projection matrix offset is resolved per VisualEngine, not
+    // trusted from the table: a table can name the plain view matrix (w row
+    // [0,0,0,1]) instead of the view-projection matrix, and then every box is
+    // thousands of pixels wide and the aimbot finds no target.
+    private long _viewMatrixOffset;
+    private long _viewMatrixResolvedFor = -1;
+
+    private long ResolveViewMatrixOffset()
+    {
+        if (_visualEngine == 0)
+            return 0;
+        if (_viewMatrixResolvedFor == _visualEngine && _viewMatrixOffset > 0)
+            return _viewMatrixOffset;
+
+        // Before the client has a camera frame and a viewport, the geometric
+        // test below cannot tell a view-projection matrix from any other
+        // finite matrix with a perspective row. Locking the first such match
+        // (or the table's offset) at that moment is how ESP ended up drawing
+        // 4776-pixel boxes right after a join. Return no matrix for this tick
+        // and resolve again once the camera is readable.
+        if (!CameraFrameReady(out _, out _, out _, out _))
+            return 0;
+
+        long known = Offsets.VisualEngineViewMatrix;
+        if (known > 0 && LooksLikeViewProjection(_visualEngine + known))
+        {
+            _viewMatrixOffset = known;
+            _viewMatrixResolvedFor = _visualEngine;
+            return _viewMatrixOffset;
+        }
+
+        for (long off = 0; off <= 16384; off += 4)
+        {
+            if (off == known)
+                continue;
+            if (LooksLikeViewProjection(_visualEngine + off))
+            {
+                _viewMatrixOffset = off;
+                _viewMatrixResolvedFor = _visualEngine;
+                return _viewMatrixOffset;
+            }
+        }
+
+        _viewMatrixOffset = known;
+        _viewMatrixResolvedFor = _visualEngine;
+        return _viewMatrixOffset;
+    }
+
+    /// <summary>
+    /// The camera, its rotation and position, and a real viewport are all
+    /// readable. Only then can "does this matrix project the camera's forward
+    /// axis to the centre" mean anything.
+    /// </summary>
+    private bool CameraFrameReady(out long camera, out Mat3 rotation,
+        out Vec3 position, out Vec2 viewport)
+    {
+        camera = CameraAddress;
+        rotation = default;
+        position = default;
+        viewport = Viewport;
+        if (camera == 0 || Offsets.CameraRotation <= 0 || Offsets.CameraPosition <= 0)
+            return false;
+        if (viewport.X <= 1f || viewport.Y <= 1f)
+            return false;
+        if (!IsRotationMatrix(camera + Offsets.CameraRotation, out rotation))
+            return false;
+        position = ProcessGameReader.ReadVec3(_reader, camera + Offsets.CameraPosition);
+        return position.IsFinite && !position.IsZero;
+    }
+
+    private bool LooksLikeViewProjection(long matrixAddress)
+    {
+        var m = ProcessGameReader.ReadMat4(_reader, matrixAddress);
+        if (!m.IsFinite)
+            return false;
+
+        // A real view-projection matrix has a perspective row: w changes with
+        // depth. The plain view matrix has [0,0,0,1] there, so w is always 1.
+        if (MathF.Abs(m.M30) + MathF.Abs(m.M31) + MathF.Abs(m.M32) < 0.01f)
+            return false;
+
+        if (!CameraFrameReady(out _, out var rotation, out var pos, out var viewport))
+            return false;
+
+        var basis = rotation.ToRowMajor();
+        var fwd = new Vec3(-basis[2], -basis[5], -basis[8]);
+        var right = new Vec3(basis[0], basis[3], basis[6]);
+        var up = new Vec3(basis[1], basis[4], basis[7]);
+        Vec3 Add(Vec3 a, Vec3 d, float k) => new(a.X + d.X * k, a.Y + d.Y * k, a.Z + d.Z * k);
+
+        var centre = new Vec2(viewport.X * 0.5f, viewport.Y * 0.5f);
+        float tolerance = MathF.Min(viewport.X, viewport.Y) * 0.08f + 2f;
+        var ahead = Add(pos, fwd, 20f);
+        if (!GameMath.WorldToScreen(m, viewport, ahead, Vec2.Zero, out var c) ||
+            (c - centre).Length > tolerance)
+            return false;
+        if (!GameMath.WorldToScreen(m, viewport, Add(pos, fwd, 40f), Vec2.Zero, out var c2) ||
+            (c2 - centre).Length > tolerance)
+            return false;
+        if (GameMath.WorldToScreen(m, viewport, Add(pos, fwd, -20f), Vec2.Zero, out _))
+            return false;
+        if (!GameMath.WorldToScreen(m, viewport, Add(ahead, right, 5f), Vec2.Zero, out var rp) ||
+            !GameMath.WorldToScreen(m, viewport, Add(ahead, up, 5f), Vec2.Zero, out var upS))
+            return false;
+
+        float rightPx = rp.X - c.X;
+        float upPx = c.Y - upS.Y;
+        return rightPx > 40f && rightPx < viewport.X * 0.9f &&
+               upPx > 40f && upPx < viewport.Y * 0.9f;
     }
 
     /// <summary>
@@ -731,9 +846,15 @@ public sealed class GameSession : IDisposable
         return ProcessGameReader.WriteMat3(_reader, camera + _cameraRotationOffset, rotation);
     }
 
-    public Mat4 ViewMatrix =>
-        _visualEngine == 0 ? default
-            : ProcessGameReader.ReadMat4(_reader, _visualEngine + Offsets.VisualEngineViewMatrix);
+    public Mat4 ViewMatrix
+    {
+        get
+        {
+            long offset = _viewMatrixOffset > 0 ? _viewMatrixOffset : Offsets.VisualEngineViewMatrix;
+            return _visualEngine == 0 || offset <= 0 ? default
+                : ProcessGameReader.ReadMat4(_reader, _visualEngine + offset);
+        }
+    }
 
     public Vec2 Viewport
     {
@@ -1145,10 +1266,13 @@ public sealed class GameSession : IDisposable
     {
         var view = ViewMatrix;
         var viewport = Viewport;
+
+        // Read first so LastPlayerCount/LastPlayersNote are populated even when
+        // the viewport is broken — the aim diagnostic then says whether there
+        // were no players or no view.
+        var players = ReadPlayers();
         if (viewport.X <= 1f || viewport.Y <= 1f || !view.IsFinite)
             return null;
-
-        var players = ReadPlayers();
         if (players.Count == 0)
             return null;
 
@@ -1300,12 +1424,15 @@ public sealed class GameSession : IDisposable
     /// </summary>
     private long LocalHumanoid()
     {
-        if (LocalHumanoidAddress != 0)
+        // The cached address can outlive the character (respawn, teleport): the
+        // old code trusted it blindly, so every write went to a dead Humanoid
+        // and movement worked "sometimes". Verify the class before using it,
+        // and prefer the camera's subject, which always names the live Humanoid.
+        if (LocalHumanoidAddress != 0 && IsHumanoid(LocalHumanoidAddress))
             return LocalHumanoidAddress;
 
         long subject = CameraSubjectAddress;
-        if (subject != 0 && string.Equals(new RbxInstance(subject, _reader, Offsets).ClassName,
-                "Humanoid", StringComparison.Ordinal))
+        if (subject != 0 && IsHumanoid(subject))
             return subject;
 
         long local = _localPlayer;
@@ -1323,6 +1450,11 @@ public sealed class GameSession : IDisposable
                        ?? instance.FindFirstChild("Humanoid");
         return humanoid?.Address ?? 0;
     }
+
+    private bool IsHumanoid(long address) =>
+        address is > 0 and < 0x7FFF_FFFF_FFFF &&
+        string.Equals(new RbxInstance(address, _reader, Offsets).ClassName,
+            "Humanoid", StringComparison.Ordinal);
 
     public bool TrySetWalkSpeed(float studsPerSecond)
     {
@@ -1422,8 +1554,23 @@ public sealed class GameSession : IDisposable
             }
 
             byte value = enabled ? (byte)(original & ~bit) : original;
-            if (_reader.WriteBytes(field, [value]))
+            if (!_reader.WriteBytes(field, [value]))
+                continue;
+
+            // Read back: a write that did not land (or a wrong flags offset)
+            // must not be reported as "noclip on".
+            var check = new byte[1];
+            if (_reader.ReadBytes(field, check, 1) && check[0] == value)
                 wrote = true;
+        }
+
+        // Drop saved bytes for parts that no longer exist (respawns), so the
+        // dictionary does not grow for the life of the session.
+        if (enabled && _originalCollide.Count > parts.Count * 2)
+        {
+            var live = parts.Select(p => p.Primitive + flagsOffset).ToHashSet();
+            foreach (long key in _originalCollide.Keys.Where(k => !live.Contains(k)).ToList())
+                _originalCollide.Remove(key);
         }
 
         return wrote;
@@ -1453,12 +1600,41 @@ public sealed class GameSession : IDisposable
         }
 
         long local = _localPlayer;
-        if (local == 0)
-            return list;
+        long model = 0;
+        if (local != 0)
+        {
+            model = _reader.ReadInt64(local + Offsets.PlayerModelInstance);
+            if (model is <= 0 or > 0x7FFF_FFFF_FFFF)
+                model = FindCharacterModel(local);
+        }
 
-        long model = _reader.ReadInt64(local + Offsets.PlayerModelInstance);
-        if (model is <= 0 or > 0x7FFF_FFFF_FFFF)
-            model = FindCharacterModel(local);
+        // _localPlayer can be stale/zero while the camera already names the
+        // local Humanoid. Find the Player whose character owns that Humanoid.
+        if ((model is <= 0 or > 0x7FFF_FFFF_FFFF) && _players != 0)
+        {
+            long subject = CameraSubjectAddress;
+            if (subject != 0)
+            {
+                foreach (var player in new RbxInstance(_players, _reader, Offsets).GetChildren())
+                {
+                    if (player.ClassName is not ("Player" or "Unknown"))
+                        continue;
+                    long candidate = _reader.ReadInt64(player.Address + Offsets.PlayerModelInstance);
+                    if (candidate is <= 0 or > 0x7FFF_FFFF_FFFF)
+                        candidate = FindCharacterModel(player.Address);
+                    if (candidate is <= 0 or > 0x7FFF_FFFF_FFFF)
+                        continue;
+                    var h = new RbxInstance(candidate, _reader, Offsets)
+                        .FindFirstChildByClass("Humanoid");
+                    if (h?.Address == subject)
+                    {
+                        model = candidate;
+                        break;
+                    }
+                }
+            }
+        }
+
         if (model is <= 0 or > 0x7FFF_FFFF_FFFF)
             return list;
 
@@ -1526,6 +1702,63 @@ public sealed class GameSession : IDisposable
         return ok;
     }
 
+    // ---- fly ----------------------------------------------------------
+
+    /// <summary>Whether the loaded table can place the root part's position.</summary>
+    public bool CanFly => Offsets.PrimitivePosition > 0;
+
+    /// <summary>
+    /// Move the local character's root part by <paramref name="direction"/> *
+    /// <paramref name="speed"/> * <paramref name="dt"/> and zero its velocity.
+    /// Called every worker tick while Fly is on, so the character hovers when
+    /// no key is pressed and gravity never gets a frame to pull it down.
+    /// </summary>
+    public bool TryFly(Vec3 direction, float speed, float dt)
+    {
+        if (Offsets.PrimitivePosition <= 0 || !float.IsFinite(speed) || !float.IsFinite(dt) || dt <= 0f)
+            return false;
+
+        long primitive = LocalRootPrimitive();
+        if (primitive == 0)
+            return false;
+
+        var position = ProcessGameReader.ReadVec3(_reader, primitive + Offsets.PrimitivePosition);
+        if (!position.IsFinite || position.IsZero)
+            return false;
+
+        dt = Math.Clamp(dt, 0.001f, 0.05f);
+        float length = MathF.Sqrt(direction.X * direction.X + direction.Y * direction.Y +
+                                  direction.Z * direction.Z);
+        if (length > 1f)
+            direction = new Vec3(direction.X / length, direction.Y / length, direction.Z / length);
+
+        var next = new Vec3(position.X + direction.X * speed * dt,
+                            position.Y + direction.Y * speed * dt,
+                            position.Z + direction.Z * speed * dt);
+
+        bool ok = ProcessGameReader.WriteVec3(_reader, primitive + Offsets.PrimitivePosition, next);
+        if (Offsets.PrimitiveVelocity > 0)
+            ok &= ProcessGameReader.WriteVec3(_reader, primitive + Offsets.PrimitiveVelocity, Vec3.Zero);
+        return ok;
+    }
+
+    private long LocalRootPrimitive()
+    {
+        foreach (var (name, primitive) in LocalCharacterPrimitives())
+            if (name == "HumanoidRootPart" && primitive != 0)
+                return primitive;
+
+        long humanoid = LocalHumanoid();
+        if (humanoid == 0 || Offsets.HumanoidRootPart <= 0)
+            return 0;
+
+        long part = _reader.ReadInt64(humanoid + Offsets.HumanoidRootPart);
+        if (part is <= 0 or > 0x7FFF_FFFF_FFFF)
+            return 0;
+
+        return new RbxInstance(part, _reader, Offsets).Primitive;
+    }
+
     private void CacheMovement(long humanoid)
     {
         if (_movementCachedFor == humanoid)
@@ -1539,7 +1772,17 @@ public sealed class GameSession : IDisposable
         // is looked for by value and only accepted when exactly one field holds
         // the same number. A guess here would write a new speed into an unrelated
         // field, which is worse than not writing it at all.
-        _walkCheckOffset = Offsets.HumanoidWalkSpeedCheck;
+        // Trust the dump's walk mirror only when it actually holds the walk
+        // speed; otherwise find the field by value like the jump mirror.
+        _walkCheckOffset = 0;
+        long tableWalkCheck = Offsets.HumanoidWalkSpeedCheck;
+        if (tableWalkCheck > 0 &&
+            MathF.Abs(_reader.ReadFloat(humanoid + tableWalkCheck) - _originalWalkSpeed) < 0.001f)
+            _walkCheckOffset = tableWalkCheck;
+        else if (float.IsFinite(_originalWalkSpeed) && _originalWalkSpeed > 0f)
+            _walkCheckOffset = FindUniqueMirror(humanoid, _originalWalkSpeed,
+                Offsets.HumanoidWalkSpeed);
+
         _jumpCheckOffset = FindUniqueMirror(humanoid, _originalJumpPower,
             Offsets.HumanoidJumpPower);
 
@@ -1601,6 +1844,14 @@ public sealed class GameSession : IDisposable
     {
         var view = ViewMatrix;
         var viewport = Viewport;
+
+        // Read the players BEFORE the viewport check. The old order returned
+        // early on a broken view matrix, so ReadPlayers never ran: the log said
+        // "0 player(s)" and "found=False" even though the Players tree was
+        // fine, which hid the real fault (a dead VisualEngine pointer) and made
+        // the local player/noclip look broken too.
+        var players = ReadPlayers();
+
         if (viewport.X <= 1f || viewport.Y <= 1f || !view.IsFinite)
             return new EspFrame
             {
@@ -1610,7 +1861,6 @@ public sealed class GameSession : IDisposable
             };
 
         Vec3 cameraPosition = CameraPosition;
-        var players = ReadPlayers();
         var output = new List<EspPlayer>(players.Count);
 
         foreach (var player in players)
@@ -1628,64 +1878,102 @@ public sealed class GameSession : IDisposable
             if (alpha <= 0.01f)
                 continue;
 
-            bool TryProject(Vec3 world, out Vec2 screen) =>
-                GameMath.WorldToScreen(view, viewport, world, windowOrigin, out screen);
+            // A part's primitive can be stale or point at unrelated memory; a
+            // part that is not near the character is not part of its box or rig.
+            static bool Sane(PartInfo part, Vec3 root) =>
+                part.Primitive > 0 && part.Position.IsFinite && !part.Position.IsZero &&
+                part.Size.IsFinite && part.Position.DistanceTo(root) <= 64f;
 
-            Vec2 Project(Vec3 world) =>
-                GameMath.WorldToScreen(view, viewport, world, windowOrigin, out var screen)
-                    ? screen
-                    : new Vec2(float.NaN, float.NaN);
-
-            var corners = new List<Vec2>(player.Parts.Count * 8);
-            var hulls = new List<List<Vec2>>();
+            // Character extents from the parts themselves: top of the head to
+            // the bottom of the feet, and the widest horizontal spread. The box
+            // is then two projected centre-line points plus that geometry's
+            // pixel ratio — never a union of raw part corners, which exploded
+            // into a giant rectangle whenever a corner neared the camera plane.
+            float topY = float.NegativeInfinity, bottomY = float.PositiveInfinity;
+            float minPartX = float.PositiveInfinity, maxPartX = float.NegativeInfinity;
+            float minPartZ = float.PositiveInfinity, maxPartZ = float.NegativeInfinity;
+            int usableParts = 0;
 
             foreach (var part in player.Parts)
             {
-                if (part.Position.IsZero || !part.Size.IsFinite)
+                if (!Sane(part, player.Root))
                     continue;
 
-                var partCorners = new List<Vec2>(8);
-                foreach (var corner in GameMath.BoxCorners(part.Position, part.Size))
+                usableParts++;
+                float halfY = MathF.Abs(part.Size.Y) * 0.5f;
+                topY = MathF.Max(topY, part.Position.Y + halfY);
+                bottomY = MathF.Min(bottomY, part.Position.Y - halfY);
+                float halfX = MathF.Abs(part.Size.X) * 0.5f;
+                float halfZ = MathF.Abs(part.Size.Z) * 0.5f;
+                minPartX = MathF.Min(minPartX, part.Position.X - halfX);
+                maxPartX = MathF.Max(maxPartX, part.Position.X + halfX);
+                minPartZ = MathF.Min(minPartZ, part.Position.Z - halfZ);
+                maxPartZ = MathF.Max(maxPartZ, part.Position.Z + halfZ);
+            }
+
+            if (usableParts == 0)
+                continue;
+
+            float worldHeight = topY - bottomY;
+            float worldWidth = MathF.Max(maxPartX - minPartX, maxPartZ - minPartZ);
+            if (!float.IsFinite(worldHeight) || worldHeight < 0.1f)
+                continue;
+
+            Vec3 topCenter = new(player.Root.X, topY, player.Root.Z);
+            Vec3 bottomCenter = new(player.Root.X, bottomY, player.Root.Z);
+
+            // 0.5 studs of depth: anything nearer is the camera sitting inside
+            // the character and projects to screen-filling garbage.
+            const float boxMinDepth = 0.5f;
+            if (!GameMath.TryCharacterBox(view, viewport, windowOrigin,
+                    topCenter, bottomCenter, worldWidth, worldHeight, boxMinDepth,
+                    out float boxX, out float boxY, out float boxW, out float boxH))
+                continue;
+
+            bool TryProject(Vec3 world, out Vec2 screen) =>
+                GameMath.WorldToScreen(view, viewport, world, windowOrigin, out screen, boxMinDepth);
+
+            Vec2 Project(Vec3 world) =>
+                GameMath.WorldToScreen(view, viewport, world, windowOrigin, out var screen, boxMinDepth)
+                    ? screen
+                    : new Vec2(float.NaN, float.NaN);
+
+            var hulls = new List<List<Vec2>>();
+
+            if (options.Chams)
+            {
+                foreach (var part in player.Parts)
                 {
-                    if (TryProject(corner, out var screen))
-                        partCorners.Add(screen);
-                }
+                    if (!Sane(part, player.Root))
+                        continue;
 
-                if (partCorners.Count == 0)
-                    continue;
+                    var partCorners = new List<Vec2>(8);
+                    foreach (var corner in GameMath.BoxCorners(part.Position, part.Size))
+                    {
+                        if (TryProject(corner, out var screen))
+                            partCorners.Add(screen);
+                    }
 
-                corners.AddRange(partCorners);
+                    // A hull missing corners is cut by the camera plane and
+                    // would stretch across the screen. Skip it.
+                    if (partCorners.Count < 8)
+                        continue;
 
-                if (options.Chams && partCorners.Count >= 3)
-                {
                     var hull = GameMath.ConvexHull(partCorners);
                     if (hull.Count >= 3)
                         hulls.Add(hull);
                 }
             }
 
-            Vec2 headPoint = player.Part("Head") is { } head && TryProject(head.Position, out var hp)
+            Vec2 headPoint = player.Part("Head") is { } head &&
+                             head.Position.IsFinite && !head.Position.IsZero &&
+                             TryProject(head.Position, out var hp)
                 ? hp
                 : new Vec2(float.NaN, float.NaN);
             Vec2 rootPoint = TryProject(player.Root, out var rp) ? rp : new Vec2(float.NaN, float.NaN);
 
-            if (!GameMath.TryScreenBounds(corners, out float minX, out float minY,
-                    out float maxX, out float maxY))
-            {
-                // No corner projected: fall back to head + root so a target that
-                // is only partly on screen still gets a box.
-                if (!headPoint.IsFinite && !rootPoint.IsFinite)
-                    continue;
-
-                corners.Clear();
-                if (headPoint.IsFinite) corners.Add(headPoint);
-                if (rootPoint.IsFinite) corners.Add(rootPoint);
-                if (!GameMath.TryScreenBounds(corners, out minX, out minY, out maxX, out maxY))
-                    continue;
-            }
-
             var skeleton = options.Skeleton
-                ? BuildSkeleton(player, Project)
+                ? BuildSkeleton(player, Project, player.Root)
                 : new List<(Vec2 From, Vec2 To)>();
 
             output.Add(new EspPlayer
@@ -1696,10 +1984,10 @@ public sealed class GameSession : IDisposable
                 Distance = distance,
                 Alpha = alpha,
                 OnScreen = true,
-                BoxX = minX,
-                BoxY = minY,
-                BoxW = maxX - minX,
-                BoxH = maxY - minY,
+                BoxX = boxX,
+                BoxY = boxY,
+                BoxW = boxW,
+                BoxH = boxH,
                 Head = headPoint,
                 Root = rootPoint,
                 Skeleton = skeleton,
@@ -1723,14 +2011,15 @@ public sealed class GameSession : IDisposable
     /// than meaningless lines across the screen.
     /// </summary>
     private static List<(Vec2 From, Vec2 To)> BuildSkeleton(PlayerSnapshot player,
-        Func<Vec3, Vec2> project)
+        Func<Vec3, Vec2> project, Vec3 root)
     {
         var segments = new List<(Vec2, Vec2)>(12);
         var points = new Dictionary<string, Vec2>(StringComparer.Ordinal);
 
         foreach (var part in player.Parts)
         {
-            if (part.Position.IsZero)
+            if (part.Position.IsZero || !part.Position.IsFinite ||
+                part.Position.DistanceTo(root) > 64f)
                 continue;
 
             Vec2 projected = project(part.Position);

@@ -203,18 +203,19 @@ public class CheatOffsetTableTests
     }
 
     [Fact]
-    public void The_dump_urls_put_the_community_table_first_and_end_with_our_own()
+    public void The_dump_urls_try_the_live_route_first_then_community_then_our_own()
     {
         var urls = CheatOffsetFetcher.UrlsFor("version-02c37bc51a384b8f");
 
         Assert.Equal(4, urls.Length);
-        // The community table is for this exact build: first.
-        Assert.Equal("https://zox-board.zoxboard.workers.dev/offsets/struct/version-02c37bc51a384b8f", urls[0]);
         // The LIVE route is unversioned on purpose: a Roblox update must not
         // change the address, or every feature breaks after a deploy.
-        Assert.Equal("https://getvexor.fyi/offsets.json", urls[1]);
-        Assert.Contains("getvexor.fyi", urls[2]);
-        Assert.Contains("version-02c37bc51a384b8f", urls[2]);
+        Assert.Equal("https://getvexor.fyi/offsets.json", urls[0]);
+        Assert.Contains("getvexor.fyi", urls[1]);
+        Assert.Contains("version-02c37bc51a384b8f", urls[1]);
+        // Community table for this exact build: before our own fallback, but
+        // after the authoritative live route and checked by the caller's probe.
+        Assert.Equal("https://zox-board.zoxboard.workers.dev/offsets/struct/version-02c37bc51a384b8f", urls[2]);
         Assert.Contains("zox-offsets", urls[3]);
         Assert.Contains("version-02c37bc51a384b8f", urls[3]);
         Assert.Empty(CheatOffsetFetcher.UrlsFor(""));
@@ -223,6 +224,42 @@ public class CheatOffsetTableTests
         var odd = CheatOffsetFetcher.UrlsFor("version-abc");
         Assert.Equal(3, odd.Length);
         Assert.Equal("https://getvexor.fyi/offsets.json", odd[0]);
+    }
+
+    [Fact]
+    public async Task A_table_that_fails_the_live_check_is_skipped_for_the_next_source()
+    {
+        static string TableJson(int rotation)
+        {
+            var entries = new List<string> { $"\"Camera.Rotation\": {rotation}" };
+            for (int i = 0; i < CheatOffsetTable.MinValidEntries; i++)
+                entries.Add($"\"Test.Key{i}\": {i + 1}");
+            return "{ \"offsets\": { " + string.Join(", ", entries) + " } }";
+        }
+
+        // The first URL (the live getvexor route) returns a complete-looking
+        // table the live check rejects; the versioned route must then be used.
+        var handler = new Handler(req =>
+        {
+            bool versioned = req.RequestUri!.AbsoluteUri.Contains("/version-", StringComparison.Ordinal);
+            string body = TableJson(versioned ? 192 : 999);
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = new StringContent(body),
+            });
+        });
+
+        using var http = new HttpClient(handler);
+        using var fetcher = new CheatOffsetFetcher(http)
+        {
+            Validate = table => table.CameraRotation == 192,
+        };
+
+        var (table, _, errors) = await fetcher.FetchAsync("version-02c37bc51a384b8f");
+
+        Assert.NotNull(table);
+        Assert.Equal(192, table!.CameraRotation);
+        Assert.Contains(errors, e => e.Contains("failed the live check"));
     }
 
     [Fact]

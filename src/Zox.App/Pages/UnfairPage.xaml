@@ -745,6 +745,41 @@
                 <ColumnDefinition Width="Auto" />
               </Grid.ColumnDefinitions>
               <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Fly" />
+                <TextBlock Style="{StaticResource ZoxRowDescription}"
+                           Text="Holds your character in the air and moves it with WASD, Space up and Ctrl down. Writes the root part's position and zeroes its velocity every tick; needs Primitive.Position in the loaded offset table." />
+              </StackPanel>
+              <ui:ToggleSwitch x:Name="FlyToggle" Grid.Column="1"
+                               VerticalAlignment="Center"
+                               Checked="OnTraitChanged" Unchecked="OnTraitChanged"
+                               AutomationProperties.Name="Fly" />
+            </Grid>
+            <Border Style="{StaticResource ZoxDivider}" Margin="20,0" />
+
+            <Grid Margin="20,14">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Fly speed" />
+                <TextBlock Style="{StaticResource ZoxRowDescription}"
+                           Text="10 to 200 studs per second. 50 is a moderate hover; high values are easy for a server to notice." />
+              </StackPanel>
+              <ui:NumberBox Grid.Column="1" x:Name="FlySpeedBox" Width="120"
+                            Minimum="10" Maximum="200"
+                            SpinButtonPlacementMode="Hidden" VerticalAlignment="Center"
+                            Style="{StaticResource ZoxNumberBox}"
+                            LostFocus="OnTraitChanged" />
+            </Grid>
+            <Border Style="{StaticResource ZoxDivider}" Margin="20,0" />
+
+            <Grid Margin="20,14">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <StackPanel Grid.Column="0" Margin="0,0,18,0">
                 <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Walk speed" />
                 <TextBlock Style="{StaticResource ZoxRowDescription}"
                            Text="Writes the local character's WalkSpeed. The game's own value is put back when this is switched off." />
@@ -808,6 +843,9 @@
 
           </StackPanel>
         </Border>
+
+        <TextBlock x:Name="FlyStatusText" Style="{StaticResource ZoxCaption}"
+                   Margin="0,10,0,0" TextWrapping="Wrap" Text="Off." />
 
         <TextBlock Style="{StaticResource ZoxCaption}" Margin="0,10,0,0" TextWrapping="Wrap"
                    Text="Honest limit: movement values live on your character, and the game's server validates them. Any client-side speed or jump change can be detected — games that check it will kick for 'unexpected client behaviour' regardless of how small the change is. Keep the numbers close to the game's own, use it briefly, and leave it off where the server enforces movement." />

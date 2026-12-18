@@ -149,7 +149,7 @@ public static class GameMath
     /// simply passes <see cref="Vec2.Zero"/>.
     /// </summary>
     public static bool WorldToScreen(in Mat4 view, Vec2 viewport, Vec3 world,
-        Vec2 windowOrigin, out Vec2 screen)
+        Vec2 windowOrigin, out Vec2 screen, float minDepth = 0.1f)
     {
         screen = Vec2.Zero;
 
@@ -158,10 +158,11 @@ public static class GameMath
 
         var (x, y, _, w) = view.Transform(world);
 
-        // w <= 0.1 is behind the camera or exactly at the eye. Dividing by it
-        // mirrors the point to the wrong side of the screen, which is how a
-        // target behind you gets shot at.
-        if (!float.IsFinite(w) || w < 0.1f)
+        // w <= minDepth is behind the camera or so close to the eye that
+        // dividing by it throws the point thousands of pixels off screen.
+        // It would mirror the point to the wrong side of the screen too, which
+        // is how a target behind you gets shot at.
+        if (!float.IsFinite(w) || w < minDepth)
             return false;
 
         float invW = 1f / w;
@@ -179,6 +180,59 @@ public static class GameMath
             return false;
 
         screen = new Vec2(px, py);
+        return true;
+    }
+
+    /// <summary>
+    /// A stable character box from the middle of the head and the middle of
+    /// the feet, plus the character's world width/height ratio. Returns false
+    /// when either point is behind the near plane or the box would be absurd
+    /// (the camera is inside or right on top of the character).
+    ///
+    /// WHY NOT THE UNION OF PART CORNERS: a single part corner that lands just
+    /// in front of the camera plane projects to tens of thousands of pixels, and
+    /// the union turned that into a giant rectangle that jumped every frame.
+    /// </summary>
+    public static bool TryCharacterBox(in Mat4 view, Vec2 viewport, Vec2 windowOrigin,
+        Vec3 topCenter, Vec3 bottomCenter, float worldWidth, float worldHeight,
+        float minDepth, out float minX, out float minY, out float maxX, out float maxY)
+    {
+        minX = minY = maxX = maxY = 0f;
+
+        if (!WorldToScreen(view, viewport, topCenter, windowOrigin, out var top, minDepth) ||
+            !WorldToScreen(view, viewport, bottomCenter, windowOrigin, out var bottom, minDepth))
+            return false;
+
+        float height = MathF.Abs(bottom.Y - top.Y);
+        if (!float.IsFinite(height) || height < 0.25f)
+            return false;
+
+        float ratio = worldWidth > 0f && worldHeight > 0.05f &&
+                      float.IsFinite(worldWidth) && float.IsFinite(worldHeight)
+            ? Math.Clamp(worldWidth / worldHeight, 0.25f, 1.25f)
+            : 0.6f;
+        float width = height * ratio;
+        float centreX = (top.X + bottom.X) * 0.5f;
+
+        minX = centreX - width * 0.5f;
+        maxX = centreX + width * 0.5f;
+        minY = MathF.Min(top.Y, bottom.Y);
+        maxY = MathF.Max(top.Y, bottom.Y);
+
+        if (!float.IsFinite(minX) || !float.IsFinite(maxX) ||
+            !float.IsFinite(minY) || !float.IsFinite(maxY))
+            return false;
+
+        // A box larger than twice the viewport is not a box around a player;
+        // it is the camera sitting inside the character.
+        if (height > viewport.Y * 2f || width > viewport.X * 2f)
+            return false;
+
+        // Entirely off screen by more than a viewport: nothing to draw.
+        if (maxX < -viewport.X || minX > viewport.X * 2f ||
+            maxY < -viewport.Y || minY > viewport.Y * 2f)
+            return false;
+
         return true;
     }
 

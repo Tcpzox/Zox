@@ -251,10 +251,22 @@ public sealed class OffsetSource
             }
         }
 
+        // When at least one table names the running client, a key that only a
+        // foreign table defines is NOT data for this build: the flag names are
+        // shared, but an address dumped from another build can point at a
+        // different flag or at unrelated memory. Writing there is what made
+        // Zox flip a wrong flag on join and crash the client. Drop those keys
+        // instead of filling them from the wrong build.
+        bool haveVersionedTable = version is not null &&
+            tables.Any(t => VersionsEqual(t.Version, version));
+
         // Second pass: merge values with timestamp-based resolution
         foreach (var t in tables)
         {
             bool isClientMatch = version is not null && VersionsEqual(t.Version, version);
+
+            if (haveVersionedTable && !isClientMatch)
+                continue;
 
             foreach (var (k, v) in t.Map)
             {

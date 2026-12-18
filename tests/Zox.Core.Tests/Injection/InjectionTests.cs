@@ -366,6 +366,49 @@ public class InjectionServiceTests : IDisposable
         Assert.Equal(0, svc.VerifyAll(flags));
     }
 
+    [Theory]
+    [InlineData("DFIntSignalRHubConnectionBaseRetryTimeMs", "100", "int")]
+    [InlineData("FIntTaskSchedulerMaxNumOfJobs", "86", "int")]
+    public async Task Known_bad_flags_are_skipped_and_never_written(
+        string name, string value, string type)
+    {
+        // The downloaded table can point a flag at the wrong cell; writing the
+        // SignalR flag's address enlarged the Roblox UI ~3x. The guard must
+        // refuse before any byte reaches the process.
+        var offsets = new Zox.Core.Offsets.OffsetManager(
+            cachePath: Path.Combine(Path.GetTempPath(),
+                "zox-no-cache-" + Guid.NewGuid() + ".json"),
+            log: _log);
+        offsets.Resolver.Replace(new Dictionary<string, ulong>
+        {
+            [Zox.Core.Flags.FlagTypes.CleanPrefix(name)] = 0x1234,
+        });
+        var mem = new RecordingMemory();
+        var svc = new InjectionService(offsets, mem, _log, findPid: () => 4242);
+        var flags = new List<FlagEntry> { new(name, value, type) };
+
+        var last = await svc.InjectAsync(flags);
+
+        Assert.Equal(FlagStatus.Unsafe, flags[0].Status);
+        Assert.Contains("skipped", flags[0].Detail ?? "", StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(0, mem.Writes);
+        Assert.Equal(FlagStatus.Unsafe, last.Status);
+    }
+
+    /// <summary>Fake client memory: reads zeros and counts every write.</summary>
+    private sealed class RecordingMemory : Zox.Core.Memory.ProcessMemory
+    {
+        public int Writes { get; private set; }
+        public override uint Pid => 4242;
+        public override nuint BaseAddress => 0x10000;
+        public override uint ModuleSize => 0x100000;
+        public override bool IsAttached => true;
+        public override bool IsAlive() => true;
+        public override bool Attach(uint pid, int retries = 4) => true;
+        public override byte[]? Read(nuint address, int size) => new byte[size];
+        public override bool Write(nuint address, ReadOnlySpan<byte> data) { Writes++; return true; }
+    }
+
     [Fact]
     public void Status_labels_match_the_v3_1_vocabulary()
     {

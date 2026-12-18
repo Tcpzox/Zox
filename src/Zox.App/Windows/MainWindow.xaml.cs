@@ -825,6 +825,13 @@ public partial class MainWindow : FluentWindow
     {
         try
         {
+            // Listfix test mode: Save and Launch must not inject the whole list.
+            if (App.Settings.ListFixTestMode)
+            {
+                App.Log.Info("launch: Listfix test mode is on — post-launch inject skipped");
+                return;
+            }
+
             // Give the client a moment to become visible to the process table.
             for (int i = 0; i < 25 && !InjectionHost.IsRunning; i++)
                 await Task.Delay(200);

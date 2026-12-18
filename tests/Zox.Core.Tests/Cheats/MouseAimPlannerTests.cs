@@ -168,6 +168,40 @@ public sealed class MouseAimPlannerTests
     }
 
     [Fact]
+    public void Cancelling_a_probe_keeps_a_completed_gain()
+    {
+        // Losing the target inside the FOV circle used to Reset the planner,
+        // so every re-acquire sent another 60-count probe nudge and jerked the
+        // view. The gain is a session fact; only the probe in flight is dropped.
+        var planner = new MouseAimPlanner();
+        var camera = new FakeCamera(yawGain: 1200f, pitchGain: 900f);
+
+        Drive(planner, camera, ticks: 60, new AimAngles(0.2f, 0.1f), smoothing: 1f, maxStep: 60);
+        Assert.True(planner.IsReady);
+
+        planner.CancelProbe();
+
+        Assert.True(planner.IsReady);
+        Assert.Equal(1200f, planner.CountsPerRadianYaw, 1f);
+        Assert.Equal(900f, planner.CountsPerRadianPitch, 1f);
+    }
+
+    [Fact]
+    public void Cancelling_a_partial_probe_restarts_at_the_yaw_probe()
+    {
+        var planner = new MouseAimPlanner();
+        var (px, py) = planner.NextProbe(new AimAngles(0f, 0f));
+        Assert.Equal((60, 0), (px, py));
+
+        planner.CancelProbe();
+
+        Assert.Equal(MouseAimPhase.YawProbe, planner.Phase);
+        var again = planner.NextProbe(new AimAngles(0f, 0f));
+        Assert.Equal((60, 0), again);
+        Assert.False(planner.IsReady);
+    }
+
+    [Fact]
     public void Smoothing_makes_the_first_step_smaller()
     {
         var planner = new MouseAimPlanner();

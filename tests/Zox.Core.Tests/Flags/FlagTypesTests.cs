@@ -11,9 +11,18 @@ public class FlagTypesTests
     [InlineData("FStringPlaceName", "PlaceName")]
     [InlineData("SFFlagSomething", "Something")]
     [InlineData("NoPrefixAtAll", "NoPrefixAtAll")]
+    [InlineData("DFInterpolationMaxDelayMSec", "DFInterpolationMaxDelayMSec")]
     public void CleanPrefix_strips_known_prefixes(string name, string expected)
     {
         Assert.Equal(expected, FlagTypes.CleanPrefix(name));
+    }
+
+    [Fact]
+    public void A_name_that_starts_with_a_prefix_word_is_not_stripped()
+    {
+        // "DFInterpolation" starts with the letters "DFInt" but is not DFInt + "erpolation".
+        Assert.Equal("DFInterpolationMaxDelayMSec",
+            FlagTypes.CleanPrefix("DFInterpolationMaxDelayMSec"));
     }
 
     [Theory]

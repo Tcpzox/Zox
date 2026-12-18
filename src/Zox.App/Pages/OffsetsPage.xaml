@@ -71,6 +71,9 @@
           <TextBlock x:Name="StructStatus" Margin="20,10,20,14"
                      Style="{StaticResource ZoxCaption}" TextWrapping="Wrap"
                      Text="Dump locally needs Roblox open and in a game." />
+          <TextBlock Margin="20,0,20,14" Style="{StaticResource ZoxCaption}" TextWrapping="Wrap">
+            <Run Text="Help: keep Roblox open and join a simple single-player game with few parts (for example " /><Hyperlink NavigateUri="https://roblox.com/games/113264082193197/Dumper9000" RequestNavigate="OnLinkNavigate"><Run Text="Dumper9000" /></Hyperlink><Run Text=", a small place made for dumping). Wait until your character is fully loaded, then press Dump locally. The dump reads the game world, so a busy game or the main menu may fail." />
+          </TextBlock>
 
           <Border Style="{StaticResource ZoxDivider}" Margin="20,0" />
           <DataGrid x:Name="StructGrid" Height="280" Margin="8,4,8,8"

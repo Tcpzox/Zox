@@ -18,6 +18,388 @@ if (pids.Count == 0)
     return 2;
 }
 
+if (args.Contains("--flagdump"))
+{
+    string zdir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Zox");
+    var cacheDoc = System.Text.Json.JsonDocument.Parse(
+        File.ReadAllText(Path.Combine(zdir, "cache", "offset_cache.json")));
+    var cache = cacheDoc.RootElement.GetProperty("offsets");
+    var known = new List<string>();
+    foreach (var prop in cache.EnumerateObject()) known.Add(prop.Name);
+    var dump = Zox.Core.Offsets.LocalFlagDumper.DumpRunning("", known, line => Console.WriteLine("  " + line));
+    Console.WriteLine(dump.Message);
+    if (!dump.Ok)
+        return 2;
+    var dumpFlags = System.Text.Json.JsonSerializer.Deserialize<List<Zox.Core.Flags.FlagEntry>>(
+        File.ReadAllText(Path.Combine(zdir, "flags.json")),
+        new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? [];
+    int same = 0, diff = 0, missing = 0;
+    foreach (var f in dumpFlags)
+    {
+        string bare = Zox.Core.Flags.FlagTypes.CleanPrefix(f.Name);
+        ulong? live = dump.Offsets.TryGetValue(bare, out var lv) ? lv : null;
+        ulong? board = cache.TryGetProperty(bare, out var be)
+            ? (be.ValueKind == System.Text.Json.JsonValueKind.String
+                ? Convert.ToUInt64(be.GetString()!.Replace("0x", ""), 16) : be.GetUInt64())
+            : null;
+        if (live is null) { missing++; Console.WriteLine($"  NOLIVE {f.Name} board={(board is null ? "none" : $"0x{board:X}")}"); }
+        else if (board == live) same++;
+        else { diff++; Console.WriteLine($"  DIFF {f.Name} board={(board is null ? "none" : $"0x{board:X}")} live=0x{live:X}"); }
+    }
+    Console.WriteLine($"compare: same={same} diff={diff} missing={missing} total={dumpFlags.Count}");
+    foreach (var (k, v) in dump.Offsets)
+        if (v == 0x86c09a8) Console.WriteLine($"  dump owner of 0x86c09a8: {k}");
+    foreach (var (k, v) in dump.Offsets.OrderBy(kv => kv.Value))
+        if (v >= 0x87118c0 && v <= 0x8711a40) Console.WriteLine($"  livecluster 0x{v:X} {k}");
+    if (args.Contains("--apply"))
+    {
+        string? ver = cacheDoc.RootElement.TryGetProperty("metadata", out var meta) &&
+                      meta.TryGetProperty("client_version", out var cv)
+            ? cv.GetString() : null;
+        using var manager = new Zox.Core.Offsets.OffsetManager(log: null);
+        bool applied = manager.ApplyLocalDump(dump.Offsets, ver ?? "");
+        Console.WriteLine($"apply local dump: {applied} entries={manager.Count} version={manager.TableClientVersion}");
+    }
+    return 0;
+}
+
+if (args.Contains("--esp"))
+{
+    var (espCached, espVersion) = new CheatOffsetStore().Load();
+    var espTable = espCached is null ? CheatOffsetTable.Defaults : Merge(espCached);
+    Console.WriteLine($"table: {espTable.Count} keys (cache version '{espVersion}')");
+    foreach (uint pid in pids)
+    {
+        Console.WriteLine($"================ pid {pid} ================");
+        using var es = new GameSession(new ProcessMemory(null), espTable, null);
+        if (!es.Attach(pid, retries: 2))
+        {
+            Console.WriteLine("attach failed");
+            continue;
+        }
+        Console.WriteLine(es.DescribeResolution());
+        Console.WriteLine(es.LastVisualEngineNote);
+        Console.WriteLine($"view offset +{es.GetType().GetField("_viewMatrixOffset", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?.GetValue(es)} " +
+                          $"viewport {es.Viewport.X:0}x{es.Viewport.Y:0} view finite={es.ViewMatrix.IsFinite}");
+        Console.WriteLine($"camera 0x{es.CameraAddress:X} pos {es.CameraPosition} rot {es.CameraRotation.ToRowMajor()[0]:0.###},{es.CameraRotation.ToRowMajor()[1]:0.###},{es.CameraRotation.ToRowMajor()[2]:0.###}");
+        Console.WriteLine($"local player 0x{es.LocalPlayerAddress:X}");
+
+        var er = es.Reader;
+        foreach (var pl in new RbxInstance(es.Players, er, espTable).GetChildren())
+        {
+            long pm = er.ReadInt64(pl.Address + espTable.PlayerModelInstance);
+            var pmo = new RbxInstance(pm, er, espTable);
+            Console.WriteLine($"player '{pl.Name}' 0x{pl.Address:X} class '{pl.ClassName}' ModelInstance +{espTable.PlayerModelInstance}=0x{pm:X} '{pmo.ClassName}' '{pmo.Name}'");
+            var kids = pl.GetChildren();
+            var ms = new List<string>();
+            foreach (var k in kids)
+            {
+                if (k.ClassName == "Model")
+                {
+                    var hum = k.FindFirstChildByClass("Humanoid");
+                    ms.Add($"Model 0x{k.Address:X} '{k.Name}' humanoid={(hum is null ? "none" : $"0x{hum.Value.Address:X}")}");
+                }
+            }
+            if (ms.Count > 0)
+                Console.WriteLine("    " + string.Join(" | ", ms));
+        }
+
+        var eplayers = es.ReadPlayers();
+        Console.WriteLine($"ReadPlayers: {es.LastPlayersNote}; local found={es.HasLocalPlayer} head {es.LocalHeadPosition}");
+        foreach (var p in eplayers)
+        {
+            Console.WriteLine($"  '{p.Name}' 0x{p.Address:X} model=0x{p.ModelAddress:X} hum=0x{p.HumanoidAddress:X} health={p.Health:0.#}/{p.MaxHealth:0.#} root={p.Root} parts={p.Parts.Count}");
+            foreach (var part in p.Parts)
+                Console.WriteLine($"      {part.Name,-18} prim=0x{part.Primitive:X} pos=({part.Position.X:0.##},{part.Position.Y:0.##},{part.Position.Z:0.##}) size=({part.Size.X:0.##},{part.Size.Y:0.##},{part.Size.Z:0.##})");
+        }
+
+        var eframe = es.BuildEsp(new EspOptions { Box = true, Name = true, Health = true, Distance = true, Skeleton = false, Tracers = true, MaxDistance = 2000f }, Vec2.Zero);
+        Console.WriteLine($"BuildEsp: {eframe.Players.Count} player(s) viewport {eframe.Viewport.X:0}x{eframe.Viewport.Y:0}");
+        foreach (var p in eframe.Players)
+            Console.WriteLine($"  box '{p.Name}' {p.BoxX:0},{p.BoxY:0} {p.BoxW:0}x{p.BoxH:0} head {p.Head.X:0},{p.Head.Y:0} root {p.Root.X:0},{p.Root.Y:0} dist {p.Distance:0.#} alpha {p.Alpha:0.##}");
+
+        var centre = new Vec2(es.Viewport.X / 2, es.Viewport.Y / 2);
+        var opt = new AimOptions(AimParts.Head, 150f, false, false, 1f);
+        var tgt = es.PickTarget(opt, centre);
+        Console.WriteLine($"PickTarget(Head, no fov): {(tgt is null ? "null" : $"'{tgt.PlayerName}' prim=0x{tgt.Primitive:X} world=({tgt.World.X:0.##},{tgt.World.Y:0.##},{tgt.World.Z:0.##}) screen {tgt.Screen.X:0},{tgt.Screen.Y:0} dist {tgt.ScreenDistance:0}")}");
+        var tgt2 = es.PickTarget(new AimOptions(AimParts.Head, 150f, true, false, 1f), centre);
+        Console.WriteLine($"PickTarget(Head, fov 150 at centre): {(tgt2 is null ? "null" : $"'{tgt2.PlayerName}' screen {tgt2.Screen.X:0},{tgt2.Screen.Y:0} dist {tgt2.ScreenDistance:0}")}");
+        var tgt3 = es.PickTarget(new AimOptions(AimParts.Nearest, 150f, false, false, 1f), centre);
+        Console.WriteLine($"PickTarget(Nearest, no fov): {(tgt3 is null ? "null" : $"'{tgt3.PlayerName}' screen {tgt3.Screen.X:0},{tgt3.Screen.Y:0}")}");
+        return 0;
+    }
+    return 0;
+}
+
+if (args.Contains("--cam"))
+{
+    var (cCached, cVersion) = new CheatOffsetStore().Load();
+    var cTable = cCached is null ? CheatOffsetTable.Defaults : Merge(cCached);
+    using var cs = new GameSession(new ProcessMemory(null), cTable, null);
+    if (!cs.Attach(pids[0], retries: 2))
+    {
+        Console.WriteLine("attach failed");
+        return 2;
+    }
+    var cr = cs.Reader;
+    var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+    Console.WriteLine($"camera 0x{cs.CameraAddress:X} rotOff {cs.GetType().GetField("_cameraRotationOffset", flags)?.GetValue(cs)} " +
+                      $"posOff {cs.GetType().GetField("_cameraPositionOffset", flags)?.GetValue(cs)}");
+    var pos = cs.CameraPosition;
+    var rot = cs.CameraRotation;
+    var ang = GameMath.MatrixAngles(rot);
+    var vr = cs.ViewMatrix.ToRowMajor();
+    var vp = cs.Viewport;
+    Console.WriteLine($"cam pos {pos} angles yaw {ang.Yaw:0.000} pitch {ang.Pitch:0.000}");
+    Console.WriteLine("rot: " + string.Join(" ", rot.ToRowMajor().Select(f => f.ToString("0.000"))));
+    Console.WriteLine("view: " + string.Join(" ", vr.Select(f => f.ToString("0.000"))));
+    var basis = rot.ToRowMajor();
+    var fwd = new Vec3(-basis[2], -basis[5], -basis[8]);
+    var right = new Vec3(basis[0], basis[3], basis[6]);
+    var up = new Vec3(basis[1], basis[4], basis[7]);
+    foreach (var (label, world) in new (string, Vec3)[]
+             {
+                 ("fwd20", new Vec3(pos.X + fwd.X * 20, pos.Y + fwd.Y * 20, pos.Z + fwd.Z * 20)),
+                 ("right5", new Vec3(pos.X + fwd.X * 20 + right.X * 5, pos.Y + fwd.Y * 20 + right.Y * 5, pos.Z + fwd.Z * 20 + right.Z * 5)),
+                 ("up5", new Vec3(pos.X + fwd.X * 20 + up.X * 5, pos.Y + fwd.Y * 20 + up.Y * 5, pos.Z + fwd.Z * 20 + up.Z * 5)),
+             })
+    {
+        bool ok = GameMath.WorldToScreen(cs.ViewMatrix, vp, world, Vec2.Zero, out var sc);
+        Console.WriteLine($"  {label} -> {(ok ? $"{sc.X:0},{sc.Y:0}" : "behind")}");
+    }
+    var locals = cs.ReadPlayers();
+    Console.WriteLine($"local found={cs.HasLocalPlayer} head {cs.LocalHeadPosition} -> " +
+                      (GameMath.WorldToScreen(cs.ViewMatrix, vp, cs.LocalHeadPosition, Vec2.Zero, out var lh) ? $"{lh.X:0},{lh.Y:0}" : "behind"));
+    foreach (var p in locals)
+    {
+        if (p.Address == cs.LocalPlayerAddress)
+            continue;
+        var hp = p.Part("Head")?.Position ?? p.Root;
+        bool ok = GameMath.WorldToScreen(cs.ViewMatrix, vp, hp, Vec2.Zero, out var sc);
+        var la = GameMath.LookAngles(pos, hp);
+        Console.WriteLine($"  '{p.Name}' head {hp} -> {(ok ? $"{sc.X:0},{sc.Y:0}" : "behind")} look yaw {la.Yaw:0.000} pitch {la.Pitch:0.000} " +
+                          $"dYaw {GameMath.ShortestAngleDelta(ang.Yaw, la.Yaw):0.000} dPitch {la.Pitch - ang.Pitch:0.000}");
+    }
+    // Candidate camera CFrame blocks: which one's forward lands on the view centre?
+    long cam = cs.CameraAddress;
+    for (long off = 0; off <= 0x400; off += 4)
+    {
+        if (!IsRotation(cr, cam + off, out var cand))
+            continue;
+        var cp = ProcessGameReader.ReadVec3(cr, cam + off + 36);
+        if (!cp.IsFinite || cp.IsZero)
+            continue;
+        var cb = cand.ToRowMajor();
+        var f = new Vec3(-cb[2], -cb[5], -cb[8]);
+        var a = new Vec3(cp.X + f.X * 20, cp.Y + f.Y * 20, cp.Z + f.Z * 20);
+        bool ok = GameMath.WorldToScreen(cs.ViewMatrix, vp, a, Vec2.Zero, out var s);
+        Console.WriteLine($"  cand +{off} pos ({cp.X:0.#},{cp.Y:0.#},{cp.Z:0.#}) fwd20 -> {(ok ? $"{s.X:0},{s.Y:0}" : "behind")}");
+    }
+    return 0;
+}
+
+if (args.Contains("--watch"))
+{
+    int seconds = 20;
+    int si = Array.IndexOf(args, "--watch");
+    if (si + 1 < args.Length && int.TryParse(args[si + 1], out int parsed))
+        seconds = parsed;
+    var (wCached, wVersion) = new CheatOffsetStore().Load();
+    var wTable = wCached is null ? CheatOffsetTable.Defaults : Merge(wCached);
+    using var ws = new GameSession(new ProcessMemory(null), wTable, null);
+    if (!ws.Attach(pids[0], retries: 2))
+    {
+        Console.WriteLine("attach failed");
+        return 2;
+    }
+    var until = DateTime.UtcNow.AddSeconds(seconds);
+    DateTime nextRefresh = DateTime.MinValue, nextPrint = DateTime.MinValue;
+    int samples = 0, wild = 0;
+    while (DateTime.UtcNow < until)
+    {
+        if (DateTime.UtcNow >= nextRefresh)
+        {
+            nextRefresh = DateTime.UtcNow.AddMilliseconds(700);
+            ws.Refresh();
+        }
+        var frame = ws.BuildEsp(new EspOptions(), Vec2.Zero);
+        var players = ws.ReadPlayers();
+        var view = ws.ViewMatrix;
+        var vp = ws.Viewport;
+        samples++;
+        foreach (var p in frame.Players)
+        {
+            bool bad = p.BoxW > 500 || p.BoxH > 700 || p.BoxX < -300 || p.BoxY < -300 ||
+                       p.BoxX + p.BoxW > vp.X + 300 || p.BoxY + p.BoxH > vp.Y + 300 ||
+                       p.BoxW < 1 || p.BoxH < 1;
+            if (!bad)
+                continue;
+            wild++;
+            if (wild > 25)
+                continue;
+            Console.WriteLine($"WILD {DateTime.Now:HH:mm:ss.fff} '{p.Name}' box {p.BoxX:0},{p.BoxY:0} {p.BoxW:0}x{p.BoxH:0} dist {p.Distance:0.#} vp {vp.X:0}x{vp.Y:0}");
+            var snap = players.FirstOrDefault(s => s.Address == 0 ? false : s.Name == p.Name);
+            if (snap is not null)
+            {
+                foreach (var part in snap.Parts)
+                {
+                    var corners = new List<Vec2>();
+                    foreach (var corner in GameMath.BoxCorners(part.Position, part.Size))
+                        if (GameMath.WorldToScreen(view, vp, corner, Vec2.Zero, out var sc))
+                            corners.Add(sc);
+                    string bounds = GameMath.TryScreenBounds(corners, out float x0, out float y0, out float x1, out float y1)
+                        ? $"[{x0:0},{y0:0} {x1 - x0:0}x{y1 - y0:0}] n={corners.Count}"
+                        : $"[none] n={corners.Count}";
+                    Console.WriteLine($"    {part.Name,-18} pos=({part.Position.X:0.#},{part.Position.Y:0.#},{part.Position.Z:0.#}) size=({part.Size.X:0.##},{part.Size.Y:0.##},{part.Size.Z:0.##}) scr {bounds}");
+                }
+            }
+            var rows = view.ToRowMajor();
+            Console.WriteLine("    view: " + string.Join(" ", rows.Select(f => f.ToString("0.###"))));
+        }
+        if (DateTime.UtcNow >= nextPrint)
+        {
+            nextPrint = DateTime.UtcNow.AddMilliseconds(500);
+            string boxes = string.Join(" | ", frame.Players.Take(3).Select(p =>
+                $"{p.Name} {p.BoxX:0},{p.BoxY:0} {p.BoxW:0}x{p.BoxH:0}"));
+            Console.WriteLine($"t {DateTime.Now:HH:mm:ss.fff} n={frame.Players.Count} {boxes}");
+        }
+        Thread.Sleep(12);
+    }
+    Console.WriteLine($"watch done: {samples} samples, {wild} wild boxes");
+    return 0;
+}
+
+if (args.Any(a => a == "--inject" || a.StartsWith("--inject=")))
+{
+    string filter = args.FirstOrDefault(a => a.StartsWith("--inject="))?[9..] ?? "";
+    string appData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+    string zdir = Path.Combine(appData, "Zox");
+    var allFlags = System.Text.Json.JsonSerializer.Deserialize<List<Zox.Core.Flags.FlagEntry>>(
+        File.ReadAllText(Path.Combine(zdir, "flags.json")),
+        new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? [];
+    List<Zox.Core.Flags.FlagEntry> selected;
+    if (filter.StartsWith("@"))
+    {
+        var exact = File.ReadAllLines(filter[1..]).Select(l => l.Trim()).Where(l => l.Length > 0)
+            .ToHashSet(StringComparer.Ordinal);
+        selected = allFlags.Where(f => exact.Contains(f.Name)).ToList();
+    }
+    else
+    {
+        var parts = filter.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        selected = parts.Length == 0
+            ? allFlags
+            : allFlags.Where(f => parts.Any(p => f.Name.Contains(p, StringComparison.OrdinalIgnoreCase)
+                || Zox.Core.Flags.FlagTypes.CleanPrefix(f.Name).Contains(p, StringComparison.OrdinalIgnoreCase))).ToList();
+    }
+    using var offsets = new Zox.Core.Offsets.OffsetManager(log: null);
+    using var svc = new Zox.Core.Injection.InjectionService(offsets);
+    if (!svc.Attach())
+    {
+        Console.WriteLine("inject: attach failed");
+        return 2;
+    }
+    Console.WriteLine($"inject: pid {svc.Pid} flags {selected.Count}/{allFlags.Count} filter '{filter}'");
+    foreach (var f in selected)
+    {
+        var off = offsets.ResolveFuzzy(f.Name);
+        var cur = svc.ReadCurrent(f, 4);
+        Console.WriteLine($"  pre {f.Name} {f.Value} off={(off is null ? "none" : $"0x{off:X}")} cur={cur ?? "?"}");
+    }
+    var res = svc.InjectAsync(selected, null, 4).GetAwaiter().GetResult();
+    int ok = selected.Count(f => f.Status == Zox.Core.Flags.FlagStatus.Ok);
+    foreach (var f in selected)
+    {
+        Console.WriteLine($"  post {f.Status} {f.Name} {f.Value} off={(f.Offset is null ? "none" : $"0x{f.Offset:X}")} {f.Detail}");
+    }
+    Console.WriteLine($"inject: {ok}/{selected.Count} ok");
+    return 0;
+}
+
+if (args.Contains("--flagcheck"))
+{
+    string appData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+    string zox = Path.Combine(appData, "Zox");
+    var flags = System.Text.Json.JsonSerializer.Deserialize<List<Zox.Core.Flags.FlagEntry>>(
+        File.ReadAllText(Path.Combine(zox, "flags.json")),
+        new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? [];
+    var cacheDoc = System.Text.Json.JsonDocument.Parse(
+        File.ReadAllText(Path.Combine(zox, "cache", "offset_cache.json")));
+    var cache = cacheDoc.RootElement.GetProperty("offsets");
+    var officialDoc = System.Text.Json.JsonDocument.Parse(
+        File.ReadAllText(Path.Combine(zox, "cache", "official_flags.json")));
+    var official = officialDoc.RootElement.GetProperty("flags");
+    var prefixes = Zox.Core.Flags.FlagTypes.Prefixes;
+    string Clean(string n) => Zox.Core.Flags.FlagTypes.CleanPrefix(n);
+
+    using var mem = new ProcessMemory();
+    if (!mem.Attach(pids[0], 2))
+    {
+        Console.WriteLine("attach failed");
+        return 2;
+    }
+    var reader = new ProcessGameReader(mem);
+    long b = (long)mem.BaseAddress;
+    int ok = 0, bad = 0, skipped = 0;
+    foreach (var f in flags)
+    {
+        string bare = Clean(f.Name);
+        if (!cache.TryGetProperty(bare, out var offEl))
+            continue;
+        ulong off = offEl.ValueKind == System.Text.Json.JsonValueKind.String
+            ? Convert.ToUInt64(offEl.GetString()!.Replace("0x", ""), 16)
+            : offEl.GetUInt64();
+        if (f.Type == "string")
+        {
+            skipped++;
+            continue;
+        }
+        byte[]? bytes = mem.Read((nuint)(b + (long)off), 4);
+        if (bytes is null)
+        {
+            Console.WriteLine($"UNREADABLE {f.Name} +0x{off:X}");
+            bad++;
+            continue;
+        }
+        string expected = official.TryGetProperty(bare, out var def) ? def.GetString() ?? "" : "";
+        string actual;
+        if (f.Type == "bool")
+        {
+            int v = BitConverter.ToInt32(bytes, 0);
+            actual = v == 1 ? "true" : v == 0 ? "false" : $"int:{v}";
+        }
+        else if (f.Type == "int")
+        {
+            actual = BitConverter.ToInt32(bytes, 0).ToString();
+        }
+        else if (f.Type == "float")
+        {
+            actual = BitConverter.ToSingle(bytes, 0).ToString("0.####");
+        }
+        else
+        {
+            skipped++;
+            continue;
+        }
+        bool match = expected.Length > 0 &&
+            (f.Type == "bool"
+                ? string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase)
+                : f.Type == "int"
+                    ? int.TryParse(expected, out int ei) && actual == ei.ToString()
+                    : float.TryParse(expected, System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.InvariantCulture, out float ef) &&
+                      MathF.Abs(BitConverter.ToSingle(bytes, 0) - ef) < 0.01f);
+        if (match) ok++;
+        else
+        {
+            bad++;
+            Console.WriteLine($"MISMATCH {f.Name} +0x{off:X} mem={actual} official={expected} flagsJson={f.Value}");
+        }
+    }
+    Console.WriteLine($"flagcheck: {ok} match official default, {bad} mismatch, {skipped} skipped");
+    return 0;
+}
+
 // --dump derives the table for THIS client instead of trusting a downloaded
 // one: every value is checked against a structural invariant. The scan lives
 // in Zox.Core (LocalOffsetDumper) so the shipped Offsets tab runs the same code.
@@ -442,6 +824,45 @@ foreach (uint pid in pids)
             ranked.OrderBy(x => x.Error)
                 .Take(8)
                 .Select(x => $"+{x.Offset}={x.Screen.X:0},{x.Screen.Y:0} err {x.Error:0.0}")));
+
+        if (args.Contains("--scanview") && camera != 0)
+        {
+            var camPos = ProcessGameReader.ReadVec3(r, camera + 192 + 36);
+            var cb = ProcessGameReader.ReadMat3(r, camera + 192).ToRowMajor();
+            var fwd = new Vec3(-cb[2], -cb[5], -cb[8]);
+            var right = new Vec3(cb[0], cb[3], cb[6]);
+            var up = new Vec3(cb[1], cb[4], cb[7]);
+            Vec3 Add(Vec3 a, Vec3 d, float k) => new(a.X + d.X * k, a.Y + d.Y * k, a.Z + d.Z * k);
+            var ahead = Add(camPos, fwd, 20f);
+            var ahead2 = Add(camPos, fwd, 40f);
+            var rightPt = Add(ahead, right, 5f);
+            var upPt = Add(ahead, up, 5f);
+            var behind = Add(camPos, fwd, -20f);
+            Console.WriteLine($"  --scanview camPos {camPos} fwd {fwd} right {right} up {up}");
+            for (long off = 0; off <= 16384; off += 4)
+            {
+                var m = ProcessGameReader.ReadMat4(r, session.VisualEngine + off);
+                if (!m.IsFinite)
+                    continue;
+                if (!GameMath.WorldToScreen(m, session.Viewport, ahead, Vec2.Zero, out var c1) ||
+                    !GameMath.WorldToScreen(m, session.Viewport, ahead2, Vec2.Zero, out var c2) ||
+                    !GameMath.WorldToScreen(m, session.Viewport, rightPt, Vec2.Zero, out var rp) ||
+                    !GameMath.WorldToScreen(m, session.Viewport, upPt, Vec2.Zero, out var ups))
+                    continue;
+                if ((c1 - centre).Length > 40f || (c2 - centre).Length > 40f)
+                    continue;
+                if (rp.X - centre.X < 80f || rp.X - centre.X > 1500f)
+                    continue;
+                if (ups.Y > centre.Y - 80f)
+                    continue;
+                bool behindOk = !GameMath.WorldToScreen(m, session.Viewport, behind, Vec2.Zero, out _);
+                var rows = m.ToRowMajor();
+                Console.WriteLine($"  VIEW +{off}: ahead {c1.X:0},{c1.Y:0} ahead2 {c2.X:0},{c2.Y:0} " +
+                                  $"right {rp.X:0},{rp.Y:0} up {ups.X:0},{ups.Y:0} behindRejected={behindOk} " +
+                                  $"row3=[{rows[12]:0.###} {rows[13]:0.###} {rows[14]:0.###} {rows[15]:0.###}]");
+                Console.WriteLine("    " + string.Join(" ", rows.Select((f, i) => (i % 4 == 0 ? "\n    " : "") + f.ToString("0.0000"))));
+            }
+        }
     }
 
     // ---- aim angles -------------------------------------------------------
@@ -462,6 +883,27 @@ foreach (uint pid in pids)
                           $"dot(forward, to-target) {Dot(forward, direction):0.0000}, " +
                           $"PickTarget {(target is null ? "none" : $"'{target.PlayerName}' at " +
                               $"{target.Screen.X:0},{target.Screen.Y:0}")}");
+    }
+
+    if (args.Contains("--flytest"))
+    {
+        var localSnap = list.FirstOrDefault(p => p.Address == local);
+        if (localSnap is not null)
+        {
+            long prim = localSnap.RootPrimitive;
+            var before = ProcessGameReader.ReadVec3(r, prim + table.PrimitivePosition);
+            var velBefore = ProcessGameReader.ReadVec3(r, prim + table.PrimitiveVelocity);
+            bool ok = session.TryFly(Vec3.Zero, 0f, 0.015f);
+            Thread.Sleep(120);
+            var after = ProcessGameReader.ReadVec3(r, prim + table.PrimitivePosition);
+            var velAfter = ProcessGameReader.ReadVec3(r, prim + table.PrimitiveVelocity);
+            Console.WriteLine($"  --flytest prim 0x{prim:X} posOff {table.PrimitivePosition} velOff {table.PrimitiveVelocity} " +
+                              $"ok={ok} before {before} after {after} velBefore {velBefore} velAfter {velAfter}");
+        }
+        else
+        {
+            Console.WriteLine("  --flytest: no local snapshot");
+        }
     }
 
     var frame = session.BuildEsp(new EspOptions(), Vec2.Zero);

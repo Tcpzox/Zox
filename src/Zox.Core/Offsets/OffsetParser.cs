@@ -136,13 +136,85 @@ public static class OffsetParser
 
     private static void AddTable(JsonElement source, Dictionary<string, ulong> into)
     {
+        var raw = new List<(string Name, ulong Value)>();
         foreach (var prop in source.EnumerateObject())
         {
             if (!TryParseOffsetValue(prop.Value, out ulong value))
                 continue;                     // skip unusable entries, keep the rest
-            into[prop.Name] = value;
-            into[FlagTypes.CleanPrefix(prop.Name)] = value;
+            raw.Add((prop.Name, value));
         }
+
+        // A large table is a flag dump, and real flag dumps give every flag its
+        // own address (getvexor: 0 shared values in 15,537 entries). The board
+        // table uploaded on 2026-12-17 from a bad local scan had 4,225 names
+        // sharing 2,086 addresses plus four far outliers — injecting those wrote
+        // into unrelated module data and crashed the client. Drop ambiguous and
+        // isolated entries on read so a poisoned table cannot be applied even if
+        // it is already published.
+        if (raw.Count >= MinSanitizeEntries)
+            raw = SanitizeFlagEntries(raw);
+
+        foreach (var (name, value) in raw)
+        {
+            into[name] = value;
+            into[FlagTypes.CleanPrefix(name)] = value;
+        }
+    }
+
+    /// <summary>Tables smaller than this are hand-written/partial and are not
+    /// filtered by the flag-table heuristics.</summary>
+    private const int MinSanitizeEntries = 200;
+
+    /// <summary>Keep only entries whose offset is unique in the table and sits in
+    /// a dense cluster (at least three values within ±1 MB). Real tables pass
+    /// untouched; scanner mis-attributions are removed.</summary>
+    internal static List<(string Name, ulong Value)> SanitizeFlagEntries(
+        List<(string Name, ulong Value)> raw)
+    {
+        var counts = new Dictionary<ulong, int>(raw.Count);
+        foreach (var (_, value) in raw)
+            counts[value] = counts.GetValueOrDefault(value) + 1;
+
+        var unique = raw.Where(r => counts[r.Value] == 1).ToList();
+
+        var sorted = unique.Select(r => r.Value).OrderBy(v => v).ToArray();
+        const ulong Radius = 1_000_000UL;
+        var dense = new HashSet<ulong>();
+        foreach (ulong v in sorted)
+        {
+            ulong lo = v > Radius ? v - Radius : 0;
+            ulong hi = v + Radius;
+            int start = LowerBound(sorted, lo);
+            int end = UpperBound(sorted, hi);
+            if (end - start >= 3)
+                dense.Add(v);
+        }
+
+        return unique.Where(r => dense.Contains(r.Value)).ToList();
+    }
+
+    private static int LowerBound(ulong[] sorted, ulong value)
+    {
+        int lo = 0, hi = sorted.Length;
+        while (lo < hi)
+        {
+            int mid = (lo + hi) / 2;
+            if (sorted[mid] < value) lo = mid + 1;
+            else hi = mid;
+        }
+        return lo;
+    }
+
+    private static int UpperBound(ulong[] sorted, ulong value)
+    {
+        int lo = 0, hi = sorted.Length;
+        while (lo < hi)
+        {
+            int mid = (lo + hi) / 2;
+            if (sorted[mid] <= value) lo = mid + 1;
+            else hi = mid;
+        }
+        return lo;
     }
 
     /// <summary>

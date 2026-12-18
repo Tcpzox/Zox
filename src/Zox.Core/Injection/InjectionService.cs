@@ -440,11 +440,39 @@ public sealed class InjectionService : IDisposable
         return _mem.BaseAddress + (nuint)offset.Value;
     }
 
+    /// <summary>
+    /// Flags that break Roblox when written, even though the write itself looks
+    /// valid. A ring of names, each isolated by bisection on
+    /// version-88aaf40a21dd48a5 (2026-12-18):
+    ///  - FIntTaskSchedulerMaxNumOfJobs=86 (the client held 262144) produced a
+    ///    stack overflow (0xC00000FD at RobloxPlayerBeta+0x64F4C07) about 1–2 s
+    ///    after the place finished joining. Skipping it keeps the join alive.
+    ///  - DFIntSignalRHubConnectionBaseRetryTimeMs: on version-88aaf40a21dd48a5
+    ///    the downloaded community table pointed it at 0x86C09A8; writing 100
+    ///    there at startup enlarged the whole Roblox UI ~3x (the flag's write
+    ///    is not worth the risk on any build).
+    /// Skipping these keeps the client stable even with a stale or wrong table.
+    /// </summary>
+    private static readonly Dictionary<string, string> KnownBadWrites =
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["FIntTaskSchedulerMaxNumOfJobs"] =
+                "known to crash Roblox on join (task scheduler stack overflow)",
+            ["DFIntSignalRHubConnectionBaseRetryTimeMs"] =
+                "known to enlarge the Roblox UI on start (wrong offset in the downloaded table)",
+        };
+
     /// <summary>Resolve, guard, write. Returns the outcome for one flag.</summary>
         private async Task<(FlagStatus, string?)> InjectOneAsync(
             FlagEntry flag, int boolSize, Dictionary<nuint, (string Name, byte[] Data)> claimed,
             CancellationToken ct)
     {
+        // 0. flags that break the client when written. A valid-looking write
+        //    is not enough if the value itself breaks the engine on join or
+        //    the wrong address corrupts an unrelated game value.
+        if (KnownBadWrites.TryGetValue(flag.Name, out string? badReason))
+            return (FlagStatus.Unsafe, $"skipped: {badReason}");
+
         // 1. offset — fuzzy is a user setting, not a given: with it off, an
         //    ambiguous name must report NO OFFSET rather than guess.
         ulong? offset = _fuzzy

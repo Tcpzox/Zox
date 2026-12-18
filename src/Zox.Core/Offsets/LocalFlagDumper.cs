@@ -114,8 +114,41 @@ public static class LocalFlagDumper
                 return Fail($"Only {namesFound} flag names found in memory — is a game loaded?");
 
             // 2. find pointers to those names and vote on the entry layout.
+            // A name string can exist in several places (up to 8 copies), and
+            // only the registry copy has the flag's RVA at the right delta. The
+            // first pass counts how many names each delta explains; the second
+            // pass collects EVERY copy's vote for the winning delta so a stray
+            // copy cannot steal another flag's address.
             var votes = new Dictionary<int, Dictionary<string, ulong>>();
             var plausibleCache = new Dictionary<ulong, bool>();
+            bool TryRva(byte[] buffer, int at, out ulong rva)
+            {
+                rva = 0;
+                if (at < 0 || at + pointerWidth > buffer.Length)
+                    return false;
+                ulong raw = pointerWidth == 4
+                    ? BitConverter.ToUInt32(buffer, at)
+                    : BitConverter.ToUInt64(buffer, at);
+                if (raw > 0 && raw < moduleSize)
+                    rva = raw;
+                else if (raw >= moduleBase && raw < moduleBase + moduleSize)
+                    rva = raw - moduleBase;
+                else
+                    return false;
+                if (rva == 0)
+                    return false;
+                ulong target = moduleBase + rva;
+                if (!InRegions(writable, target, 4))
+                    return false;
+                if (!plausibleCache.TryGetValue(rva, out bool plausible))
+                {
+                    byte[]? head = process.Read((nuint)target, 4);
+                    plausible = head is not null && LooksLikeFlagValue(head);
+                    plausibleCache[rva] = plausible;
+                }
+                return plausible;
+            }
+
             Scan(process, regions, chunk, (buffer, length, baseAddress) =>
             {
                 for (int i = 0; i + pointerWidth <= length; i += 4)
@@ -128,35 +161,8 @@ public static class LocalFlagDumper
 
                     for (int delta = MinDelta; delta <= MaxDelta; delta += 4)
                     {
-                        int at = i + delta;
-                        if (at + pointerWidth > length)
+                        if (!TryRva(buffer, i + delta, out ulong rva))
                             continue;
-
-                        ulong raw = pointerWidth == 4
-                            ? BitConverter.ToUInt32(buffer, at)
-                            : BitConverter.ToUInt64(buffer, at);
-                        ulong rva;
-                        if (raw > 0 && raw < moduleSize)
-                            rva = raw;
-                        else if (raw >= moduleBase && raw < moduleBase + moduleSize)
-                            rva = raw - moduleBase;
-                        else
-                            continue;
-                        if (rva == 0)
-                            continue;
-
-                        ulong target = moduleBase + rva;
-                        if (!InRegions(writable, target, 4))
-                            continue;
-                        if (!plausibleCache.TryGetValue(rva, out bool plausible))
-                        {
-                            byte[]? head = process.Read((nuint)target, 4);
-                            plausible = head is not null && LooksLikeFlagValue(head);
-                            plausibleCache[rva] = plausible;
-                        }
-                        if (!plausible)
-                            continue;
-
                         if (!votes.TryGetValue(delta, out var map))
                         {
                             map = new Dictionary<string, ulong>(StringComparer.Ordinal);
@@ -171,19 +177,103 @@ public static class LocalFlagDumper
                 return Fail("No flag registry layout matched — the client may not be in a game.");
 
             var best = votes.OrderByDescending(v => v.Value.Count).First();
-            var map = best.Value;
-            int unique = map.Values.Distinct().Count();
-            log?.Invoke($"best layout +{best.Key}: {map.Count:N0} names, {unique:N0} unique addresses");
+            int bestDelta = best.Key;
+            int matched = best.Value.Count;
+            int unique = best.Value.Values.Distinct().Count();
+            log?.Invoke($"best layout +{bestDelta}: {matched:N0} names, {unique:N0} unique addresses");
+
+            if (matched < MinEntries)
+                return Fail($"Only {matched} flags matched the layout — not enough to trust it.");
+
+            // Second pass: every pointer to every name, at the winning delta.
+            var byName = new Dictionary<string, Dictionary<ulong, int>>(StringComparer.Ordinal);
+            Scan(process, regions, chunk, (buffer, length, baseAddress) =>
+            {
+                for (int i = 0; i + pointerWidth <= length; i += 4)
+                {
+                    ulong pointedAt = pointerWidth == 4
+                        ? BitConverter.ToUInt32(buffer, i)
+                        : BitConverter.ToUInt64(buffer, i);
+                    if (!nameAt.TryGetValue(pointedAt, out string? name))
+                        continue;
+                    if (!TryRva(buffer, i + bestDelta, out ulong rva))
+                        continue;
+                    if (!byName.TryGetValue(name, out var counts))
+                    {
+                        counts = new Dictionary<ulong, int>();
+                        byName[name] = counts;
+                    }
+                    counts[rva] = counts.GetValueOrDefault(rva) + 1;
+                }
+            });
+
+            // Resolve one-to-one with a maximum matching: every name gets at
+            // most one address and every address at most one name. A name whose
+            // copies disagree lists several candidate addresses; the matching
+            // keeps the most names possible (a stray copy cannot steal the
+            // address of the flag that really owns it) and prefers the address
+            // most copies point at. Genuine aliases (two names on one address)
+            // lose the weaker name, which is safe: the address is still written
+            // by the surviving name.
+            var map = new Dictionary<string, ulong>(StringComparer.Ordinal);
+            var owner = new Dictionary<ulong, string>();
+            var orderedNames = byName.Keys
+                .OrderByDescending(n => byName[n].Values.Max())
+                .ThenBy(n => n, StringComparer.Ordinal)
+                .ToList();
+
+            bool Assign(string name, HashSet<string> seen)
+            {
+                if (!seen.Add(name))
+                    return false;
+                foreach (var (rva, _) in byName[name]
+                             .OrderByDescending(kv => kv.Value)
+                             .ThenBy(kv => kv.Key))
+                {
+                    if (!owner.TryGetValue(rva, out string? current))
+                    {
+                        owner[rva] = name;
+                        map[name] = rva;
+                        return true;
+                    }
+                    if (Assign(current, seen))
+                    {
+                        owner[rva] = name;
+                        map[name] = rva;
+                        return true;
+                    }
+                }
+                return false;
+            }
+
+            foreach (string name in orderedNames)
+                Assign(name, new HashSet<string>(StringComparer.Ordinal));
+
+            int conflicts = byName.Count - map.Count;
+            if (conflicts > 0)
+                log?.Invoke($"resolved {map.Count:N0} one-to-one flags, dropped {conflicts:N0} ambiguous name(s)");
 
             if (map.Count < MinEntries)
-                return Fail($"Only {map.Count} flags matched the layout — not enough to trust it.");
-            if (unique * 10 < map.Count * 8)
-                return Fail($"{map.Count - unique} flags share addresses — layout looks wrong.");
+            {
+                return conflicts > 0
+                    ? Fail($"{conflicts} flags share addresses — layout looks wrong, nothing was published.")
+                    : Fail($"Only {map.Count} flag offsets matched the layout — not enough to trust it.");
+            }
 
-            log?.Invoke($"flag dump ok: {map.Count:N0} flags for {clientVersion}");
+            // A handful of entries sit in an unrelated region (strings, other
+            // tables) and were mis-attributed by the vote. Real flag addresses
+            // cluster tightly; drop isolated values rather than publish them.
+            var cleaned = FilterSparse(map);
+            int dropped = map.Count - cleaned.Count;
+            if (dropped > 0)
+                log?.Invoke($"dropped {dropped:N0} isolated flag offset(s)");
+            if (cleaned.Count < MinEntries)
+                return Fail($"Only {cleaned.Count} flag offsets survived validation — not enough to trust it.");
+
+            log?.Invoke($"flag dump ok: {cleaned.Count:N0} flags for {clientVersion}");
             return new FlagDumpResult(true,
-                $"Dumped {map.Count:N0} flag offsets from the running client.", map,
-                namesFound, map.Count);
+                $"Dumped {cleaned.Count:N0} flag offsets from the running client.", cleaned,
+                namesFound, cleaned.Count);
         }
         catch (Exception ex)
         {
@@ -198,6 +288,31 @@ public static class LocalFlagDumper
 
     private static FlagDumpResult Fail(string message) =>
         new(false, message, new Dictionary<string, ulong>(), 0, 0);
+
+    /// <summary>Keep values with at least three entries within ±1 MB, the way the
+    /// table parser filters a fetched dump.</summary>
+    private static Dictionary<string, ulong> FilterSparse(Dictionary<string, ulong> map)
+    {
+        var sorted = map.Values.OrderBy(v => v).ToArray();
+        const ulong Radius = 1_000_000UL;
+        var result = new Dictionary<string, ulong>(map.Count, StringComparer.Ordinal);
+        foreach (var (name, value) in map)
+        {
+            ulong lo = value > Radius ? value - Radius : 0;
+            ulong hi = value + Radius;
+            int near = 0;
+            foreach (ulong other in sorted)
+            {
+                if (other < lo) continue;
+                if (other > hi) break;
+                near++;
+                if (near >= 3) break;
+            }
+            if (near >= 3)
+                result[name] = value;
+        }
+        return result;
+    }
 
     private static bool LooksLikeFlagValue(byte[] head)
     {

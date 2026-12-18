@@ -89,6 +89,7 @@ public sealed class OffsetManager : IDisposable
             _tableClientVersion = "";
             return;
         }
+
         Resolver.Replace(offsets);
         Metadata = meta;
         LoadedFromCache = true;

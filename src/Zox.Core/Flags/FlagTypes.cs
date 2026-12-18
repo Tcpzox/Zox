@@ -12,12 +12,25 @@ public static class FlagTypes
         "FLog", "DFLog", "SFLog",
     ];
 
+    /// <summary>
+    /// True when the name starts with the prefix as a real prefix: the next
+    /// character is absent or not a lowercase letter. Without this boundary
+    /// "DFInterpolationMaxDelayMSec" was read as DFInt + "erpolation…"
+    /// because "DFInterpolation" starts with the letters "DFInt".
+    /// </summary>
+    private static bool MatchesPrefix(string name, string prefix)
+    {
+        if (!name.StartsWith(prefix, StringComparison.Ordinal))
+            return false;
+        return name.Length == prefix.Length || !char.IsLower(name[prefix.Length]);
+    }
+
     /// <summary>Strip the FFlag/FInt/... prefix (longest match wins).</summary>
     public static string CleanPrefix(string name)
     {
         foreach (string p in Prefixes)
         {
-            if (name.StartsWith(p, StringComparison.Ordinal))
+            if (MatchesPrefix(name, p))
                 return name[p.Length..];
         }
         return name;
@@ -41,6 +54,8 @@ public static class FlagTypes
 
         foreach (string p in Prefixes)
         {
+            // TypeForName deliberately accepts any case/continuing letter: a
+            // lowercase spelling like "FFlaglower" must still be a bool flag.
             if (!name.StartsWith(p, StringComparison.Ordinal))
                 continue;
 
@@ -106,7 +121,7 @@ public static class FlagTypes
 
         foreach (string p in Prefixes)
         {
-            if (compact.StartsWith(p, StringComparison.Ordinal))
+            if (MatchesPrefix(compact, p))
                 return compact;
         }
 
@@ -114,7 +129,13 @@ public static class FlagTypes
         {
             if (string.Equals(compact, p, StringComparison.OrdinalIgnoreCase))
                 return compact;
-            if (compact.StartsWith(p, StringComparison.OrdinalIgnoreCase))
+            if (!compact.StartsWith(p, StringComparison.OrdinalIgnoreCase))
+                continue;
+            // A wrong-case spelling like "fflaglower" is still a prefix and is
+            // corrected to FFlaglower. A canonical-case prefix whose next
+            // letter is lowercase (DFInterpolation...) is part of the word.
+            bool canonical = compact.StartsWith(p, StringComparison.Ordinal);
+            if (!canonical || compact.Length == p.Length || !char.IsLower(compact[p.Length]))
                 return p + compact[p.Length..];
         }
 

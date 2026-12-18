@@ -278,8 +278,10 @@ public static class InjectionHost
         CancellationToken ct = default)
     {
         string client = InstalledClientVersion();
+        bool schemaOld = App.Settings.FlagOffsetsSchema < ZoxSettings.FlagOffsetsSchemaVersion;
 
-        if (!OffsetManager.NeedsRefreshFor(Offsets.TableClientVersion, client, Offsets.Count))
+        if (!schemaOld &&
+            !OffsetManager.NeedsRefreshFor(Offsets.TableClientVersion, client, Offsets.Count))
             return false;
 
         if (Interlocked.Exchange(ref _offsetsRefresh, 1) == 1)
@@ -307,9 +309,10 @@ public static class InjectionHost
 
             string table = Offsets.TableClientVersion;
             if (!string.Equals(App.Settings.OffsetTableClientVersion, table,
-                    StringComparison.Ordinal))
+                    StringComparison.Ordinal) || schemaOld)
             {
                 App.Settings.OffsetTableClientVersion = table;
+                App.Settings.FlagOffsetsSchema = ZoxSettings.FlagOffsetsSchemaVersion;
                 new SettingsStore().Save(App.Settings);
             }
 
@@ -349,7 +352,7 @@ public static class InjectionHost
         {
             _service?.ApplySettings(settings);
             if (_watcher is { } w)
-                w.AutoInjectEnabled = settings.AutoInject;
+                w.AutoInjectEnabled = settings.AutoInjectActive;
 
             // Apply FPS cap setting if enabled
             if (settings.FpsUncapEnabled)
@@ -562,6 +565,14 @@ public static class InjectionHost
     {
         if (!App.Settings.AutoInject)
             return;
+
+        // Listfix test mode: Roblox restarts must NOT auto-inject the whole list,
+        // or a bisect can never test one part in isolation.
+        if (App.Settings.ListFixTestMode)
+        {
+            App.Log.Info("auto-inject: Listfix test mode is on — skipped");
+            return;
+        }
 
         await Gate.WaitAsync().ConfigureAwait(false);
         try

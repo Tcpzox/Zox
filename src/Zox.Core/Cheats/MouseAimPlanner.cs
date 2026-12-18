@@ -82,6 +82,24 @@ public sealed class MouseAimPlanner
 
     public bool IsReady => Phase == MouseAimPhase.Ready;
 
+    /// <summary>
+    /// Drop an in-flight probe without forgetting a gain that was already
+    /// measured. Losing the target mid-calibration used to call
+    /// <see cref="Reset"/>, so every press re-ran the 60-count probe nudge and
+    /// the view jerked each time the key was tapped.
+    /// </summary>
+    public void CancelProbe()
+    {
+        _probeSent = false;
+        _probeDx = _probeDy = 0;
+        _settleTicks = 0;
+        if (Phase == MouseAimPhase.Ready)
+            return;
+        CountsPerRadianYaw = 0f;
+        CountsPerRadianPitch = 0f;
+        Phase = MouseAimPhase.YawProbe;
+    }
+
     /// <summary>Forget the gain. Called when the aim key is pressed again, so a
     /// sensitivity or DPI change is measured afresh instead of trusted.</summary>
     public void Reset()

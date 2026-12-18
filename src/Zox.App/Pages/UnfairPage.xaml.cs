@@ -63,6 +63,7 @@ public partial class UnfairPage : UserControl
         RenderMacroState();
         RenderCheatState();
         RenderNoClipState();
+        RenderFlyState();
         RenderFreezeState();
         RenderProxyState();
     }
@@ -112,6 +113,8 @@ public partial class UnfairPage : UserControl
         FovToggle.IsChecked = s.FovEnabled;
         FovDegreesBox.Value = s.FovDegrees;
 
+        FlyToggle.IsChecked = s.FlyEnabled;
+        FlySpeedBox.Value = s.FlySpeed;
         WalkSpeedToggle.IsChecked = s.WalkSpeedEnabled;
         WalkSpeedBox.Value = s.WalkSpeedValue;
         JumpPowerToggle.IsChecked = s.JumpPowerEnabled;
@@ -351,7 +354,17 @@ public partial class UnfairPage : UserControl
         NoclipStatusText.Text = CheatHost.NoClipStatus;
     }
 
-    private void OnCheatStateChanged() => Dispatcher.BeginInvoke(RenderCheatState);
+    private void RenderFlyState()
+    {
+        FlyStatusText.Text = CheatHost.FlyStatus;
+    }
+
+    private void OnCheatStateChanged() => Dispatcher.BeginInvoke(() =>
+    {
+        RenderCheatState();
+        RenderNoClipState();
+        RenderFlyState();
+    });
 
     private void OnProxyStateChanged() => Dispatcher.BeginInvoke(RenderProxyState);
 
@@ -365,7 +378,8 @@ public partial class UnfairPage : UserControl
         var s = App.Settings;
 
         if (!s.AimbotEnabled && !s.EspEnabled && !s.FovEnabled &&
-            !s.WalkSpeedEnabled && !s.JumpPowerEnabled && !s.NoclipEnabled)
+            !s.WalkSpeedEnabled && !s.JumpPowerEnabled && !s.NoclipEnabled &&
+            !s.FlyEnabled)
         {
             CheatStatusText.Text = "Aimbot, ESP, FOV and movement are off.";
             return;
@@ -559,6 +573,8 @@ public partial class UnfairPage : UserControl
         s.FovEnabled = FovToggle.IsChecked == true;
         s.FovDegrees = (float)(FovDegreesBox.Value ?? 90);
 
+        s.FlyEnabled = FlyToggle.IsChecked == true;
+        s.FlySpeed = (float)(FlySpeedBox.Value ?? 50);
         s.WalkSpeedEnabled = WalkSpeedToggle.IsChecked == true;
         s.WalkSpeedValue = (float)(WalkSpeedBox.Value ?? 24);
         s.JumpPowerEnabled = JumpPowerToggle.IsChecked == true;
@@ -621,6 +637,7 @@ public partial class UnfairPage : UserControl
         RenderMacroState();
         RenderCheatState();
         RenderNoClipState();
+        RenderFlyState();
         RenderFreezeState();
         RenderProxyState();
     }

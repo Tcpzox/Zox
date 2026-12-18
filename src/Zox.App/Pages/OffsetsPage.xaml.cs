@@ -1,5 +1,7 @@
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Navigation;
 using Zox.Core.Cheats;
 using Zox.Core.Offsets;
 using Zox.Core.Storage;
@@ -254,6 +256,22 @@ public partial class OffsetsPage : UserControl
         }
     }
 
+    /// <summary>Open the Dumper9000 help link in the user's browser.</summary>
+    private void OnLinkNavigate(object sender, RequestNavigateEventArgs e)
+    {
+        e.Handled = true;
+        if (e.Uri is null)
+            return;
+        try
+        {
+            Process.Start(new ProcessStartInfo(e.Uri.AbsoluteUri) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            App.Log.Error($"offsets page: could not open {e.Uri} — {ex.Message}");
+        }
+    }
+
     private void SetStructBusy(bool busy)
     {
         _busy = busy;
@@ -319,11 +337,13 @@ public partial class OffsetsPage : UserControl
 
         if (applied && result.Values.Count > 0)
         {
-            // Share the FULL active table (defaults + verified keys), not only
-            // the keys this dump derived: the board requires the core keys to
-            // be present, and some come from the built-in defaults.
+            // Share ONLY the keys this dump verified locally. Uploading the
+            // merged active table was how a stale key from another build (the
+            // dead VisualEngine pointer) got republished as if it were verified
+            // for this build; the dumper now fails unless its core keys are in
+            // result.Values, so this is a complete, checked table.
             string version = InjectionHost.ClientVersion;
-            var values = new Dictionary<string, ulong>(CheatHost.OffsetsSnapshot());
+            var values = new Dictionary<string, ulong>(result.Values);
             _ = ShareDumpAsync(version, values);
         }
     }

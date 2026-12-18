@@ -190,10 +190,12 @@ public sealed class EspOverlayWindow : Window
             double h = player.BoxH / sy;
 
             // Guards: a 1-pixel box is noise, and an explosion means a teleport
-            // or a torn read — either way, not something to paint.
+            // or a camera-plane glitch — either way, not something to paint.
             if (w < 4) { x -= (4 - w) / 2; w = 4; }
             if (h < 4) { y -= (4 - h) / 2; h = 4; }
-            if (w > player.BoxW * 8 + 64 || h > player.BoxH * 8 + 64)
+            if (!double.IsFinite(x) || !double.IsFinite(y) ||
+                !double.IsFinite(w) || !double.IsFinite(h) ||
+                w > 5000 || h > 5000)
                 continue;
 
             var pen = BoxPen;

@@ -89,8 +89,28 @@ public sealed class ZoxSettings
     /// </summary>
     public string OffsetTableClientVersion { get; set; } = "";
 
+    /// <summary>
+    /// Schema of the cached flag offset table. Version 2 means the table was
+    /// fetched with duplicate-address filtering (the 2026-12-17 88aa board
+    /// table had 4,225 flags on shared wrong addresses). A cache from an older
+    /// build is refreshed once even when its build stamp matches the client.
+    /// </summary>
+    public const int FlagOffsetsSchemaVersion = 3;
+    public int FlagOffsetsSchema { get; set; } = 0;
+
     /// <summary>Inject automatically when Roblox appears.</summary>
     public bool AutoInject { get; set; } = false;
+
+    /// <summary>
+    /// Listfix test mode. While on, the automatic paths stay quiet so a crashed-
+    /// list bisect can be run by hand: auto-inject, the post-launch inject, the
+    /// flag proxy (launch file) and auto mini/close after launch are all paused,
+    /// and Zox stays on the Listfix page.
+    /// </summary>
+    public bool ListFixTestMode { get; set; } = false;
+
+    /// <summary>Auto-inject actually armed: on, and not paused by Listfix test mode.</summary>
+    public bool AutoInjectActive => AutoInject && !ListFixTestMode;
 
     /// <summary>
     /// Which log lines the Logs page shows by default: "all", "injection"
@@ -510,6 +530,15 @@ public sealed class ZoxSettings
     /// to skip geometry is the most obvious kind of divergence to detect.</summary>
     public float JumpPowerValue { get; set; } = 60f;
 
+    /// <summary>Hold the local character in the air and move it with WASD,
+    /// Space up and Ctrl down. Writes the root part's Primitive.Position and
+    /// zeroes its velocity each tick; needs Primitive.Position in the loaded
+    /// offset table.</summary>
+    public bool FlyEnabled { get; set; } = false;
+
+    /// <summary>Studs per second while flying. 10-200; 50 is a moderate hover.</summary>
+    public float FlySpeed { get; set; } = 50f;
+
     // ---- network ---------------------------------------------------------
 
     /// <summary>ARMED, not "currently blocked": the switch blocks traffic for a
@@ -570,11 +599,14 @@ public sealed class ZoxSettings
             WalkSpeedValue = 20f;
         if (!float.IsFinite(JumpPowerValue))
             JumpPowerValue = 60f;
+        if (!float.IsFinite(FlySpeed))
+            FlySpeed = 50f;
 
         // Ceilings exist for kick-risk, not for the engine: a value far from the
         // game's own is what server-side movement checks notice first.
         WalkSpeedValue = Math.Clamp(WalkSpeedValue, 8f, 64f);
         JumpPowerValue = Math.Clamp(JumpPowerValue, 40f, 120f);
+        FlySpeed = Math.Clamp(FlySpeed, 10f, 200f);
         if (LagSwitchHotkey < 0)
             LagSwitchHotkey = 0;
 

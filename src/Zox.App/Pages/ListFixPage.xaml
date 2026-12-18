@@ -27,6 +27,10 @@
           <ColumnDefinition Width="*" />
           <ColumnDefinition Width="Auto" />
         </Grid.ColumnDefinitions>
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
 
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
           <TextBlock Text="Flags per part" Style="{StaticResource ZoxBodySmall}"
@@ -48,6 +52,25 @@
 
         <TextBlock x:Name="MarkSummary" Grid.Column="2" VerticalAlignment="Center"
                    Style="{StaticResource ZoxCaption}" Text="" />
+
+        <!-- Test mode: pause every automatic path while bisecting a flag list. -->
+        <StackPanel Grid.Row="1" Grid.ColumnSpan="3">
+          <Border Style="{StaticResource ZoxDivider}" Margin="0,12,0,0" />
+          <Grid Margin="0,12,0,0">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Margin="0,0,18,0">
+              <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Test mode" />
+              <TextBlock Style="{StaticResource ZoxRowDescription}" TextWrapping="Wrap"
+                         Text="Pauses auto-inject, post-launch inject, the launch flag file and auto mini while you test parts. Restarting Roblox stays clean and Zox stays open on this page." />
+            </StackPanel>
+            <ui:ToggleSwitch Grid.Column="1" x:Name="TestModeToggle"
+                             VerticalAlignment="Center"
+                             ToolTip="Pause automatic injection and mini mode while testing" />
+          </Grid>
+        </StackPanel>
       </Grid>
     </Border>
 

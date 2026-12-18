@@ -9,6 +9,53 @@ Not affiliated with Roblox Corporation.
 ---
 
 
+## 0.1.9 — ESP and aimbot fixes, and normal Roblox UI
+
+### ESP
+
+**No more giant rectangles.** Boxes are now built from the head and feet of the
+character plus its proportions, instead of the union of every part corner. A
+corner near the camera plane used to project thousands of pixels off screen and
+stretch the box across the whole screen.
+
+**Stable boxes while players move.** Parts that are cut by the camera plane or
+far from the character are skipped, so boxes stay on the player and stop jumping.
+Chams skip parts that are cut by the camera plane.
+
+### Aimbot
+
+**No more jitter.** The aim now sends one correction per camera frame instead of
+several per frame. The old loop sent the same move 3–4 times before the game
+applied it, overshot the target and bounced back and forth.
+
+**Calibration is kept.** Losing the target inside the FOV circle no longer
+re-runs the sensitivity probe and jerks the view. The gain is measured once per
+session and kept across presses.
+
+### Injection
+
+**Normal Roblox UI.** Two known-bad flag writes are skipped: the SignalR retry
+time flag (a wrong offset in the downloaded table made the whole Roblox UI about
+3x larger) and the TaskScheduler max jobs flag (it crashed the client on join).
+
+**Better offset recovery.** A fetched struct table is checked against the running
+client before it is used. If no online table passes, Zox tries a local dump.
+
+### Unfair
+
+**Fly.** New Fly switch: WASD moves, Space goes up, Ctrl goes down, and the
+character hovers when no key is pressed.
+
+### Fixes
+
+- Noclip, walk speed and jump power find the local character more reliably.
+- Walk speed and jump power are re-applied every 150 ms instead of 250 ms.
+- The Offsets page shows clearer messages when a table cannot be verified.
+
+
+---
+
+
 ## 0.1.8 — local offset dumps, feature search and a steadier injector
 
 ### Offsets tab

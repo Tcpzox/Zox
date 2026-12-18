@@ -146,6 +146,14 @@ public sealed class CheatOffsetFetcher : IDisposable
     public EventSink? Log { get; init; }
 
     /// <summary>
+    /// Optional live check: when set, a parsed table must pass it before it is
+    /// accepted, and the next URL is tried when it does not. The app supplies a
+    /// probe against the running client so a complete-looking but wrong table
+    /// (dead VisualEngine pointer) cannot be applied.
+    /// </summary>
+    public Func<CheatOffsetTable, bool>? Validate { get; init; }
+
+    /// <summary>
     /// The dump URLs for a build, in the order they are tried.
     ///
     /// THE FIRST URL IS NOT VERSIONED, and that is the point: getvexor serves the
@@ -161,16 +169,17 @@ public sealed class CheatOffsetFetcher : IDisposable
 
         var urls = new List<string>();
 
-        // The community table on the Zox board first: it is for this exact
-        // build and was uploaded by a user's own dump (Offsets page), so it
-        // needs no manual update when Roblox ships a new version.
-        if (CommunityOffsets.IsValidVersion(version))
-            urls.Add(CommunityOffsets.TableUrl(version));
-
-        // The LIVE route is unversioned on purpose: a Roblox update must not
-        // change the address, or every feature breaks after a deploy.
+        // The LIVE route first: getvexor serves the layout for whatever build
+        // Roblox currently ships, so a Roblox update must not change it.
         urls.Add("https://getvexor.fyi/offsets.json");
         urls.Add($"https://getvexor.fyi/{version}/offsets.json");
+        // The community table for this exact build: uploaded from a user's own
+        // dump, so it can be the only 88aa table right after an update — but
+        // placed after the authoritative live route and checked by the caller
+        // against the running client, because a bad upload must not poison
+        // every user's ESP.
+        if (CommunityOffsets.IsValidVersion(version))
+            urls.Add(CommunityOffsets.TableUrl(version));
         // Our own table: published only for the exact build, only after the
         // app's own required keys validated, with the build id in the file.
         urls.Add($"https://raw.githubusercontent.com/Tcpzox/zox-offsets/main/struct/{version}.json");
@@ -235,8 +244,16 @@ public sealed class CheatOffsetFetcher : IDisposable
                               $"client is {clientVersion} — using it anyway");
                 }
 
+                var table = new CheatOffsetTable(map);
+                if (Validate is { } accept && !accept(table))
+                {
+                    errors.Add($"{source}: failed the live check");
+                    Log?.Warn($"cheat offsets: {source} table failed the live check — trying the next source");
+                    continue;
+                }
+
                 Log?.Ok($"cheat offsets: {map.Count} from {source}");
-                return (new CheatOffsetTable(map), source, errors);
+                return (table, source, errors);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {

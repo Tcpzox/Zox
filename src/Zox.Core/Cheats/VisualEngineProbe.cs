@@ -1,3 +1,5 @@
+using Zox.Core.Memory;
+
 namespace Zox.Core.Cheats;
 
 /// <summary>
@@ -66,5 +68,64 @@ public static class VisualEngineProbe
             score += 2;
 
         return score;
+    }
+}
+
+/// <summary>
+/// Live validation of a struct offset table against the running client. Used by
+/// <see cref="CheatOffsetFetcher.Validate"/> so a complete-looking table whose
+/// VisualEngine pointer is dead (or whose view matrix does not project the
+/// camera's forward axis to the viewport centre) is rejected instead of applied.
+/// </summary>
+public static class CheatOffsetProbe
+{
+    public static bool Accepts(CheatOffsetTable table, uint pid)
+    {
+        if (!table.IsUsable)
+            return false;
+
+        using var memory = new ProcessMemory();
+        if (!memory.Attach(pid, retries: 1))
+            return false;
+
+        var session = new GameSession(memory, table);
+        try
+        {
+            if (!session.Attach(pid, retries: 1))
+                return false;
+            if (session.VisualEngine == 0 || session.Workspace == 0 || session.Players == 0)
+                return false;
+
+            var viewport = session.Viewport;
+            if (viewport.X <= 1f || viewport.Y <= 1f)
+                return false;
+            var view = session.ViewMatrix;
+            if (!view.IsFinite)
+                return false;
+
+            // The view matrix must actually project the camera's forward axis to
+            // the middle of the viewport. A finite random matrix is not a view.
+            Vec3 position = session.CameraPosition;
+            if (position.IsZero || !position.IsFinite)
+                return false;
+
+            var basis = session.CameraRotation.ToRowMajor();
+            var forward = new Vec3(-basis[2], -basis[5], -basis[8]);
+            if (forward.Length < 0.5f)
+                return false;
+
+            var ahead = new Vec3(position.X + forward.X * 20f,
+                                 position.Y + forward.Y * 20f,
+                                 position.Z + forward.Z * 20f);
+            if (!GameMath.WorldToScreen(view, viewport, ahead, Vec2.Zero, out var screen))
+                return false;
+
+            var centre = new Vec2(viewport.X * 0.5f, viewport.Y * 0.5f);
+            return (screen - centre).Length <= MathF.Max(viewport.X, viewport.Y) * 0.12f;
+        }
+        finally
+        {
+            session.Dispose();
+        }
     }
 }

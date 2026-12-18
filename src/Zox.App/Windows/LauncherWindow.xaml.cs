@@ -438,7 +438,14 @@ public partial class LauncherWindow : FluentWindow
                 result.Completed > 0 ? ToastKind.Ok : ToastKind.Error);
 
             // Mini mode: managing continues process-wide; the number on the
-            // task manager should show that, not this screen's grid.
+            // task manager should show that, not this screen's grid. Listfix
+            // test mode stays on the hub instead.
+            if (App.Settings.ListFixTestMode)
+            {
+                App.Log.Info("launcher: Listfix test mode — staying open after quick-inject");
+                return;
+            }
+
             var compact = new CompactWindow();
             compact.Show();
             Close();

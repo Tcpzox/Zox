@@ -5,6 +5,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using Zox.Core.Flags;
 using Zox.Core.Injection;
+using Zox.Core.Storage;
 
 namespace Zox.App.Pages;
 
@@ -37,6 +38,7 @@ public partial class ListFixPage : UserControl
     private int _index;
     private bool _busy;
     private bool _syncingCombo;
+    private bool _loadingToggle;
 
     public ListFixPage()
     {
@@ -47,6 +49,9 @@ public partial class ListFixPage : UserControl
         // Same "you have finished typing" signal the Settings number boxes use.
         PerPartBox.LostFocus += (_, _) => CommitPartSize();
         PerPartBox.PreviewKeyDown += OnPerPartKeyDown;
+
+        TestModeToggle.Checked += OnTestModeChanged;
+        TestModeToggle.Unchecked += OnTestModeChanged;
 
         Loaded += OnLoaded;
     }
@@ -70,8 +75,44 @@ public partial class ListFixPage : UserControl
         if (configured is null || double.IsNaN(configured.Value))
             PerPartBox.Value = ListFix.DefaultFlagsPerPart;
 
+        _loadingToggle = true;
+        TestModeToggle.IsChecked = App.Settings.ListFixTestMode;
+        _loadingToggle = false;
+
         RebuildParts();
-        StatusLine.Text = InjectionHost.AttachAndDescribe();
+        string attach = InjectionHost.AttachAndDescribe();
+        StatusLine.Text = App.Settings.ListFixTestMode
+            ? attach + " · Test mode is on — automatic injection and mini mode are paused."
+            : attach;
+    }
+
+    /// <summary>
+    /// Test mode is one switch over every automatic path: auto-inject on a
+    /// Roblox restart, the post-launch inject, the launch flag file (flag proxy),
+    /// and the auto mini/close hand-off. While on, a part can be tested by hand
+    /// after a crash without the whole list being written again.
+    /// </summary>
+    private void OnTestModeChanged(object sender, RoutedEventArgs e)
+    {
+        if (_loadingToggle || !IsLoaded)
+            return;
+
+        bool on = TestModeToggle.IsChecked == true;
+        if (App.Settings.ListFixTestMode == on)
+            return;
+
+        App.Settings.ListFixTestMode = on;
+        bool saved = new SettingsStore().Save(App.Settings);
+        App.RaiseSettingsChanged(App.Settings);
+        App.Log.Info(on
+            ? "listfix: test mode on — auto-inject, post-launch inject, launch flag file and auto mini paused"
+            : "listfix: test mode off — automatic behaviour restored");
+
+        StatusLine.Text = on
+            ? "Test mode on — auto-inject, post-launch inject, the launch flag file and auto mini are paused. Inject parts by hand."
+            : saved
+                ? "Test mode off — automatic behaviour restored."
+                : "Test mode off for this session, but settings.json could not be written.";
     }
 
     private void OnPerPartKeyDown(object sender, KeyEventArgs e)
