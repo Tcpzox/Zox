@@ -18,9 +18,21 @@ character plus its proportions, instead of the union of every part corner. A
 corner near the camera plane used to project thousands of pixels off screen and
 stretch the box across the whole screen.
 
+**Box size fix.** The box corners were passed to the overlay as if they were its
+width and height, so every box stretched far past its player. The overlay now
+gets the real width and height.
+
 **Stable boxes while players move.** Parts that are cut by the camera plane or
 far from the character are skipped, so boxes stay on the player and stop jumping.
 Chams skip parts that are cut by the camera plane.
+
+### Dump
+
+**Dump locally works again.** The dump could pick a random pointer inside a
+part as its Primitive, and then failed to verify Primitive.Rotation and Size.
+It now prefers the table's Primitive offsets, checks that the candidate has a
+real CFrame before it is accepted, and keeps the table's Size and Rotation
+when they still read as valid values.
 
 ### Aimbot
 

@@ -705,7 +705,48 @@ public static class LocalOffsetDumper
             float fallbackDistance = float.MaxValue;
             int heapFields = 0, vecFields = 0;
 
-            for (long off = 0; off <= 2048; off += 8)
+            // A real Primitive always holds a CFrame: an orthonormal 3x3 with
+            // the position 36 bytes after it (or nearby). Requiring that is
+            // what rejects a random heap pointer in the BasePart whose +488
+            // float happens to project near the centre — the wrong candidate
+            // that made the dump fail to verify Primitive.Rotation and Size.
+            bool HasRotationBefore(long prim, long po)
+            {
+                for (long off = po - 36; off >= 0 && off >= po - 60; off -= 4)
+                    if (IsRotation(r, prim + off))
+                        return true;
+                for (long off = po - 4; off >= 0 && off >= po - 60; off -= 4)
+                    if (IsRotation(r, prim + off))
+                        return true;
+                return false;
+            }
+
+            // Try the table's own BasePart.Primitive / Primitive.Position first
+            // and accept them only when the live part proves they are right.
+            long knownPrim = table.BasePartPrimitive;
+            long knownPos = table.PrimitivePosition;
+            if (knownPrim > 0 && knownPos > 0)
+            {
+                long prim = r.ReadInt64(pt.Address + knownPrim);
+                if (Heap(prim))
+                {
+                    var p = ProcessGameReader.ReadVec3(r, prim + knownPos);
+                    if (p.IsFinite && !p.IsZero && p.Length <= 1e6f &&
+                        (cameraPos.IsZero || p.DistanceTo(cameraPos) <= 500f) &&
+                        HasRotationBefore(prim, knownPos) &&
+                        GameMath.WorldToScreen(vm, viewport, p, Vec2.Zero, out var s) &&
+                        (s - centre).Length <= maxError)
+                    {
+                        primOffset = knownPrim;
+                        posOffset = knownPos;
+                        bestPrimError = (s - centre).Length;
+                        Say($"  primitive accepted from table at part+{knownPrim} prim+{knownPos} " +
+                            $"(screen err {bestPrimError:0})");
+                    }
+                }
+            }
+
+            for (long off = 0; off <= 2048 && primOffset == 0; off += 8)
             {
                 long prim = r.ReadInt64(pt.Address + off);
                 if (!Heap(prim))
@@ -724,6 +765,10 @@ public static class LocalOffsetDumper
                     if (!cameraPos.IsZero && p.DistanceTo(cameraPos) > 500f)
                         continue;
                     vecFields++;
+
+                    // A vector with no CFrame around it is not a Primitive.
+                    if (!HasRotationBefore(prim, po))
+                        continue;
 
                     // Primary: the part's position must project on screen near
                     // the centre through the verified view matrix.
@@ -780,7 +825,10 @@ public static class LocalOffsetDumper
                 // Require that exact pair first, else the closest orthonormal
                 // 3x3 in the 60 bytes before the position.
                 long rotOffset = 0;
-                for (long off = posOffset - 36; off >= 0 && off >= posOffset - 60; off -= 4)
+                if (table.PrimitiveRotation > 0 &&
+                    IsRotation(r, prim + table.PrimitiveRotation))
+                    rotOffset = table.PrimitiveRotation;
+                for (long off = posOffset - 36; rotOffset == 0 && off >= 0 && off >= posOffset - 60; off -= 4)
                     if (IsRotation(r, prim + off))
                     {
                         rotOffset = off;
@@ -801,7 +849,24 @@ public static class LocalOffsetDumper
                 long sizeOffset = 0;
                 float bestSizeScore = float.MaxValue;
                 var sizeVec = Vec3.Zero;
-                for (long off = 0; off <= 1200; off += 4)
+
+                static bool PlausibleSize(Vec3 s) =>
+                    s.IsFinite &&
+                    s.X is >= 0.05f and <= 64f && s.Y is >= 0.05f and <= 64f &&
+                    s.Z is >= 0.05f and <= 64f &&
+                    (s.X >= 0.5f || s.Y >= 0.5f || s.Z >= 0.5f);
+
+                if (table.PrimitiveSize > 0)
+                {
+                    var known = ProcessGameReader.ReadVec3(r, prim + table.PrimitiveSize);
+                    if (PlausibleSize(known))
+                    {
+                        sizeOffset = table.PrimitiveSize;
+                        sizeVec = known;
+                    }
+                }
+
+                for (long off = 0; off <= 1200 && sizeOffset == 0; off += 4)
                 {
                     if (MathF.Abs(off - posOffset) <= 48)
                         continue;

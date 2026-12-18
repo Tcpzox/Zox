@@ -198,6 +198,7 @@ public sealed class CheatOffsetTable
 
     public long BasePartPrimitive => Get("BasePart.Primitive");
     public long PrimitivePosition => Get("Primitive.Position");
+    public long PrimitiveRotation => Get("Primitive.Rotation");
     public long PrimitiveSize => Get("Primitive.Size");
     public long PrimitiveVelocity => Get("Primitive.AssemblyLinearVelocity");
 

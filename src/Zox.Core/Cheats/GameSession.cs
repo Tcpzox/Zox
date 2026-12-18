@@ -1882,7 +1882,10 @@ public sealed class GameSession : IDisposable
             // part that is not near the character is not part of its box or rig.
             static bool Sane(PartInfo part, Vec3 root) =>
                 part.Primitive > 0 && part.Position.IsFinite && !part.Position.IsZero &&
-                part.Size.IsFinite && part.Position.DistanceTo(root) <= 64f;
+                part.Size.IsFinite &&
+                MathF.Abs(part.Size.X) <= 64f && MathF.Abs(part.Size.Y) <= 64f &&
+                MathF.Abs(part.Size.Z) <= 64f &&
+                part.Position.DistanceTo(root) <= 64f;
 
             // Character extents from the parts themselves: top of the head to
             // the bottom of the feet, and the widest horizontal spread. The box
@@ -1925,10 +1928,16 @@ public sealed class GameSession : IDisposable
             // 0.5 studs of depth: anything nearer is the camera sitting inside
             // the character and projects to screen-filling garbage.
             const float boxMinDepth = 0.5f;
+            // TryCharacterBox returns the box CORNERS (min/max), not its size.
             if (!GameMath.TryCharacterBox(view, viewport, windowOrigin,
                     topCenter, bottomCenter, worldWidth, worldHeight, boxMinDepth,
-                    out float boxX, out float boxY, out float boxW, out float boxH))
+                    out float minX, out float minY, out float maxX, out float maxY))
                 continue;
+
+            float boxX = minX;
+            float boxY = minY;
+            float boxW = maxX - minX;
+            float boxH = maxY - minY;
 
             bool TryProject(Vec3 world, out Vec2 screen) =>
                 GameMath.WorldToScreen(view, viewport, world, windowOrigin, out screen, boxMinDepth);
