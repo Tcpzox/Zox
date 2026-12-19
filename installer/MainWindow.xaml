@@ -221,6 +221,10 @@
 
         <ui:Button x:Name="ActionButton" Style="{StaticResource PrimaryStyle}"
                    Width="300" Margin="0,14,0,0" Click="OnAction" />
+        <TextBlock x:Name="InternetNote"
+                   Text="Needs internet: Zox.exe is downloaded from GitHub."
+                   Margin="0,8,0,0" HorizontalAlignment="Center"
+                   FontSize="11" Foreground="{StaticResource InkQuiet}" />
         <ui:Button x:Name="UninstallLink" Style="{StaticResource GhostStyle}"
                    Margin="0,10,0,0" HorizontalAlignment="Center"
                    Click="OnUninstallLink" Visibility="Collapsed" />

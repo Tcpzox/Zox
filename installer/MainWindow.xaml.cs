@@ -16,7 +16,8 @@ namespace Zox.Setup;
 /// <summary>
 /// Zox Setup. Two jobs, one window:
 ///
-///   INSTALL   — copy payload files beside the installer into
+///   INSTALL   — download Zox.exe from this version's GitHub release (or
+///               copy a sidecar app in a developer build) into
 ///               %LOCALAPPDATA%\Zox\app, lay down Start Menu + Desktop
 ///               shortcuts and an Add/Remove-Programs entry, and make sure
 ///               the .NET 8 Desktop Runtime is present (offer + open the
@@ -93,9 +94,9 @@ public partial class MainWindow : FluentWindow
             // existing install is still one click away as the secondary link.
             //
             // The test is the app (or its Add/Remove Programs entry), NOT the
-            // data root: unpacking the embedded payload puts files under
-            // %LOCALAPPDATA% before anything is installed, and "the folder
-            // exists" would then read a first install as "already installed".
+            // data root: a first install creates the data folder before the
+            // app is laid down, and "the folder exists" would then read a
+            // first install as "already installed".
             _mode = Mode.Uninstall;
         }
 
@@ -129,6 +130,7 @@ public partial class MainWindow : FluentWindow
     private void RenderInstall()
     {
         UninstallLink.Visibility = Visibility.Collapsed;
+        InternetNote.Visibility = Visibility.Visible;
 
         if (Runtime.IsDotNetDesktop80Installed())
         {
@@ -173,6 +175,7 @@ public partial class MainWindow : FluentWindow
 
     private void RenderUninstall()
     {
+        InternetNote.Visibility = Visibility.Collapsed;
         RuntimeButtonRow.Visibility = Visibility.Collapsed;
         RuntimeProgress.Visibility = Visibility.Collapsed;
         UninstallLink.Visibility = Visibility.Visible;
@@ -203,7 +206,7 @@ public partial class MainWindow : FluentWindow
     private void OnAction(object sender, RoutedEventArgs e)
     {
         if (_mode == Mode.Install)
-            RunInstall();
+            _ = RunInstallAsync();
         else
             RunUninstall();
     }
@@ -310,40 +313,78 @@ public partial class MainWindow : FluentWindow
 
     // ------------------------------------------------------------- install
 
-    private void RunInstall()
+    private sealed class InstallOutcome
+    {
+        public bool Installed;
+        public string Status = "";
+        public int Copied;
+        public string Version = "?";
+    }
+
+    private async Task RunInstallAsync()
     {
         ActionButton.IsEnabled = false;
         RuntimeProgress.Visibility = Visibility.Visible;
 
         try
         {
-            string? payloadDir = Payload.AppDir();
-            if (payloadDir is null)
-            {
-                // Only reachable from a hand-built development exe. The
-                // shipped installer carries the app inside itself, which is
-                // the fix for "someone downloaded one exe and clicking
-                // Install did nothing": there is no second file to lose.
-                StatusText.Text = "This Zox Setup has no app inside it. " +
-                                  "Re-download the installer — the real one is a " +
-                                  "single file of about 13 MB.";
-                ActionButton.IsEnabled = true;
-                RuntimeProgress.Visibility = Visibility.Collapsed;
-                return;
-            }
+            var progress = new Progress<int>(percent =>
+                StatusText.Text = $"Downloading Zox.exe from GitHub… {percent}%");
 
+            // Report is an explicit interface member on Progress<T>.
+            IProgress<int> report = progress;
+            InstallOutcome outcome = await Task.Run(() =>
+                InstallCore(p => report.Report(p)));
+            ApplyInstallOutcome(outcome);
+        }
+        finally
+        {
+            ActionButton.IsEnabled = true;
+            RuntimeProgress.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    /// <summary>
+    /// The install itself: copy a sidecar app when a developer build has one,
+    /// otherwise download Zox.exe from this version's GitHub release and check
+    /// its SHA-256 against the release's SHA256SUMS.txt. Runs on a worker
+    /// thread for the window; SelfInstall calls it directly.
+    /// </summary>
+    private InstallOutcome InstallCore(Action<int>? progress)
+    {
+        try
+        {
+            string? sidecarDir = Payload.SidecarDir();
             Directory.CreateDirectory(InstallDir);
 
-            // Copy everything beside the installer, then prune stale files so
-            // an update never leaves a renamed DLL behind to rot.
-            int copied = 0;
-            foreach (var file in Directory.EnumerateFiles(payloadDir, "*", SearchOption.AllDirectories))
+            // Write the app straight into the folder it is installed to.
+            // Nothing is unpacked to a temporary folder and run from there.
+            int copied;
+            if (sidecarDir is not null)
             {
-                string relative = RelativeTo(payloadDir, file);
-                string target = Path.Combine(InstallDir, relative);
-                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                File.Copy(file, target, overwrite: true);
-                copied++;
+                copied = 0;
+                foreach (var file in Directory.EnumerateFiles(sidecarDir, "*", SearchOption.AllDirectories))
+                {
+                    string relative = RelativeTo(sidecarDir, file);
+                    string target = Path.Combine(InstallDir, relative);
+                    Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                    File.Copy(file, target, overwrite: true);
+                    copied++;
+                }
+            }
+            else
+            {
+                App.LogLine("install: downloading " + InstallExeName + " from GitHub");
+                if (!Payload.DownloadApp(InstallDir, progress, out string error))
+                {
+                    App.LogLine("install: download failed - " + error);
+                    return new InstallOutcome
+                    {
+                        Installed = false,
+                        Status = "Install failed: " + error,
+                    };
+                }
+                copied = 1;
             }
 
             // Zox runs elevated (its manifest demands it); a Read-only flag
@@ -357,29 +398,42 @@ public partial class MainWindow : FluentWindow
             string version = File.Exists(Path.Combine(InstallDir, InstallExeName))
                 ? (FileVersionInfo.GetVersionInfo(Path.Combine(InstallDir, InstallExeName)).FileVersion ?? "?")
                 : "?";
-            StatusText.Text = $"Installed {copied} files (version {version}). Zox is in your Start Menu.";
-            StepTitle.Text = "Installed";
-            StepDetail.Text = "Zox is in your Start Menu and on your Desktop.";
-            ActionButton.Content = "Launch Zox";
-            ActionButton.Click -= OnAction;
-            ActionButton.Click += OnLaunchZox;
 
-            App.LogLine("install: copied " + copied + " files to " + InstallDir);
+            App.LogLine("install: copied " + copied + " files to " + InstallDir +
+                        " (version " + version + ")");
 
-            // The unpacked copy has done its job; leaving 7 MB of duplicate
-            // app in %LOCALAPPDATA% forever is not a nice parting gift.
-            Payload.CleanExtractedApp();
+            return new InstallOutcome
+            {
+                Installed = true,
+                Copied = copied,
+                Version = version,
+                Status = $"Installed {copied} files (version {version}). Zox is in your Start Menu.",
+            };
         }
         catch (Exception ex)
         {
-            StatusText.Text = $"Install failed: {ex.Message}";
             App.LogLine("install: FAILED - " + ex);
+            return new InstallOutcome
+            {
+                Installed = false,
+                Status = $"Install failed: {ex.Message}",
+            };
         }
-        finally
-        {
-            ActionButton.IsEnabled = true;
-            RuntimeProgress.Visibility = Visibility.Collapsed;
-        }
+    }
+
+    private void ApplyInstallOutcome(InstallOutcome outcome)
+    {
+        StatusText.Text = outcome.Status;
+        if (!outcome.Installed)
+            return;
+
+        InternetNote.Visibility = Visibility.Collapsed;
+        StepTitle.Text = "Installed";
+        StepDetail.Text = "Zox is in your Start Menu and on your Desktop.";
+        ActionButton.Content = "Launch Zox";
+        ActionButton.Click -= OnAction;
+        ActionButton.Click -= OnLaunchZox;
+        ActionButton.Click += OnLaunchZox;
     }
 
     private void OnLaunchZox(object sender, RoutedEventArgs e)
@@ -419,8 +473,8 @@ public partial class MainWindow : FluentWindow
     /// <summary>
     /// Installed means the app is there — or that an Add/Remove Programs entry
     /// says it was. Deliberately not "%LOCALAPPDATA%\Zox exists": a leftover
-    /// data folder, or the installer's own unpacked payload, is not an install
-    /// and must not turn the first run into an uninstall screen.
+    /// data folder is not an install and must not turn the first run into an
+    /// uninstall screen.
     /// </summary>
     private static bool IsInstalled =>
         File.Exists(Path.Combine(InstallDir, InstallExeName)) || UninstallKeyExists();
@@ -703,7 +757,7 @@ public partial class MainWindow : FluentWindow
         {
             _mode = Mode.Install;
             Render();
-            RunInstall();
+            ApplyInstallOutcome(InstallCore(null));
             return $"{StepTitle.Text} — {StatusText.Text}";
         }
         catch (Exception ex)
@@ -745,12 +799,10 @@ public partial class MainWindow : FluentWindow
     {
         var lines = new List<string>
         {
-            "payload found : " + (Payload.AppDir() is { } p
+            "app source    : " + (Payload.SidecarDir() is { } p
                 ? Path.Combine(p, InstallExeName)
-                : "NO"),
-            "payload kind  : " + (Payload.HasEmbeddedApp
-                ? "embedded in this exe"
-                : "sidecar next to this exe"),
+                : $"GitHub release v{Payload.InstalledVersion()} (needs internet)"),
+            "internet note : " + InternetNote.Text,
             ".NET desktop   : " + (Runtime.IsDotNetDesktop80Installed()
                 ? "present (8 or newer)"
                 : "MISSING"),
@@ -763,7 +815,8 @@ public partial class MainWindow : FluentWindow
             Render();
             lines.Add("install render : " +
                 $"title='{StepTitle.Text}' action='{ActionButton.Content}' " +
-                $"runtime-row={(RuntimeButtonRow.Visibility == Visibility.Visible ? "shown" : "hidden")}");
+                $"runtime-row={(RuntimeButtonRow.Visibility == Visibility.Visible ? "shown" : "hidden")} " +
+                $"internet-note={(InternetNote.Visibility == Visibility.Visible ? "shown" : "hidden")}");
 
             _mode = Mode.Uninstall;
             Render();

@@ -16,7 +16,11 @@
 
 [CmdletBinding()]
 param(
-    [string]$PublishDir = "src/Zox.App/bin/Release/net8.0-windows/win-x64/publish"
+    [string]$PublishDir = "src/Zox.App/bin/Release/net8.0-windows/win-x64/publish",
+    # Explicit files to sign. When set, PublishDir is ignored.
+    [string[]]$Files = @(),
+    # Optional path for the SHA-256 manifest. Written only when set.
+    [string]$ManifestPath = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -55,20 +59,31 @@ Never commit these values - use CI secrets or your local environment.
 }
 
 # --- locate artifacts ------------------------------------------------------
-if (-not (Test-Path $PublishDir)) {
-    Write-Error "Publish dir not found: $PublishDir — run scripts/release.ps1 first."
+if ($Files.Count -gt 0) {
+    $targets = @()
+    foreach ($f in $Files) {
+        if (-not (Test-Path -LiteralPath $f)) {
+            Write-Error "File to sign not found: $f"
+        }
+        $targets += Get-Item -LiteralPath $f
+    }
 }
+else {
+    if (-not (Test-Path $PublishDir)) {
+        Write-Error "Publish dir not found: $PublishDir — run scripts/release.ps1 first."
+    }
 
-# Everything we distribute that is PE-executable gets signed.
-$targets = @(
-    Get-ChildItem $PublishDir -Filter *.exe -File
-) | Where-Object { $_ -is [System.IO.FileInfo] }
+    # Everything we distribute that is PE-executable gets signed.
+    $targets = @(
+        Get-ChildItem $PublishDir -Filter *.exe -File
+    ) | Where-Object { $_ -is [System.IO.FileInfo] }
+}
 
 if (-not $targets -or $targets.Count -eq 0) {
-    Write-Error "No .exe files found in $PublishDir."
+    Write-Error "No .exe files found to sign."
 }
 
-Write-Host "Signing $($targets.Count) executable(s) in $PublishDir"
+Write-Host "Signing $($targets.Count) executable(s)"
 
 # --- sign ------------------------------------------------------------------
 foreach ($exe in $targets) {
@@ -104,11 +119,12 @@ foreach ($exe in $targets) {
 Write-Host "All signatures verified."
 
 # --- sha256 manifest -------------------------------------------------------
-$hashLines = foreach ($exe in $targets) {
-    $h = (Get-FileHash $exe.FullName -Algorithm SHA256).Hash
-    "$h  $($exe.Name)"
+if ($ManifestPath) {
+    $hashLines = foreach ($exe in $targets) {
+        $h = (Get-FileHash $exe.FullName -Algorithm SHA256).Hash
+        "$h  $($exe.Name)"
+    }
+    $hashLines | Set-Content $ManifestPath -Encoding ascii
+    Write-Host "SHA-256 manifest written: $ManifestPath"
+    Get-Content $ManifestPath
 }
-$hashFile = Join-Path $PublishDir "SHA256SUMS.txt"
-$hashLines | Set-Content $hashFile -Encoding ascii
-Write-Host "SHA-256 manifest written: $hashFile"
-Get-Content $hashFile

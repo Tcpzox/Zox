@@ -1,167 +1,232 @@
 using System.Diagnostics;
 using System.IO;
+using System.Net.Http;
 using System.Reflection;
+using System.Security.Cryptography;
 
 namespace Zox.Setup;
 
 /// <summary>
-/// Where this installer's working files come from, and the small net48 bits
+/// Where this installer gets Zox.exe from, and the small net48 bits
 /// the app needs that net8 handed over for free.
 ///
-/// THE PAYLOAD. The installer used to require Zox.exe beside it — or in a
-/// .\payload\ subfolder — and a user proved what that is worth:
-/// a downloaded, double-clicked Zox-Setup.exe did nothing at all, with a red
-/// status line nobody reads. Now release.ps1 hands the published app to the
-/// compiler as <c>Zox.payload.exe</c> and this class unpacks it. A fresh
-/// installer exe is therefore sufficient on its own, from anywhere, on any
-/// machine.
+/// THE APP IS DOWNLOADED, NOT EMBEDDED. Zox-Setup.exe no longer carries a
+/// copy of Zox.exe inside it: an exe hidden inside another exe and written
+/// to disk is the shape of a dropper, and it made Windows Defender flag the
+/// installer as a Trojan. Install downloads Zox.exe from this version's
+/// GitHub release and checks its SHA-256 against the SHA256SUMS.txt in the
+/// same release before it replaces the real file. The install therefore
+/// needs an internet connection.
 ///
-/// The sidecar layouts still work, in this order:
-///   1. the embedded copy          — the shipped installer
-///   2. .\payload\Zox.exe          — the release folder layout
-///   3. .\Zox.exe                  — a Zox.exe you dropped next to it
-/// which keeps a developer build and the old hand-assembled folder working.
+/// For developer builds a sidecar is still preferred when present:
+///   1. .\payload\Zox.exe          — the old release folder layout
+///   2. .\Zox.exe                  — a Zox.exe you dropped next to it
 /// </summary>
 internal static class Payload
 {
     /// <summary>The app image the installer lays down.</summary>
     public const string AppExeName = "Zox.exe";
 
-    /// <summary>Logical name given to the payload in the csproj.</summary>
-    private const string AppResourceName = "Zox.payload.exe";
+    private const string ReleasesUrl = "https://github.com/Tcpzox/Zox/releases";
+    private const string ChecksumFileName = "SHA256SUMS.txt";
 
     /// <summary>Logical name of the embedded WPF-UI copy.</summary>
     private const string WpfUiResourceName = "Wpf.Ui.dll";
 
-    private static string? _resolvedDir;
-
-    /// <summary>True once the app has been taken from the EMBEDDED copy this
-    /// run — whether it was unpacked now or was already sitting in the staging
-    /// folder from an earlier run. Only then is there something to clean up:
-    /// a sidecar payload is the user's own file and is never touched.</summary>
-    private static bool _usedExtractedApp;
-
     /// <summary>
-    /// The folder holding Zox.exe, unpacking the embedded copy first. Null
-    /// when there is nothing to install — which is the only case where the
-    /// window still has to say "the app is missing".
+    /// The folder holding Zox.exe beside the installer (developer builds only).
+    /// Null when there is no sidecar; the shipped installer downloads the app
+    /// from GitHub instead.
     /// </summary>
-    public static string? AppDir()
+    public static string? SidecarDir()
     {
-        if (_resolvedDir is not null)
-            return _resolvedDir;
-
         string baseDir = BaseDirectory;
-
-        if (ExtractEmbedded(out string extracted))
-        {
-            _resolvedDir = extracted;
-            return _resolvedDir;
-        }
 
         string payloadDir = Path.Combine(baseDir, "payload");
         if (File.Exists(Path.Combine(payloadDir, AppExeName)))
-        {
-            _resolvedDir = payloadDir;
-            return _resolvedDir;
-        }
+            return payloadDir;
 
         if (File.Exists(Path.Combine(baseDir, AppExeName)))
+            return baseDir;
+
+        return null;
+    }
+
+    /// <summary>
+    /// The version this installer was built for, e.g. "0.1.10". It picks the
+    /// GitHub release the app is downloaded from (tag v0.1.10).
+    /// </summary>
+    public static string? InstalledVersion()
+    {
+        Version? version = Assembly.GetEntryAssembly()?.GetName().Version;
+        if (version is null)
+            return null;
+
+        return $"{version.Major}.{version.Minor}.{(version.Build < 0 ? 0 : version.Build)}";
+    }
+
+    /// <summary>
+    /// Download Zox.exe for this installer's version from the GitHub release
+    /// and write it directly into the install folder.
+    ///
+    /// The download is checked against the SHA-256 listed for Zox.exe in the
+    /// release's SHA256SUMS.txt before it is written to the install folder,
+    /// so a broken or wrong download can never replace a working install.
+    /// </summary>
+    public static bool DownloadApp(string installDir, Action<int>? progress, out string error)
+    {
+        error = "";
+        string? version = InstalledVersion();
+        if (version is null)
         {
-            _resolvedDir = baseDir;
-            return _resolvedDir;
+            error = "this installer does not know its own version.";
+            return false;
+        }
+
+        string baseUrl = $"{ReleasesUrl}/download/v{version}";
+        string appUrl = $"{baseUrl}/{AppExeName}";
+        string sumsUrl = $"{baseUrl}/{ChecksumFileName}";
+
+        try
+        {
+            using (var http = new HttpClient { Timeout = TimeSpan.FromMinutes(5) })
+            {
+                http.DefaultRequestHeaders.UserAgent.ParseAdd("Zox-Setup/" + version);
+
+                string sums = http.GetStringAsync(sumsUrl).GetAwaiter().GetResult();
+                string? expected = FindChecksum(sums, AppExeName);
+                if (expected is null)
+                {
+                    error = $"{ChecksumFileName} in release v{version} does not list {AppExeName}.";
+                    return false;
+                }
+
+                byte[] data;
+                using (var response = http.GetAsync(appUrl,
+                           HttpCompletionOption.ResponseHeadersRead).GetAwaiter().GetResult())
+                {
+                    if (!response.IsSuccessStatusCode)
+                    {
+                        error = $"GitHub returned HTTP {(int)response.StatusCode} for release v{version}.";
+                        return false;
+                    }
+
+                    long? total = response.Content.Headers.ContentLength;
+                    using (Stream stream = response.Content.ReadAsStreamAsync().GetAwaiter().GetResult())
+                    using (var buffer = new MemoryStream())
+                    {
+                        var chunk = new byte[81920];
+                        long readTotal = 0;
+                        int lastPercent = -1;
+                        int n;
+                        while ((n = stream.Read(chunk, 0, chunk.Length)) > 0)
+                        {
+                            buffer.Write(chunk, 0, n);
+                            readTotal += n;
+                            if (progress is not null && total is > 0)
+                            {
+                                int percent = (int)(readTotal * 100 / total.Value);
+                                if (percent != lastPercent)
+                                {
+                                    lastPercent = percent;
+                                    progress(percent);
+                                }
+                            }
+                        }
+
+                        data = buffer.ToArray();
+                    }
+                }
+
+                string actual;
+                using (var sha = SHA256.Create())
+                    actual = ToHex(sha.ComputeHash(data));
+
+                if (!string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase))
+                {
+                    error = "the downloaded Zox.exe does not match the SHA-256 in the release checksums. Try again.";
+                    return false;
+                }
+
+                Directory.CreateDirectory(installDir);
+                string target = Path.Combine(installDir, AppExeName);
+
+                // Write under a temporary name, then swap. A half-written file
+                // must never replace a working install.
+                string staging = target + ".download";
+                File.WriteAllBytes(staging, data);
+                if (File.Exists(target))
+                    File.Delete(target);
+                File.Move(staging, target);
+
+                CleanLegacyStaging();
+                return true;
+            }
+        }
+        catch (HttpRequestException ex)
+        {
+            error = $"could not download {AppExeName} from GitHub ({ex.Message}). " +
+                    "Check your internet connection and try again.";
+            return false;
+        }
+        catch (Exception ex)
+        {
+            error = $"could not download {AppExeName} from GitHub ({ex.Message}). " +
+                    "Check your internet connection and try again.";
+            return false;
+        }
+    }
+
+    /// <summary>Hash listed for <paramref name="fileName"/> in SHA256SUMS.txt,
+    /// or null when the file does not list it. Lines look like
+    /// "&lt;hash&gt;  Zox.exe".</summary>
+    private static string? FindChecksum(string sums, string fileName)
+    {
+        foreach (string raw in sums.Split('\n'))
+        {
+            string line = raw.Trim();
+            if (line.Length == 0)
+                continue;
+
+            int space = line.IndexOfAny(new[] { ' ', '\t' });
+            if (space <= 0)
+                continue;
+
+            string hash = line.Substring(0, space);
+            string name = line.Substring(space).Trim().TrimStart('*');
+            if (string.Equals(name, fileName, StringComparison.OrdinalIgnoreCase))
+                return hash;
         }
 
         return null;
     }
 
-    /// <summary>True when the shipped exe carries its own payload.</summary>
-    public static bool HasEmbeddedApp => Assembly.GetEntryAssembly()?
-        .GetManifestResourceInfo(AppResourceName) is not null;
-
-    /// <summary>
-    /// Write the embedded app to a staging folder and hand back the folder.
-    ///
-    /// %LOCALAPPDATA%\Zox-Setup, NOT %TEMP% and NOT %LOCALAPPDATA%\Zox: a
-    /// locked-down machine can clear TEMP mid-install, and the app's own data
-    /// root has to mean "the app's data" — a 7 MB unpacked copy of the exe
-    /// sitting in it would make a first install look like a broken one. The
-    /// folder is removed after a successful install.
-    /// </summary>
-    private static bool ExtractEmbedded(out string dir)
+    private static string ToHex(byte[] bytes)
     {
-        dir = "";
-
-        var entry = Assembly.GetEntryAssembly();
-        using Stream? source = entry?.GetManifestResourceStream(AppResourceName);
-        if (source is null)
-            return false;
-
-        string root = StagingRoot;
-
-        try
+        const string hex = "0123456789abcdef";
+        var chars = new char[bytes.Length * 2];
+        for (int i = 0; i < bytes.Length; i++)
         {
-            Directory.CreateDirectory(root);
-            string target = Path.Combine(root, AppExeName);
-
-            // Unpack once per payload SIZE. The size changes whenever the app
-            // does, so a stale percentage of the old exe can never be mistaken
-            // for the new one, and an unchanged payload is not rewritten.
-            long size = source.Length;
-            var existing = File.Exists(target) ? new FileInfo(target) : null;
-            if (existing is not null && existing.Length == size)
-            {
-                // Already unpacked (this machine installed or verified Zox
-                // before). Still "using the extracted app" — the flag says
-                // what was USED, not what was written, or a second run leaves
-                // the staging copy behind forever.
-                _usedExtractedApp = true;
-                dir = root;
-                return true;
-            }
-
-            string staging = target + ".new";
-            using (var file = new FileStream(staging, FileMode.Create,
-                       FileAccess.Write, FileShare.None))
-            {
-                source.CopyTo(file);
-            }
-
-            if (File.Exists(target))
-                File.Delete(target);
-            File.Move(staging, target);
-
-            dir = root;
-            _usedExtractedApp = true;
-            return true;
+            chars[i * 2] = hex[bytes[i] >> 4];
+            chars[i * 2 + 1] = hex[bytes[i] & 0xF];
         }
-        catch (Exception ex)
-        {
-            App.LogLine("payload: unpack failed - " + ex.Message);
-            return false;
-        }
+        return new string(chars);
     }
 
-    /// <summary>The staging folder for the embedded app copy.</summary>
-    private static string StagingRoot => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "Zox-Setup");
-
     /// <summary>
-    /// Drop the unpacked app copy once it has been installed. The 7 MB
-    /// duplicate is not a parting gift to leave in %LOCALAPPDATA% forever.
+    /// Remove the old %LOCALAPPDATA%\Zox-Setup folder that earlier installer
+    /// versions unpacked the app into. Best effort: a copy in use is left
+    /// alone, and nothing on this machine needs it any more.
     /// </summary>
-    public static void CleanExtractedApp()
+    private static void CleanLegacyStaging()
     {
-        if (!_usedExtractedApp)
-            return;
-
         try
         {
-            string root = StagingRoot;
-            if (Directory.Exists(root))
-                Directory.Delete(root, recursive: true);
-            _resolvedDir = null;
+            string old = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "Zox-Setup");
+            if (Directory.Exists(old))
+                Directory.Delete(old, recursive: true);
         }
         catch (Exception)
         {
@@ -222,12 +287,9 @@ internal static class Payload
     {
         string simple = new AssemblyName(name).Name ?? "";
 
-        // Sidecar first, so a mismatched embedded copy can be overridden by
-        // dropping the right DLL beside the exe.
-        string sidecar = Path.Combine(BaseDirectory, simple + ".dll");
-        if (File.Exists(sidecar))
-            return Assembly.LoadFrom(sidecar);
-
+        // Only Wpf.Ui is ever resolved here, and only from the embedded copy.
+        // Loading a DLL from the installer's folder let anything dropped next
+        // to the exe run inside the installer, so external files are ignored.
         if (!string.Equals(simple, "Wpf.Ui", StringComparison.OrdinalIgnoreCase))
             return null;
 

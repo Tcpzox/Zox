@@ -9,6 +9,31 @@ Not affiliated with Roblox Corporation.
 ---
 
 
+## 0.1.10 — Signed release and installer security fixes
+
+**Signed builds.** The app, the standalone exe and the installer are now
+Authenticode signed on release. This helps Windows show the publisher and
+reduces antivirus false positives.
+
+**Installer downloads the app.** `Zox-Setup.exe` no longer carries a copy of
+`Zox.exe` inside it. It downloads `Zox.exe` from this version's GitHub release
+and checks its SHA-256 against `SHA256SUMS.txt` in the same release before it
+installs the file. An app hidden inside another exe and written to disk looked
+like a dropper to antivirus, and it caused the Trojan warning. The install now
+needs an internet connection, and the installer says so.
+
+**Installer ignores extra DLLs.** The installer only loads its embedded WPF-UI
+copy. A DLL dropped beside the installer is no longer loaded.
+
+**Installer no longer unpacks to a staging folder.** The app is written
+directly to `%LOCALAPPDATA%\Zox\app`, where it runs from. The old
+`%LOCALAPPDATA%\Zox-Setup` staging copy is gone and is cleaned up on install.
+
+**Build provenance.** Every release file gets a signed GitHub attestation, so
+users can check that it was built by the release workflow from this repository.
+
+---
+
 ## 0.1.9 — ESP and aimbot fixes, and normal Roblox UI
 
 ### ESP

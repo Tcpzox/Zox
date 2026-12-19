@@ -22,12 +22,12 @@
        them) when the .NET 8 Desktop Runtime is missing, and the payload
        it lays down is still the same net8 Zox.exe.
 
-       PAYLOAD IS EMBEDDED. The installer used to need Zox.exe beside it
-       or in .\payload\, and a bare downloaded Zox-Setup.exe therefore
-       did nothing at all. One exe that carries everything cannot hit
-       that. release.ps1 passes -p:ZoxPayload=<published Zox.exe>; a
-       plain `dotnet build` (no payload) still produces a dev installer
-       that falls back to the sidecar layout.
+       THE APP IS DOWNLOADED, NOT EMBEDDED. The installer no longer packs
+       Zox.exe inside itself: an exe hidden inside another exe and written
+       to disk looks like a dropper to antivirus, and it caused a Trojan
+       warning. It downloads Zox.exe from this version's GitHub release and
+       checks the SHA-256 in the release's SHA256SUMS.txt. A dev build
+       still prefers a sidecar Zox.exe next to the installer.
        ============================================================ -->
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
@@ -39,7 +39,7 @@
     <RootNamespace>Zox.Setup</RootNamespace>
     <AssemblyName>Zox.Setup</AssemblyName>
 
-    <Version>0.1.9</Version>
+    <Version>0.1.10</Version>
     <Product>Zox</Product>
     <Description>Zox installer and uninstaller</Description>
     <AssemblyTitle>Zox Setup</AssemblyTitle>
@@ -65,14 +65,6 @@
     <Reference Include="Microsoft.CSharp" />   <!-- dynamic: the .lnk writer -->
     <Reference Include="System.Net.Http" />    <!-- runtime download -->
     <Reference Include="System.IO.Compression" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <!-- The app this installer installs. Named resource: the extractor
-         looks the name up, not the MSBuild path. -->
-    <EmbeddedResource Include="$(ZoxPayload)"
-                      LogicalName="Zox.payload.exe"
-                      Condition="'$(ZoxPayload)' != '' and Exists('$(ZoxPayload)')" />
   </ItemGroup>
 
   <!-- WPF-UI has to travel inside the exe too, or the "one file you can
