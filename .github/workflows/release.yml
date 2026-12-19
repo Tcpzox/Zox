@@ -56,30 +56,37 @@ jobs:
       # Everything below only runs for a tag or a manual run: pull requests and
       # ordinary pushes get the test run and nothing else.
       #
-      # Code signing is required for releases. Add these repository secrets:
+      # Code signing runs when the certificate secrets exist:
       #   ZOX_SIGN_CERT_BASE64     base64 of the .pfx code-signing certificate
       #   ZOX_SIGN_CERT_PASSWORD   password of that .pfx
-      # The job fails loudly if the certificate secret is missing, so an
-      # unsigned installer can never be published by accident.
+      # Without them the release is built UNSIGNED and the run says so, so the
+      # downloader installer can ship before the certificate is ready. Add the
+      # secrets and the next release tag is signed automatically.
       - name: Decode signing certificate
+        id: signing
         if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
         shell: pwsh
         env:
           ZOX_SIGN_CERT_BASE64: ${{ secrets.ZOX_SIGN_CERT_BASE64 }}
         run: |
           if (-not $env:ZOX_SIGN_CERT_BASE64) {
-            throw "ZOX_SIGN_CERT_BASE64 secret is missing. Releases must be code-signed."
+            Write-Host "ZOX_SIGN_CERT_BASE64 secret is missing: this release will be UNSIGNED."
+            "signed=false" >> $env:GITHUB_OUTPUT
+            exit 0
           }
           $pfx = Join-Path $env:RUNNER_TEMP "zox-sign.pfx"
           [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:ZOX_SIGN_CERT_BASE64))
           "ZOX_SIGN_CERT=$pfx" >> $env:GITHUB_ENV
+          "signed=true" >> $env:GITHUB_OUTPUT
 
       - name: Publish app and installer
         if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
         shell: pwsh
         env:
           ZOX_SIGN_CERT_PASSWORD: ${{ secrets.ZOX_SIGN_CERT_PASSWORD }}
-        run: ./scripts/release.ps1 -Sign -Version ${{ steps.version.outputs.value }}
+        run: |
+          $sign = if ("${{ steps.signing.outputs.signed }}" -eq "true") { @("-Sign") } else { @() }
+          ./scripts/release.ps1 @sign -Version ${{ steps.version.outputs.value }}
 
       # Writes dist/Zox-standalone.exe and deliberately does not touch
       # dist/Zox.exe, so the small build stays available to embed in the setup.
@@ -88,7 +95,9 @@ jobs:
         shell: pwsh
         env:
           ZOX_SIGN_CERT_PASSWORD: ${{ secrets.ZOX_SIGN_CERT_PASSWORD }}
-        run: ./scripts/release.ps1 -Sign -SkipSetup -SelfContained -Version ${{ steps.version.outputs.value }}
+        run: |
+          $sign = if ("${{ steps.signing.outputs.signed }}" -eq "true") { @("-Sign") } else { @() }
+          ./scripts/release.ps1 @sign -SkipSetup -SelfContained -Version ${{ steps.version.outputs.value }}
 
       - name: Remove signing certificate
         if: always()
@@ -104,11 +113,15 @@ jobs:
           Get-FileHash dist/Zox.exe, dist/Zox-standalone.exe, dist/Zox-Setup.exe -Algorithm SHA256 |
             ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } |
             Set-Content dist/SHA256SUMS.txt -Encoding ascii
-          foreach ($f in @("dist/Zox.exe", "dist/Zox-standalone.exe", "dist/Zox-Setup.exe")) {
-            $sig = Get-AuthenticodeSignature $f
-            if ($sig.Status -ne "Valid") {
-              throw "$f is not validly signed (status: $($sig.Status))."
+          if ("${{ steps.signing.outputs.signed }}" -eq "true") {
+            foreach ($f in @("dist/Zox.exe", "dist/Zox-standalone.exe", "dist/Zox-Setup.exe")) {
+              $sig = Get-AuthenticodeSignature $f
+              if ($sig.Status -ne "Valid") {
+                throw "$f is not validly signed (status: $($sig.Status))."
+              }
             }
+          } else {
+            Write-Host "Unsigned release: Authenticode check skipped (no signing certificate secret)."
           }
           Get-Content dist/SHA256SUMS.txt
 

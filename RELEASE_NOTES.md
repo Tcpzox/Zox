@@ -11,9 +11,10 @@ Not affiliated with Roblox Corporation.
 
 ## 0.1.10 — Signed release and installer security fixes
 
-**Signed builds.** The app, the standalone exe and the installer are now
-Authenticode signed on release. This helps Windows show the publisher and
-reduces antivirus false positives.
+**Signed builds.** The release pipeline now Authenticode signs the app, the
+standalone exe and the installer once the signing certificate is added to the
+repository secrets. This build is unsigned until then. Signing helps Windows
+show the publisher and reduces antivirus false positives.
 
 **Installer downloads the app.** `Zox-Setup.exe` no longer carries a copy of
 `Zox.exe` inside it. It downloads `Zox.exe` from this version's GitHub release
