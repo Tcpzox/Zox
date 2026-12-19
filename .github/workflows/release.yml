@@ -85,7 +85,8 @@ jobs:
         env:
           ZOX_SIGN_CERT_PASSWORD: ${{ secrets.ZOX_SIGN_CERT_PASSWORD }}
         run: |
-          $sign = if ("${{ steps.signing.outputs.signed }}" -eq "true") { @("-Sign") } else { @() }
+          $sign = @()
+          if ("${{ steps.signing.outputs.signed }}" -eq "true") { $sign = @("-Sign") }
           ./scripts/release.ps1 @sign -Version ${{ steps.version.outputs.value }}
 
       # Writes dist/Zox-standalone.exe and deliberately does not touch
@@ -96,7 +97,8 @@ jobs:
         env:
           ZOX_SIGN_CERT_PASSWORD: ${{ secrets.ZOX_SIGN_CERT_PASSWORD }}
         run: |
-          $sign = if ("${{ steps.signing.outputs.signed }}" -eq "true") { @("-Sign") } else { @() }
+          $sign = @()
+          if ("${{ steps.signing.outputs.signed }}" -eq "true") { $sign = @("-Sign") }
           ./scripts/release.ps1 @sign -SkipSetup -SelfContained -Version ${{ steps.version.outputs.value }}
 
       - name: Remove signing certificate
