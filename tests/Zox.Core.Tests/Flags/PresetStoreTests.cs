@@ -194,4 +194,113 @@ public class PresetStoreTests : IDisposable
 
         Assert.False(File.Exists(store.PathFor("mini") + ".tmp"));
     }
+
+    [Fact]
+    public void Export_then_import_into_another_store_round_trips_every_flag()
+    {
+        var source = new PresetStore(_dir);
+        source.Save("mini", Sample());
+
+        string exported = Path.Combine(_dir, "mini.zoxpreset");
+        Assert.Null(source.Export("mini", exported));
+        Assert.True(File.Exists(exported));
+
+        string otherDir = Path.Combine(Path.GetTempPath(), "zox-presets-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var other = new PresetStore(otherDir);
+            var (name, message) = other.Import(exported);
+
+            Assert.Equal("mini", name);
+            Assert.Contains("2 flag", message);
+            var loaded = other.Load("mini");
+            Assert.Equal(2, loaded.Count);
+            Assert.Equal("1000", loaded.Single(f => f.Name == "DFIntCodecMaxIncomingPackets").Value);
+            Assert.Equal("false", loaded.Single(f => f.Name == "FFlagDebugEnabled").Value);
+        }
+        finally
+        {
+            try { Directory.Delete(otherDir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void Export_missing_preset_reports_and_writes_nothing()
+    {
+        var store = new PresetStore(_dir);
+        string exported = Path.Combine(_dir, "nope.zoxpreset");
+
+        string? error = store.Export("nope", exported);
+
+        Assert.NotNull(error);
+        Assert.False(File.Exists(exported));
+    }
+
+    [Fact]
+    public void Import_never_overwrites_an_existing_preset()
+    {
+        var store = new PresetStore(_dir);
+        store.Save("mini", Sample());
+        string exported = Path.Combine(_dir, "mini.zoxpreset");
+        Assert.Null(store.Export("mini", exported));
+
+        store.Save("mini", [new FlagEntry("FIntKeep", "1")]);
+
+        var (first, _) = store.Import(exported);
+        var (second, _) = store.Import(exported);
+
+        Assert.Equal("mini (2)", first);
+        Assert.Equal("mini (3)", second);
+        // the original was left alone
+        Assert.Equal("FIntKeep", store.Load("mini").Single().Name);
+    }
+
+    [Theory]
+    [InlineData("{ not json")]
+    [InlineData("{}")]
+    [InlineData("[]")]
+    public void Import_rejects_files_without_readable_flags(string contents)
+    {
+        var store = new PresetStore(_dir);
+        string bad = Path.Combine(_dir, "bad.zoxpreset");
+        File.WriteAllText(bad, contents);
+
+        var (name, message) = store.Import(bad);
+
+        Assert.Null(name);
+        Assert.NotEmpty(message);
+        Assert.Empty(store.List());
+    }
+
+    [Fact]
+    public void Import_uses_a_sanitised_name_from_an_awkward_file_name()
+    {
+        var store = new PresetStore(_dir);
+        string awkward = Path.Combine(_dir, "my preset!.zoxpreset");
+        File.WriteAllText(awkward, "{\"FFlagTest\": \"true\"}");
+
+        var (name, _) = store.Import(awkward);
+
+        Assert.Equal("my preset-", name);
+        Assert.True(PresetStore.IsValidName(name));
+    }
+
+    [Theory]
+    [InlineData("a/b\\c", "a-b-c")]
+    [InlineData("  tidy name  ", "tidy name")]
+    [InlineData("a..b", "a.b")]
+    [InlineData("a*b?c", "a-b-c")]
+    public void SanitizeName_keeps_only_allowed_characters(string raw, string expected)
+    {
+        Assert.Equal(expected, PresetStore.SanitizeName(raw));
+    }
+
+    [Fact]
+    public void SanitizeName_trims_to_the_length_limit()
+    {
+        string name = PresetStore.SanitizeName(new string('x', 100));
+
+        Assert.Equal(64, name.Length);
+        Assert.True(PresetStore.IsValidName(name));
+    }
 }

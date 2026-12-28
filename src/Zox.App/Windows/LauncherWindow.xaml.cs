@@ -294,6 +294,7 @@ public partial class LauncherWindow : FluentWindow
         App.Log.Debug($"launcher: force-close {(robloxRunning ? "shown" : "hidden")}");
 
         var item = Selected;
+        CardInstallRoblox.Visibility = item is null ? Visibility.Visible : Visibility.Collapsed;
         if (item is null)
         {
             SetStatus("No install found",
@@ -509,6 +510,14 @@ public partial class LauncherWindow : FluentWindow
     private void OnOpenFlags(object sender, RoutedEventArgs e) => OpenManager("FastFlags");
     private void OnOpenSettings(object sender, RoutedEventArgs e) => OpenManager("Settings");
     private void OnAbout(object sender, RoutedEventArgs e) => OpenManager("About");
+
+    private void OnInstallRoblox(object sender, RoutedEventArgs e)
+    {
+        App.Log.Info("launcher: opening Roblox client repair");
+        MainWindow manager = MainWindow.Instance ?? new MainWindow();
+        manager.ShowSettingsRoblox();
+        Close();
+    }
 
     /// <summary>
     /// Hand off to the manager and CLOSE the hub — the user asked for exactly

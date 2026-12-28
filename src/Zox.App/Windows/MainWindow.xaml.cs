@@ -182,6 +182,28 @@ public partial class MainWindow : FluentWindow
         GoToPage(tag);
     }
 
+    /// <summary>
+    /// Bring the manager forward on Settings -> Roblox, scrolled to the
+    /// Reinstall Roblox row. Called by the hub's Install Roblox button.
+    /// </summary>
+    public void ShowSettingsRoblox()
+    {
+        if (!IsVisible)
+            Show();
+        Activate();
+
+        if (_currentTag == "Settings" && ContentFrame.Content is Pages.SettingsPage current)
+        {
+            current.FindOption("Reinstall Roblox", robloxTab: true);
+            return;
+        }
+
+        _pendingFindEntry = new SearchEntry(
+            "Reinstall Roblox", "Download the latest Roblox client", "Settings",
+            Find: "Reinstall Roblox", RobloxTab: true);
+        GoToPage("Settings");
+    }
+
     private static string AppVersion =>
         Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "0.0.0";
 
@@ -232,20 +254,22 @@ public partial class MainWindow : FluentWindow
             new("Keep re-asserting", "Rewrite flags Roblox changed back", "Settings", "Keep re-asserting", Keywords: "reassert verify"),
             new("Re-assert forever", "Keep re-asserting until Undo", "Settings", "Re-assert forever", Keywords: "reassert"),
             new("Re-assert interval", "Time between re-assert checks", "Settings", "Re-assert interval", Keywords: "reassert ms"),
-            new("FPS uncap", "Remove Roblox's 60 FPS cap", "Settings", "FPS uncap", Keywords: "fps performance framerate"),
-            new("Target FPS", "FPS value written to GlobalBasicSettings", "Settings", "Target FPS", Keywords: "fps framerate cap"),
-            new("Discord Rich Presence", "Show Zox and play time on Discord", "Settings", "Discord Rich Presence", Keywords: "discord status"),
-            new("Discord application ID", "Your own Discord app id", "Settings", "Discord application ID", Keywords: "discord presence"),
-            new("Roblox play time", "Track how long you play", "Settings", "Roblox play time", Keywords: "playtime"),
-            new("Roblox installation", "Pick the install Launch uses", "Settings", "Roblox installation", Keywords: "launch path"),
-            new("Apply flags on launch", "Write ClientAppSettings before launch", "Settings", "Apply flags on launch", Keywords: "launch fflags"),
-            new("Auto mini mode after launch", "Shrink Zox when Roblox starts", "Settings", "Auto mini mode after launch", Keywords: "launch mini"),
-            new("Auto close after launch", "Hide Zox to the tray when Roblox starts", "Settings", "Auto close after launch", Keywords: "launch tray"),
-            new("Tray icon", "Show the Zox icon in the notification area", "Settings", "Tray icon", Keywords: "background tray"),
-            new("Roblox priority", "Set the Roblox process priority", "Settings", "Roblox priority", Keywords: "launch performance"),
-            new("Roblox channel", "Roblox release channel", "Settings", "Roblox channel", Keywords: "launch stable"),
-            new("Clean Roblox cache", "Remove the Roblox cache folder", "Settings", "Clean Roblox cache", Keywords: "cleaner cache"),
-            new("Zox logs", "Log options", "Settings", "Zox logs", Keywords: "logs cleaner"),
+            new("FPS uncap", "Remove Roblox's 60 FPS cap", "Settings", "FPS uncap", RobloxTab: true, Keywords: "fps performance framerate"),
+            new("Target FPS", "FPS value written to GlobalBasicSettings", "Settings", "Target FPS", RobloxTab: true, Keywords: "fps framerate cap"),
+            new("Discord Rich Presence", "Show Zox and play time on Discord", "Settings", "Discord Rich Presence", RobloxTab: true, Keywords: "discord status"),
+            new("Discord application ID", "Your own Discord app id", "Settings", "Discord application ID", RobloxTab: true, Keywords: "discord presence"),
+            new("Roblox play time", "Track how long you play", "Settings", "Roblox play time", RobloxTab: true, Keywords: "playtime"),
+            new("Roblox installation", "Pick the install Launch uses", "Settings", "Roblox installation", RobloxTab: true, Keywords: "launch path"),
+            new("Apply flags on launch", "Write ClientAppSettings before launch", "Settings", "Apply flags on launch", RobloxTab: true, Keywords: "launch fflags"),
+            new("Auto mini mode after launch", "Shrink Zox when Roblox starts", "Settings", "Auto mini mode after launch", RobloxTab: true, Keywords: "launch mini"),
+            new("Auto close after launch", "Hide Zox to the tray when Roblox starts", "Settings", "Auto close after launch", RobloxTab: true, Keywords: "launch tray"),
+            new("Tray icon", "Show the Zox icon in the notification area", "Settings", "Tray icon", RobloxTab: true, Keywords: "background tray"),
+            new("Roblox priority", "Set the Roblox process priority", "Settings", "Roblox priority", RobloxTab: true, Keywords: "launch performance"),
+            new("Roblox channel", "Roblox release channel", "Settings", "Roblox channel", RobloxTab: true, Keywords: "launch stable"),
+            new("Clean Roblox cache", "Remove the Roblox cache folder", "Settings", "Clean Roblox cache", RobloxTab: true, Keywords: "cleaner cache"),
+            new("Zox logs", "Log options", "Settings", "Zox logs", RobloxTab: true, Keywords: "logs cleaner"),
+            new("Reinstall Roblox", "Download and install the latest production Roblox client", "Settings", "Reinstall Roblox", RobloxTab: true, Keywords: "repair fix install client store"),
+            new("Install an older build", "Install a previous WindowsPlayer release (ban risk)", "Settings", "Install an older build", RobloxTab: true, Keywords: "downgrade version older"),
             new("Background", "Pure black or custom artwork", "Settings", "Background", Keywords: "appearance theme image"),
             new("Artwork", "Choose a background image", "Settings", "Artwork", Keywords: "appearance image wallpaper"),
             new("Image opacity", "How strong the artwork shows", "Settings", "Image opacity", Keywords: "appearance opacity"),

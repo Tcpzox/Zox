@@ -144,6 +144,17 @@
             <TextBlock Text="Force close" FontSize="13" VerticalAlignment="Center" Margin="8,0,0,0" />
           </StackPanel>
         </ui:Button>
+
+        <!-- Shown only when the scan found no Roblox: the one action that can
+             lead somewhere is installing the client. Opens Settings' Roblox
+             tab at the Reinstall Roblox row. -->
+        <ui:Button x:Name="CardInstallRoblox" Style="{StaticResource ZoxButtonSecondary}"
+                   Height="44" Padding="16,0" MinWidth="0" Margin="10,0,0,0"
+                   VerticalAlignment="Center" Visibility="Collapsed"
+                   Content="Install Roblox" FontSize="13"
+                   Click="OnInstallRoblox"
+                   ToolTip="Open the Roblox install and repair options"
+                   AutomationProperties.Name="Install Roblox" />
       </StackPanel>
 
       <!-- ============ SECONDARY LINKS ============ -->

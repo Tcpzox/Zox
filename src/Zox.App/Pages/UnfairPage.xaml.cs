@@ -62,6 +62,7 @@ public partial class UnfairPage : UserControl
         RenderClickerState();
         RenderMacroState();
         RenderCheatState();
+        RenderOffsetsBanner();
         RenderNoClipState();
         RenderFlyState();
         RenderWorldState();
@@ -379,6 +380,7 @@ public partial class UnfairPage : UserControl
     private void OnCheatStateChanged() => Dispatcher.BeginInvoke(() =>
     {
         RenderCheatState();
+        RenderOffsetsBanner();
         RenderNoClipState();
         RenderFlyState();
         RenderWorldState();
@@ -386,6 +388,50 @@ public partial class UnfairPage : UserControl
     });
 
     private void OnProxyStateChanged() => Dispatcher.BeginInvoke(RenderProxyState);
+
+    /// <summary>
+    /// Show the freshness banner while the active struct table does not match
+    /// the installed client build. It says the build and offers the same local
+    /// dump the Offsets page runs; the dump is a no-op while the client is not
+    /// in a game, and the result message explains what to do.
+    /// </summary>
+    private void RenderOffsetsBanner()
+    {
+        string note = CheatHost.OffsetsFreshnessNote;
+        if (note.Length == 0)
+        {
+            OffsetsBanner.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        OffsetsBanner.Visibility = Visibility.Visible;
+        OffsetsBannerText.Text = note +
+            " Start Roblox and join a simple game, then Dump locally — Zox also tries this automatically.";
+    }
+
+    private async void OnBannerDumpLocally(object sender, RoutedEventArgs e)
+    {
+        OffsetsBannerDumpButton.IsEnabled = false;
+        OffsetsBannerText.Text = "Scanning the running Roblox client…";
+        try
+        {
+            var (ok, message, values) = await CheatHost.DumpLocallyAsync();
+            ToastHost.Show(message, ok ? ToastKind.Ok : ToastKind.Warn);
+            App.Log.Info($"unfair: banner dump — {message}");
+
+            if (ok && values is { Count: > 0 })
+            {
+                // Share the verified keys so other Zox users on this build get
+                // them automatically, same as the Offsets page does.
+                _ = CommunityOffsets.UploadAsync(InjectionHost.ClientVersion, values);
+            }
+        }
+        finally
+        {
+            OffsetsBannerDumpButton.IsEnabled = true;
+            RenderOffsetsBanner();
+        }
+    }
 
     /// <summary>
     /// The one line that says whether the features are actually working. A
@@ -660,6 +706,7 @@ public partial class UnfairPage : UserControl
         RenderClickerState();
         RenderMacroState();
         RenderCheatState();
+        RenderOffsetsBanner();
         RenderNoClipState();
         RenderFlyState();
         RenderWorldState();

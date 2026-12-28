@@ -59,6 +59,15 @@ public partial class SettingsPage : UserControl
         public override string ToString() => Label;
     }
 
+    /// <summary>Combo entry for the older-build picker.</summary>
+    private sealed record VersionItem(RobloxRelease Release, string Label)
+    {
+        public override string ToString() => Label;
+    }
+
+    private bool _versionHistoryLoading;
+    private bool _versionHistoryLoaded;
+
     public SettingsPage()
     {
         InitializeComponent();
@@ -206,6 +215,7 @@ public partial class SettingsPage : UserControl
         RescanInstalls();
         LoadTextureDetail();
         _loading = false;
+        _ = LoadVersionHistoryAsync();
     }
 
     // ------------------------------------------------------- NVIDIA texture detail
@@ -738,6 +748,183 @@ public partial class SettingsPage : UserControl
         {
             StatusText.Text = $"Channel switch failed — {ex.Message}";
             App.Log.Error($"settings: channel switch failed — {ex}");
+        }
+    }
+
+    // ------------------------------------------------------- client install / repair
+
+    /// <summary>
+    /// Fill the older-build picker with the last 7 WindowsPlayer releases from
+    /// DeployHistory.txt + setup-rbxcdn's GUID map. Runs once per page load in
+    /// the background; a failed lookup leaves the picker empty and lets the next
+    /// page open try again.
+    /// </summary>
+    private async Task LoadVersionHistoryAsync(bool force = false)
+    {
+        if (_versionHistoryLoading || (_versionHistoryLoaded && !force))
+            return;
+        _versionHistoryLoading = true;
+
+        try
+        {
+            IReadOnlyList<RobloxRelease> releases =
+                await new VersionHistory(Http).GetRecentAsync(7);
+            if (releases.Count == 0)
+                throw new InvalidDataException("no WindowsPlayer builds returned");
+
+            var installed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var existing = _scanner.Resolve(App.Settings.LaunchSource, App.Settings.CustomRobloxPath);
+            if (existing is not null)
+            {
+                foreach (string guid in RobloxInstaller.ForExistingInstall(
+                             new CdnClient(Http), new VersionCheck(Http), existing)
+                             .InstalledVersions())
+                {
+                    installed.Add(guid);
+                }
+            }
+
+            var items = new List<VersionItem>(releases.Count);
+            for (int i = 0; i < releases.Count; i++)
+            {
+                var release = releases[i];
+                string label = release.FileVersion;
+                if (i == 0)
+                    label += "  —  latest";
+                if (installed.Contains(release.VersionGuid))
+                    label += "  (installed)";
+                items.Add(new VersionItem(release, label));
+            }
+
+            VersionCombo.ItemsSource = items;
+            VersionCombo.SelectedIndex = items.Count > 1 ? 1 : 0;
+            _versionHistoryLoaded = true;
+        }
+        catch (Exception ex)
+        {
+            App.Log.Warn("settings: version history lookup failed — " + ex.Message);
+            StatusText.Text = "Could not load Roblox version history — " + ex.Message;
+        }
+        finally
+        {
+            _versionHistoryLoading = false;
+        }
+    }
+
+    /// <summary>
+    /// The installer engine for this machine's current install, or a fresh
+    /// default one (%LOCALAPPDATA%\Roblox\Versions) when none is resolved yet.
+    /// </summary>
+    private RobloxInstaller ResolveInstaller()
+    {
+        var cdn = new CdnClient(Http);
+        var versions = new VersionCheck(Http);
+        var existing = _scanner.Resolve(App.Settings.LaunchSource, App.Settings.CustomRobloxPath);
+        return existing is null
+            ? new RobloxInstaller(cdn, versions, App.Log)
+            : RobloxInstaller.ForExistingInstall(cdn, versions, existing, App.Log);
+    }
+
+    /// <summary>
+    /// Download + install ONE build into the install folder, clean the other
+    /// versions there, then point settings/rescan at the result.
+    /// </summary>
+    private async Task InstallClientBuildAsync(
+        RobloxInstaller installer, string versionGuid, string fileVersion, string verb)
+    {
+        var progress = new Progress<CdnProgress>(p =>
+            StatusText.Text = $"Downloading {p.PackageName} — {p.Fraction:P0}");
+
+        StatusText.Text = $"Installing Roblox {fileVersion}…";
+        InstallResult result = await Task.Run(() =>
+            installer.InstallAsync(versionGuid, progress, cleanOldVersions: true));
+
+        App.Settings.RobloxChannel = DeploymentChannel.Production;
+        _store.Save(App.Settings);
+        InjectionHost.InvalidateClientVersion();
+        RescanInstalls();
+
+        StatusText.Text =
+            $"Installed Roblox {fileVersion} ({result.PackagesInstalled} package(s)).";
+        App.Log.Ok($"settings: {verb} -> {versionGuid} ({fileVersion})");
+        ToastHost.Show(StatusText.Text, ToastKind.Ok);
+
+        await LoadVersionHistoryAsync(force: true);
+    }
+
+    private async void OnReinstallRoblox(object sender, RoutedEventArgs e)
+    {
+        if (_scanner.IsRobloxRunning())
+        {
+            StatusText.Text = "Close Roblox before reinstalling it.";
+            return;
+        }
+
+        var installer = ResolveInstaller();
+        installer.Channel = DeploymentChannel.Production;
+
+        try
+        {
+            StatusText.Text = "Checking the latest Roblox build…";
+            ClientVersion latest = await installer.LatestVersionAsync();
+
+            if (!ConfirmDialog.Ask(this,
+                    $"Install Roblox {latest.Version}?\n\n" +
+                    $"This downloads a fresh production Roblox web client into\n{installer.VersionsDir}\n" +
+                    "and deletes the other versions in that folder. It is the same client " +
+                    "roblox.com installs, not the Microsoft Store app.",
+                    "Reinstall Roblox"))
+            {
+                StatusText.Text = "Reinstall cancelled.";
+                return;
+            }
+
+            await InstallClientBuildAsync(installer, latest.VersionGuid, latest.Version, "reinstall");
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = "Roblox reinstall failed — " + ex.Message;
+            App.Log.Error("settings: Roblox reinstall failed — " + ex);
+        }
+    }
+
+    private async void OnInstallSelectedVersion(object sender, RoutedEventArgs e)
+    {
+        if (VersionCombo.SelectedItem is not VersionItem item)
+        {
+            StatusText.Text = "No build selected — version history is still loading or unavailable.";
+            return;
+        }
+
+        if (_scanner.IsRobloxRunning())
+        {
+            StatusText.Text = "Close Roblox before installing another build.";
+            return;
+        }
+
+        RobloxRelease release = item.Release;
+        var installer = ResolveInstaller();
+
+        if (!ConfirmDialog.Ask(this,
+                $"Install Roblox {release.FileVersion} ({release.VersionGuid})?\n\n" +
+                "Roblox does not support older clients. Using a downgraded client can get " +
+                "your Roblox account banned — continue only if you accept that risk.\n\n" +
+                $"The other versions in {installer.VersionsDir} are deleted.",
+                "Install an older Roblox build"))
+        {
+            StatusText.Text = "Older-build install cancelled.";
+            return;
+        }
+
+        try
+        {
+            await InstallClientBuildAsync(
+                installer, release.VersionGuid, release.FileVersion, "older build");
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = "Roblox build install failed — " + ex.Message;
+            App.Log.Error("settings: older-build install failed — " + ex);
         }
     }
 

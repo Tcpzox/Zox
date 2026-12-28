@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using Microsoft.Win32;
 using Zox.App.Windows;
 using Zox.Core.Flags;
 using Zox.Core.Storage;
@@ -247,6 +248,72 @@ public partial class PresetsPage : UserControl
             StatusText.Text = $"Could not delete {row.Name}.";
             ToastHost.Show(StatusText.Text, ToastKind.Error);
         }
+    }
+
+    // ------------------------------------------------------------- export / import
+
+    /// <summary>
+    /// Save one preset to a file the user picks. The file is the plain flag
+    /// object form, so it can be imported back here or read by the old Python
+    /// injector without any conversion.
+    /// </summary>
+    private void OnExportPreset(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.Tag is not PresetRow row)
+            return;
+
+        var dialog = new SaveFileDialog
+        {
+            Title = "Export preset",
+            FileName = row.Name + ".zoxpreset",
+            Filter = "Zox preset (*.zoxpreset)|*.zoxpreset|JSON (*.json)|*.json",
+            DefaultExt = ".zoxpreset",
+            AddExtension = true,
+        };
+        if (dialog.ShowDialog() != true)
+            return;
+
+        string? error = _presets.Export(row.Name, dialog.FileName);
+        if (error is not null)
+        {
+            StatusText.Text = error;
+            ToastHost.Show(error, ToastKind.Error);
+            return;
+        }
+
+        App.Log.Info($"presets: exported '{row.Name}' to {dialog.FileName}");
+        StatusText.Text = $"Exported {row.Name} to {dialog.FileName}.";
+        ToastHost.Show(StatusText.Text, ToastKind.Ok);
+    }
+
+    /// <summary>
+    /// Load a .zoxpreset / .json flag file from anywhere on disk as a new
+    /// preset. Import never overwrites: a taken name gets " (2)", " (3)"…
+    /// appended and the saved name is reported back.
+    /// </summary>
+    private void OnImportPreset(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "Import preset",
+            Filter = "Zox preset (*.zoxpreset;*.json)|*.zoxpreset;*.json|All files (*.*)|*.*",
+            CheckFileExists = true,
+        };
+        if (dialog.ShowDialog() != true)
+            return;
+
+        var (name, message) = _presets.Import(dialog.FileName);
+        StatusText.Text = message;
+
+        if (name is null)
+        {
+            ToastHost.Show(message, ToastKind.Warn);
+            return;
+        }
+
+        App.Log.Info($"presets: imported '{name}' from {dialog.FileName}");
+        Refresh();
+        ToastHost.Show(message, ToastKind.Ok);
     }
 
     // ------------------------------------------------------------- vanta import

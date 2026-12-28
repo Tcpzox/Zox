@@ -18,7 +18,6 @@ public partial class OffsetsPage : UserControl
     private sealed record OffsetRow(string Key, string Hex, string Decimal);
 
     private bool _busy;
-    private bool _loading;
 
     public OffsetsPage()
     {
@@ -241,6 +240,18 @@ public partial class OffsetsPage : UserControl
 
             StructDetail.Text = detail;
 
+            string note = CheatHost.OffsetsFreshnessNote;
+            if (note.Length == 0)
+            {
+                OffsetsBanner.Visibility = Visibility.Collapsed;
+            }
+            else
+            {
+                OffsetsBanner.Visibility = Visibility.Visible;
+                OffsetsBannerText.Text = note +
+                    " Zox also dumps automatically when Roblox is in a game; you can start it now.";
+            }
+
             var rows = CheatHost.OffsetsSnapshot()
                 .OrderBy(kv => kv.Key, StringComparer.Ordinal)
                 .Select(kv => new OffsetRow(
@@ -253,6 +264,7 @@ public partial class OffsetsPage : UserControl
         catch (Exception ex)
         {
             StructDetail.Text = $"Could not read the struct offset table: {ex.Message}";
+            OffsetsBanner.Visibility = Visibility.Collapsed;
         }
     }
 
@@ -306,45 +318,23 @@ public partial class OffsetsPage : UserControl
         StructStatus.Text = "Scanning the running Roblox client…";
         App.Log.Info("offsets page: local dump started");
 
-        LocalDumpResult result;
-        try
-        {
-            string version = InjectionHost.ClientVersion;
-            result = await Task.Run(() =>
-                LocalOffsetDumper.DumpRunning(version, line => App.Log.Info($"dump: {line}")));
-        }
-        catch (Exception ex)
-        {
-            App.Log.Error($"offsets page: local dump threw — {ex.Message}");
-            result = new LocalDumpResult(false, $"Dump failed: {ex.Message}",
-                new Dictionary<string, ulong>(), []);
-        }
+        var (applied, message, values) = await CheatHost.DumpLocallyAsync();
+        if (!applied)
+            App.Log.Warn($"offsets page: local dump failed — {message}");
 
-        if (!result.Ok)
-        {
-            App.Log.Warn($"offsets page: local dump failed — {result.Message}");
-            StructStatus.Text = result.Message;
-            SetStructBusy(false);
-            ToastHost.Show(result.Message, ToastKind.Warn);
-            return;
-        }
-
-        var (applied, message) = CheatHost.ApplyLocalDump(result.Values);
         StructStatus.Text = message;
         SetStructBusy(false);
         RefreshStructDetail();
         ToastHost.Show(message, applied ? ToastKind.Ok : ToastKind.Warn);
 
-        if (applied && result.Values.Count > 0)
+        if (applied && values is { Count: > 0 })
         {
             // Share ONLY the keys this dump verified locally. Uploading the
             // merged active table was how a stale key from another build (the
             // dead VisualEngine pointer) got republished as if it were verified
             // for this build; the dumper now fails unless its core keys are in
-            // result.Values, so this is a complete, checked table.
-            string version = InjectionHost.ClientVersion;
-            var values = new Dictionary<string, ulong>(result.Values);
-            _ = ShareDumpAsync(version, values);
+            // the verified values, so this is a complete, checked table.
+            _ = ShareDumpAsync(InjectionHost.ClientVersion, values);
         }
     }
 

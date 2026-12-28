@@ -10,6 +10,26 @@
       <TextBlock Style="{StaticResource ZoxPageSubtitle}"
                  Text="Input that plays differently to everyone else. Both switches work in any window, not just this one, and both pass the keys you press through to the game unchanged." />
 
+      <!-- Freshness banner: only visible while the active struct table does
+           not match the installed client build. -->
+      <Border x:Name="OffsetsBanner" Style="{StaticResource ZoxCard}" Margin="0,16,0,0"
+              Visibility="Collapsed">
+        <Grid Margin="20,12">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+          </Grid.ColumnDefinitions>
+          <TextBlock x:Name="OffsetsBannerText" Grid.Column="0"
+                     Style="{StaticResource ZoxRowDescription}"
+                     TextWrapping="Wrap" VerticalAlignment="Center" />
+          <ui:Button Grid.Column="1" x:Name="OffsetsBannerDumpButton" Content="Dump locally"
+                     Margin="12,0,0,0" Height="32" MinWidth="120"
+                     Style="{StaticResource ZoxButtonSecondary}"
+                     Click="OnBannerDumpLocally"
+                     ToolTip="Scan the running Roblox client for struct offsets" />
+        </Grid>
+      </Border>
+
       <!-- ===================== SNAP TAP ===================== -->
       <StackPanel Margin="0,24,0,0">
         <TextBlock Style="{StaticResource ZoxSectionLabel}" Text="Snap Tap" />

@@ -17,15 +17,21 @@ namespace Zox.Setup;
 /// Zox Setup. Two jobs, one window:
 ///
 ///   INSTALL   — copy the Zox.exe shipped next to this installer
-///               (Zox-Setup.zip) into %LOCALAPPDATA%\Zox\app, lay down Start
-///               Menu + Desktop shortcuts and an Add/Remove-Programs entry,
-///               and make sure the .NET 8 Desktop Runtime is present (open
-///               the official download page when it is not). No network
-///               code, no embedded payload, no downloaded executable.
+///               (Zox-Setup.zip) into %LOCALAPPDATA%\Zox\app, copy this
+///               installer's own files into %LOCALAPPDATA%\Zox\app\setup,
+///               lay down Start Menu + Desktop shortcuts and an
+///               Add/Remove-Programs entry pointing at that installed copy
+///               (so deleting the extracted zip folder cannot break
+///               uninstall), and make sure the .NET 8 Desktop Runtime is
+///               present (open the official download page when it is not).
+///               No network code, no embedded payload, no downloaded exe.
 ///   UNINSTALL — remove the program files, the shortcuts and the ARP entry,
 ///               then ask: delete EVERYTHING (settings, flags, logs) or keep
 ///               them for a future install. (Keep is the default — a
-///               launcher's flags.json is user work, not cache.)
+///               launcher's flags.json is user work, not cache.) When this
+///               process is the installed copy inside app\setup, a detached
+///               cmd removes the rest of the folder after the window closes,
+///               because a running exe cannot delete itself.
 ///
 /// Everything is %LOCALAPPDATA%\Zox, so the whole flow works without admin
 /// and matches where the app itself already reads and writes.
@@ -64,9 +70,16 @@ public partial class MainWindow : FluentWindow
     private Action? _sheetSecondary;
     private Action? _sheetGhost;
 
+    // Set by DoUninstall when this process is running from inside InstallDir
+    // (the installed copy of Zox-Setup.exe in <install>\setup). The running
+    // exe and its DLLs stay locked until the process exits, so the folder is
+    // removed by a detached cmd after the window closes.
+    private string? _pendingRemoval;
+
     public MainWindow()
     {
         InitializeComponent();
+        Closed += (_, _) => SchedulePendingRemoval();
     }
 
     // ------------------------------------------------------------ lifecycle
@@ -309,8 +322,10 @@ public partial class MainWindow : FluentWindow
 
             // Copy the sidecar app straight into the folder it is installed to.
             // Nothing is unpacked to a temporary folder and run from there.
-            Payload.CopyApp(sidecarDir, InstallDir);
-            int copied = 1;
+            // Also copy this installer into <install>\setup, so uninstall and
+            // repair keep working after the extracted zip folder is deleted.
+            bool appCopied = Payload.CopyApp(sidecarDir, InstallDir);
+            int copied = (appCopied ? 1 : 0) + Payload.CopyInstaller(InstallDir);
 
             WriteShortcuts();
             WriteUninstallKey();
@@ -319,7 +334,7 @@ public partial class MainWindow : FluentWindow
                 ? (FileVersionInfo.GetVersionInfo(Path.Combine(InstallDir, InstallExeName)).FileVersion ?? "?")
                 : "?";
 
-            App.LogLine("install: copied " + copied + " file from " + sidecarDir + " to " +
+            App.LogLine("install: copied " + copied + " file(s) from " + sidecarDir + " to " +
                         InstallDir + " (version " + version + ")");
 
             return new InstallOutcome
@@ -327,7 +342,9 @@ public partial class MainWindow : FluentWindow
                 Installed = true,
                 Copied = copied,
                 Version = version,
-                Status = $"Installed {copied} files (version {version}). Zox is in your Start Menu.",
+                Status = copied > 0
+                    ? $"Installed {copied} files (version {version}). Zox is in your Start Menu."
+                    : $"Zox {version} is already installed. Shortcuts refreshed.",
             };
         }
         catch (Exception ex)
@@ -394,6 +411,18 @@ public partial class MainWindow : FluentWindow
         }
     }
 
+    /// <summary>
+    /// Where the installed uninstaller lives. Shortcuts and the Add/Remove
+    /// Programs entry point at this copy, not at wherever Zox-Setup.zip was
+    /// extracted to: deleting the extracted folder used to leave an uninstall
+    /// entry that pointed at nothing.
+    /// </summary>
+    private static string UninstallerPath()
+    {
+        string installed = Payload.InstalledSetupExe(InstallDir);
+        return File.Exists(installed) ? installed : Payload.ExecutablePath;
+    }
+
     private void WriteShortcuts()
     {
         Directory.CreateDirectory(StartMenuDir);
@@ -402,7 +431,7 @@ public partial class MainWindow : FluentWindow
         WriteShortcut(Path.Combine(StartMenuDir, "Zox.lnk"), target);
         WriteShortcut(DesktopShortcut, target);
         WriteShortcut(Path.Combine(StartMenuDir, "Uninstall Zox.lnk"),
-            Payload.ExecutablePath, "/uninstall");
+            UninstallerPath(), "/uninstall");
     }
 
     /// <summary>
@@ -436,7 +465,7 @@ public partial class MainWindow : FluentWindow
     private void WriteUninstallKey()
     {
         using var key = Registry.CurrentUser.CreateSubKey(UninstallKeyPath);
-        string uninstaller = Payload.ExecutablePath;
+        string uninstaller = UninstallerPath();
 
         key.SetValue("DisplayName", "Zox");
         key.SetValue("DisplayVersion", File.Exists(Path.Combine(InstallDir, InstallExeName))
@@ -475,6 +504,52 @@ public partial class MainWindow : FluentWindow
             ghost: "Cancel");
     }
 
+    /// <summary>True when this process is the installed copy under InstallDir.</summary>
+    private static bool RunningFromInstallDir()
+    {
+        try
+        {
+            string exe = Path.GetFullPath(Payload.ExecutablePath);
+            string dir = Path.GetFullPath(InstallDir)
+                .TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            return exe.StartsWith(dir, StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Remove _pendingRemoval once this process has exited and let go of its
+    /// own exe/DLLs. Called from the window's Closed handler, or right away
+    /// for headless --uninstall (that process exits immediately afterwards).
+    /// A detached cmd waits two seconds, deletes the tree quietly, and exits.
+    /// </summary>
+    private void SchedulePendingRemoval()
+    {
+        string? path = _pendingRemoval;
+        _pendingRemoval = null;
+        if (path is null || !Directory.Exists(path))
+            return;
+
+        try
+        {
+            string script = $"ping -n 3 127.0.0.1 >nul & rd /s /q \"{path}\"";
+            Process.Start(new ProcessStartInfo("cmd.exe", "/d /s /c \"" + script + "\"")
+            {
+                CreateNoWindow = true,
+                UseShellExecute = false,
+                WindowStyle = ProcessWindowStyle.Hidden,
+            });
+            App.LogLine("uninstall: scheduled removal of " + path + " after exit");
+        }
+        catch (Exception ex)
+        {
+            App.LogLine("uninstall: could not schedule removal of " + path + " - " + ex.Message);
+        }
+    }
+
     /// <summary>The uninstall itself, after the sheet has an answer.</summary>
     private void DoUninstall(bool keepData)
     {
@@ -483,6 +558,7 @@ public partial class MainWindow : FluentWindow
 
         try
         {
+            bool fromInstall = RunningFromInstallDir();
             int removed = 0;
             if (Directory.Exists(InstallDir))
             {
@@ -504,14 +580,49 @@ public partial class MainWindow : FluentWindow
 
             if (!keepData)
             {
-                // The whole data root: settings, flags, presets, logs and the
-                // app folder beside them. If Zox is still running the delete
-                // partially fails — say so instead of pretending.
-                try { if (Directory.Exists(ZoxRoot)) Directory.Delete(ZoxRoot, recursive: true); }
-                catch (IOException)
+                if (fromInstall)
                 {
-                    StatusText.Text = "Some files are still open — close Zox and run the uninstaller again for a full wipe.";
+                    // Running from <install>\setup: the app folder cannot go
+                    // until this process exits. Delete every other data-root
+                    // entry now; the delayed removal takes what is left.
+                    try
+                    {
+                        foreach (string entry in Directory.EnumerateFileSystemEntries(ZoxRoot))
+                        {
+                            if (string.Equals(Path.GetFullPath(entry),
+                                    Path.GetFullPath(InstallDir),
+                                    StringComparison.OrdinalIgnoreCase))
+                                continue;
+                            try
+                            {
+                                if (Directory.Exists(entry))
+                                    Directory.Delete(entry, recursive: true);
+                                else
+                                    File.Delete(entry);
+                            }
+                            catch (IOException) { }
+                            catch (UnauthorizedAccessException) { }
+                        }
+                    }
+                    catch (Exception) { }
                 }
+                else
+                {
+                    // The whole data root: settings, flags, presets, logs and the
+                    // app folder beside them. If Zox is still running the delete
+                    // partially fails — say so instead of pretending.
+                    try { if (Directory.Exists(ZoxRoot)) Directory.Delete(ZoxRoot, recursive: true); }
+                    catch (IOException)
+                    {
+                        StatusText.Text = "Some files are still open — close Zox and run the uninstaller again for a full wipe.";
+                    }
+                }
+            }
+
+            if (fromInstall)
+            {
+                // The running exe and Wpf.Ui.dll are locked until close.
+                _pendingRemoval = keepData ? InstallDir : ZoxRoot;
             }
 
             StepTitle.Text = "Uninstalled";
@@ -681,6 +792,10 @@ public partial class MainWindow : FluentWindow
             _mode = Mode.Uninstall;
             Render();
             DoUninstall(keepData);
+            // Headless mode exits right after the result file is written, so
+            // schedule the cleanup now instead of waiting for a window Closed
+            // event that an unshown window never raises.
+            SchedulePendingRemoval();
             return $"{StepTitle.Text} — {StatusText.Text}";
         }
         catch (Exception ex)
@@ -709,6 +824,10 @@ public partial class MainWindow : FluentWindow
                 ? "present (8 or newer)"
                 : "MISSING"),
             "installed now : " + (IsInstalled ? "yes" : "no"),
+            "uninstaller   : " + (File.Exists(Payload.InstalledSetupExe(InstallDir))
+                ? Payload.InstalledSetupExe(InstallDir)
+                : "not installed yet (install copies it to " +
+                  Payload.InstalledSetupDir(InstallDir) + ")"),
         };
 
         try

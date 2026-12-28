@@ -134,6 +134,47 @@ public static class CheatHost
 
     public static bool HasOffsets => OffsetCount >= CheatOffsetTable.MinValidEntries;
 
+    /// <summary>
+    /// True when the active struct table was built for the client build Zox
+    /// resolves right now. Unknown client or untagged table counts as not fresh,
+    /// because that is exactly when a Roblox update silently breaks the tools.
+    /// </summary>
+    public static bool OffsetsFresh
+    {
+        get
+        {
+            string client = InjectionHost.ClientVersion;
+            return HasOffsets && client.Length > 0 &&
+                   string.Equals(OffsetVersion, client, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    /// <summary>
+    /// One sentence for the freshness banners; empty when the table matches the
+    /// installed client.
+    /// </summary>
+    public static string OffsetsFreshnessNote
+    {
+        get
+        {
+            string client = InjectionHost.ClientVersion;
+            if (OffsetsFresh)
+                return string.Empty;
+
+            if (!HasOffsets)
+                return client.Length > 0
+                    ? $"No struct offsets loaded for {client}."
+                    : "No struct offsets loaded.";
+
+            if (OffsetVersion.Length == 0)
+                return "The loaded struct offsets are not tied to your client build.";
+
+            return client.Length == 0
+                ? $"Offsets are for {OffsetVersion}; the installed client build is unknown."
+                : $"Offsets are for {OffsetVersion}, but your client is {client}.";
+        }
+    }
+
     /// <summary>The one line the Noclip switch shows. Says WHY when it is not
     /// writing, because "on and nothing happens" is the bug class here.</summary>
     public static string NoClipStatus
@@ -405,11 +446,25 @@ public static class CheatHost
             {
                 string why = errors.Count > 0 ? errors[0] : "no source returned a table";
                 App.Log.Warn($"cheats: offset update failed for {version} — {why}");
+
+                // No online table passed while a client is running: derive the
+                // table from that client instead of making the user find the
+                // Dump locally button. This is the update-day path — the one
+                // moment the online sources are stale by definition.
+                if (runningPid != 0)
+                {
+                    App.Log.Info("cheats: online tables failed the live check — auto-dumping from the running client");
+                    var (dumped, dumpMessage, _) = await DumpLocallyAsync().ConfigureAwait(false);
+                    if (dumped)
+                        return (true, dumpMessage);
+                    return (false,
+                        $"No online table passed for {version} ({why}). " +
+                        $"Local dump also failed: {dumpMessage}");
+                }
+
                 return (false,
                     $"No table passed for {version} ({why}). " +
-                    (runningPid != 0
-                        ? "Stay in a game and use Dump locally to build a verified table."
-                        : "Start Roblox and join a game, then try again."));
+                    "Start Roblox and join a game, then try again.");
             }
 
             ApplyOffsets(table, version);
@@ -463,6 +518,54 @@ public static class CheatHost
         return (true, $"Local dump applied: {values.Count} keys verified, {OffsetCount} offsets{forWhat}.");
     }
 
+    private static int _dumpRunning;
+
+    /// <summary>
+    /// Scan the running Roblox client with <see cref="LocalOffsetDumper"/> and
+    /// apply the result. Single-flight: a second call while a dump is running
+    /// returns immediately instead of launching a parallel scan. Returns the
+    /// verified values on success so the caller can share them.
+    /// </summary>
+    public static async Task<(bool Ok, string Message, Dictionary<string, ulong>? Values)>
+        DumpLocallyAsync()
+    {
+        if (Interlocked.Exchange(ref _dumpRunning, 1) == 1)
+            return (false, "A local dump is already running.", null);
+
+        try
+        {
+            string version = InjectionHost.ClientVersion;
+            LocalDumpResult result;
+            try
+            {
+                result = await Task.Run(() => LocalOffsetDumper.DumpRunning(
+                    version, line => App.Log.Info($"dump: {line}"))).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                App.Log.Error($"cheats: local dump threw — {ex.Message}");
+                return (false, $"Dump failed: {ex.Message}", null);
+            }
+
+            if (!result.Ok)
+            {
+                App.Log.Warn($"cheats: local dump failed — {result.Message}");
+                return (false, result.Message, null);
+            }
+
+            var (applied, message) = ApplyLocalDump(result.Values);
+            if (!applied)
+                return (false, message, null);
+
+            var verified = new Dictionary<string, ulong>(result.Values);
+            return (true, message, verified.Count > 0 ? verified : null);
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _dumpRunning, 0);
+        }
+    }
+
     /// <summary>A copy of the active struct offset table, for the Offsets page.</summary>
     public static IReadOnlyDictionary<string, ulong> OffsetsSnapshot()
     {
@@ -499,28 +602,13 @@ public static class CheatHost
             {
                 App.Log.Warn($"cheats: offsets {_offsetVersion} do not resolve the VisualEngine " +
                              $"in pid {pid} — refreshing the struct table");
-                var (ok, _) = await UpdateOffsetsAsync().ConfigureAwait(false);
+                // UpdateOffsetsAsync derives the table from the running client
+                // automatically when no online table passes the live check.
+                var (ok, message) = await UpdateOffsetsAsync().ConfigureAwait(false);
                 if (ok)
-                    return;
-
-                // No online table passed the live check (typical right after a
-                // Roblox update). Derive it from the running client with the
-                // hardened dumper and apply it, instead of leaving ESP/aimbot
-                // dead until the user finds the Dump locally button.
-                App.Log.Warn("cheats: no online table passed the live check — deriving offsets locally from the running client");
-                string version = InjectionHost.ClientVersion;
-                var dump = await Task.Run(() => LocalOffsetDumper.DumpRunning(
-                    version, line => App.Log.Info($"dump: {line}"))).ConfigureAwait(false);
-                if (!dump.Ok)
-                {
-                    App.Log.Warn($"cheats: local recovery dump failed — {dump.Message}");
-                    return;
-                }
-                var (applied, message) = ApplyLocalDump(dump.Values);
-                if (applied)
-                    App.Log.Ok($"cheats: auto local dump — {message}");
+                    App.Log.Ok($"cheats: offset recovery — {message}");
                 else
-                    App.Log.Warn($"cheats: local recovery dump was not applied — {message}");
+                    App.Log.Warn($"cheats: offset recovery failed — {message}");
             }
             finally
             {

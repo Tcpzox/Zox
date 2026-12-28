@@ -11,6 +11,25 @@
       <TextBlock Style="{StaticResource ZoxPageSubtitle}" TextWrapping="Wrap"
                  Text="The two offset tables Zox uses: flag offsets for injecting flags, and struct offsets for the Unfair tools. Update them online, or dump the struct table from the running Roblox client." />
 
+      <!-- Freshness banner: only visible while the active struct table does
+           not match the installed client build. -->
+      <Border x:Name="OffsetsBanner" Style="{StaticResource ZoxCard}" Margin="0,16,0,0"
+              Visibility="Collapsed">
+        <Grid Margin="20,12">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+          </Grid.ColumnDefinitions>
+          <TextBlock x:Name="OffsetsBannerText" Grid.Column="0"
+                     Style="{StaticResource ZoxRowDescription}"
+                     TextWrapping="Wrap" VerticalAlignment="Center" />
+          <ui:Button Grid.Column="1" Content="Dump locally" Margin="12,0,0,0"
+                     Style="{StaticResource ZoxButtonPrimary}"
+                     Height="32" MinWidth="120" Click="OnDumpLocally"
+                     ToolTip="Scan the running Roblox client and write the table to disk" />
+        </Grid>
+      </Border>
+
       <!-- Flag offsets -->
       <Border Style="{StaticResource ZoxCard}" Margin="0,24,0,0">
         <StackPanel>

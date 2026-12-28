@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using Zox.Core.Storage;
 
@@ -142,6 +143,111 @@ public sealed class PresetStore
         {
             return false;
         }
+    }
+
+    /// <summary>
+    /// Copy a preset out to a file the user picks, for sharing or backup.
+    /// The bytes are the same plain flag object the presets folder holds, so
+    /// the exported file is readable by Zox and by the old injector alike.
+    /// Returns null on success, or a sentence describing the failure.
+    /// </summary>
+    public string? Export(string name, string destinationPath)
+    {
+        if (!IsValidName(name))
+            return "That preset name cannot be used.";
+        if (string.IsNullOrWhiteSpace(destinationPath))
+            return "No export file was chosen.";
+
+        try
+        {
+            lock (_ioLock)
+            {
+                string source = PathFor(name);
+                if (!File.Exists(source))
+                    return $"The preset {name} does not exist.";
+
+                string text = File.ReadAllText(source);
+                if (FlagsImporter.Parse(text).Count == 0)
+                    return $"The preset {name} has no readable flags.";
+
+                string? dir = Path.GetDirectoryName(Path.GetFullPath(destinationPath));
+                if (!string.IsNullOrEmpty(dir))
+                    Directory.CreateDirectory(dir);
+                File.WriteAllText(destinationPath, text);
+            }
+            return null;
+        }
+        catch (Exception ex)
+        {
+            return $"Could not export {name}: {ex.Message}";
+        }
+    }
+
+    /// <summary>
+    /// Read a preset file from anywhere on disk and save it into this store.
+    /// The saved name comes from <paramref name="preferredName"/> or the file
+    /// name, sanitised with <see cref="SanitizeName"/>, and gets " (2)", " (3)"…
+    /// appended rather than overwriting an existing preset. Returns the saved
+    /// name (null on failure) plus a sentence for the status line.
+    /// </summary>
+    public (string? Name, string Message) Import(string sourcePath, string? preferredName = null)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(sourcePath) || !File.Exists(sourcePath))
+                return (null, "That preset file does not exist.");
+
+            List<FlagEntry> flags = FlagsImporter.Parse(File.ReadAllText(sourcePath));
+            if (flags.Count == 0)
+                return (null, "No flags were found in that file.");
+
+            string baseName = SanitizeName(
+                string.IsNullOrWhiteSpace(preferredName)
+                    ? Path.GetFileNameWithoutExtension(sourcePath)
+                    : preferredName);
+            if (baseName.Length == 0)
+                baseName = "Imported preset";
+
+            string name = baseName;
+            for (int n = 2; Exists(name) && n < 1000; n++)
+                name = $"{baseName} ({n})";
+
+            if (!Save(name, flags))
+                return (null, $"Could not write the preset {name}.");
+
+            return (name, $"Imported {flags.Count:N0} flag(s) as {name}.");
+        }
+        catch (Exception ex)
+        {
+            return (null, $"Could not import that file: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Turn an arbitrary file or preset name into one <see cref="IsValidName"/>
+    /// accepts: every character outside the allowed set becomes '-', runs of
+    /// dots are collapsed, and the result is trimmed to 64 characters.
+    /// </summary>
+    public static string SanitizeName(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            return "";
+
+        var sb = new StringBuilder(raw.Length);
+        foreach (char c in raw.Trim())
+        {
+            bool ok = char.IsLetterOrDigit(c) || c is ' ' or '-' or '_' or '.' or '(' or ')';
+            sb.Append(ok ? c : '-');
+        }
+
+        string s = sb.ToString().Trim();
+        while (s.Contains("..", StringComparison.Ordinal))
+            s = s.Replace("..", ".", StringComparison.Ordinal);
+        if (s.Length > 64)
+            s = s[..64].Trim();
+        if (s is "." or "..")
+            return "";
+        return IsValidName(s) ? s : "";
     }
 
     /// <summary>Path a preset would be written to. Public so the UI can show it.</summary>

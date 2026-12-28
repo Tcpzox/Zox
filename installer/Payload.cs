@@ -27,6 +27,22 @@ internal static class Payload
     /// <summary>The app image the installer lays down.</summary>
     public const string AppExeName = "Zox.exe";
 
+    /// <summary>The installer exe name, both in the zip and in the installed copy.</summary>
+    public const string SetupExeName = "Zox-Setup.exe";
+
+    /// <summary>
+    /// What Zox-Setup.zip puts beside Zox-Setup.exe. The installer copies these
+    /// three into &lt;install&gt;\setup so the shortcuts and the Add/Remove
+    /// Programs entry point at a copy that stays put even after the extracted
+    /// zip folder is deleted.
+    /// </summary>
+    private static readonly string[] InstallerFiles =
+    {
+        SetupExeName,
+        SetupExeName + ".config",
+        "Wpf.Ui.dll",
+    };
+
     /// <summary>Shown when the sidecar app is missing from the extracted folder.</summary>
     public const string MissingAppMessage =
         "Zox.exe was not found next to this installer. Extract the whole " +
@@ -48,23 +64,84 @@ internal static class Payload
         if (File.Exists(Path.Combine(baseDir, AppExeName)))
             return baseDir;
 
+        // The installed copy of the installer lives in <install>\setup, one
+        // level below <install>\Zox.exe. Reinstalling through the Start Menu
+        // or Add/Remove Programs copy works without the original zip folder.
+        string? parent = Path.GetDirectoryName(baseDir);
+        if (parent is { Length: > 0 }
+            && string.Equals(Path.GetFileName(baseDir), "setup", StringComparison.OrdinalIgnoreCase)
+            && File.Exists(Path.Combine(parent, AppExeName)))
+            return parent;
+
         return null;
     }
+
+    /// <summary>The folder holding the installed copy of the installer.</summary>
+    public static string InstalledSetupDir(string installDir) =>
+        Path.Combine(installDir, "setup");
+
+    /// <summary>The installed copy of Zox-Setup.exe that shortcuts and ARP point at.</summary>
+    public static string InstalledSetupExe(string installDir) =>
+        Path.Combine(InstalledSetupDir(installDir), SetupExeName);
 
     /// <summary>
     /// Copy the sidecar Zox.exe into the install folder, leaving the source
     /// untouched. Only Zox.exe is copied - never the installer's own files,
     /// which now sit in the same extracted folder.
+    /// Returns false when the source and destination are the same file (the
+    /// installed copy reinstalling over itself).
     /// </summary>
-    public static void CopyApp(string sidecarDir, string installDir)
+    public static bool CopyApp(string sidecarDir, string installDir)
     {
         Directory.CreateDirectory(installDir);
 
         string source = Path.Combine(sidecarDir, AppExeName);
         string target = Path.Combine(installDir, AppExeName);
 
-        // Write under a temporary name, then swap. A half-written file must
-        // never replace a working install.
+        if (SamePath(source, target))
+        {
+            CleanLegacyStaging();
+            return false;
+        }
+
+        CopyReplacing(source, target);
+        CleanLegacyStaging();
+        return true;
+    }
+
+    /// <summary>
+    /// Copy this installer's own files into &lt;install&gt;\setup. Returns how
+    /// many files were written (0 when the running copy is already the
+    /// installed copy). Missing optional files (the .config, the DLL) are
+    /// skipped rather than failing the install; Zox-Setup.exe itself is
+    /// always present because it is the running process.
+    /// </summary>
+    public static int CopyInstaller(string installDir)
+    {
+        string targetDir = InstalledSetupDir(installDir);
+        Directory.CreateDirectory(targetDir);
+
+        int copied = 0;
+        foreach (string name in InstallerFiles)
+        {
+            string source = Path.Combine(BaseDirectory, name);
+            string target = Path.Combine(targetDir, name);
+            if (!File.Exists(source) || SamePath(source, target))
+                continue;
+
+            CopyReplacing(source, target);
+            copied++;
+        }
+
+        return copied;
+    }
+
+    /// <summary>
+    /// Write under a temporary name, then swap. A half-written file must never
+    /// replace a working install.
+    /// </summary>
+    private static void CopyReplacing(string source, string target)
+    {
         string staging = target + ".install";
         File.Copy(source, staging, overwrite: true);
         if (File.Exists(target))
@@ -75,9 +152,11 @@ internal static class Payload
             File.Delete(target);
         }
         File.Move(staging, target);
-
-        CleanLegacyStaging();
     }
+
+    private static bool SamePath(string a, string b) =>
+        string.Equals(Path.GetFullPath(a), Path.GetFullPath(b),
+            StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Remove the old %LOCALAPPDATA%\Zox-Setup folder that earlier installer

@@ -635,6 +635,59 @@
           </Border>
         </StackPanel>
 
+        <!-- ===================== CLIENT ===================== -->
+        <StackPanel>
+          <TextBlock Style="{StaticResource ZoxSectionLabel}" Text="Client" />
+
+          <Border Style="{StaticResource ZoxCard}" Margin="0,8,0,24">
+            <StackPanel>
+
+              <!-- Reinstall Roblox -->
+              <Grid Margin="20,14">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                  <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Reinstall Roblox" />
+                  <TextBlock Style="{StaticResource ZoxRowDescription}"
+                             Text="Downloads the latest production Roblox web client from Roblox's CDN — the same client roblox.com installs, not the Microsoft Store app. Replaces the client in the selected folder and deletes the other versions there. Close Roblox first." />
+                </StackPanel>
+                <ui:Button Grid.Column="1" x:Name="ReinstallRobloxButton" Content="Reinstall latest"
+                           VerticalAlignment="Center" Click="OnReinstallRoblox"
+                           Style="{StaticResource ZoxButtonSecondary}"
+                           Height="32" MinWidth="120"
+                           ToolTip="Download and install the latest production Roblox client" />
+              </Grid>
+              <Border Style="{StaticResource ZoxDivider}" Margin="20,0" />
+
+              <!-- Older build -->
+              <Grid Margin="20,14">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="Auto" />
+                  <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                  <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Install an older build" />
+                  <TextBlock Style="{StaticResource ZoxRowDescription}"
+                             Text="The last 7 WindowsPlayer releases. Older builds are unsupported — Roblox can ban accounts that use them, so you confirm the risk before anything downloads." />
+                </StackPanel>
+                <ComboBox Grid.Column="1" x:Name="VersionCombo" MinWidth="210"
+                          VerticalAlignment="Center"
+                          Style="{StaticResource ZoxComboBox}"
+                          ToolTip="A WindowsPlayer build to install instead of the latest" />
+                <ui:Button Grid.Column="2" x:Name="InstallVersionButton" Content="Install build" Margin="8,0,0,0"
+                           VerticalAlignment="Center" Click="OnInstallSelectedVersion"
+                           Style="{StaticResource ZoxButtonSecondary}"
+                           Height="32" MinWidth="100"
+                           ToolTip="Install the selected WindowsPlayer build" />
+              </Grid>
+
+            </StackPanel>
+          </Border>
+        </StackPanel>
+
         <!-- ===================== CLEANER ===================== -->
         <StackPanel>
           <TextBlock Style="{StaticResource ZoxSectionLabel}" Text="Cleaner" />

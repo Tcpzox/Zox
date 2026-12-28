@@ -69,7 +69,7 @@ Download the latest version from [**GitHub Releases**](https://github.com/Tcpzox
 
 **Requirements:** Windows x64 and administrator privileges. ZOX requests elevation because it writes FastFlags into the Roblox process's memory.
 
-Release binaries are currently distributed unsigned. Each release includes `SHA256SUMS.txt` for integrity verification. To verify a downloaded file, compare its SHA-256 hash with the corresponding entry in that file:
+Release binaries are currently distributed unsigned, so Windows may show an "unknown publisher" SmartScreen prompt. Each release includes `SHA256SUMS.txt` for integrity verification and a GitHub build attestation; see [docs/signing.md](docs/signing.md) for the zero-cost signing routes and status. To verify a downloaded file, compare its SHA-256 hash with the corresponding entry in that file:
 
 ```powershell
 Get-FileHash .\Zox.exe -Algorithm SHA256

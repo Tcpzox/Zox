@@ -9,7 +9,54 @@ Not affiliated with Roblox Corporation.
 ---
 
 
-## 0.1.11 — Installer travels beside the app, no embedded or downloaded payload
+## 0.1.12 - Installer uninstall fixed, client repair and downgrade picker, fresh offsets
+
+**Uninstalling removes the app again, and reinstalling works from the installed
+copy.** The setup now puts a copy of itself beside the app in
+`%LOCALAPPDATA%\Zox\app\setup\` and the Start Menu shortcut plus the Apps & Features
+entry point at that copy. Uninstalling from it removes the app folder, the
+shortcuts and the registry entry, then deletes the install folder after the
+window closes. Running the original installer after an install says "already
+installed. Shortcuts refreshed." instead of failing or half-copying over a
+running exe. Your settings, flags and presets are kept unless you choose
+"remove everything".
+
+**Settings → Roblox → Client: Reinstall latest, or install an older build.**
+"Reinstall latest" downloads the current production WindowsPlayer web client
+from Roblox's CDN — the same client roblox.com installs, not the Microsoft
+Store app — replaces the client in the selected folder and deletes the other
+versions there. "Install an older build" lists the last 7 WindowsPlayer
+releases (`DeployHistory.txt` joined with the setup-rbxcdn version map) and
+requires you to confirm that Roblox can ban accounts using downgraded clients
+before anything downloads. Both refuse to run while Roblox is open.
+
+**Install Roblox from the hub when no client is found.** The launcher hub now
+shows an "Install Roblox" button when the scan finds no install; it opens
+Settings → Roblox at the Reinstall Roblox row.
+
+**Offset freshness is visible and recovers itself.** The Offsets page and the
+Unfair page show a banner whenever the active struct offset table was not
+built for the installed Roblox client, with a Dump locally button that scans
+the running client. When Roblox is running and no online table passes the live
+check after a Roblox update, Zox now dumps the table from the running client
+automatically instead of leaving the memory tools dead until you find the
+button. Verified dump keys are still shared to the community offsets board.
+
+**Preset export and import.** Each saved preset has an Export button that
+writes a `.zoxpreset` file (plain `{"Flag": "value"}` JSON, readable by Zox and
+the old Python injector). "Import preset" in the Presets header loads such a
+file as a new preset; it never overwrites — a taken name gets " (2)", " (3)"…
+appended.
+
+**Signing status documented.** `docs/signing.md` covers the zero-cost code
+signing routes (SignPath Foundation for open source, Certum Open Source Code
+Signing) and exactly how the release workflow consumes the certificate once
+issued. Builds stay unsigned until one is granted; `SHA256SUMS.txt` and the
+GitHub build attestation remain on every release.
+
+---
+
+## 0.1.11 - Installer travels beside the app, no embedded or downloaded payload
 
 **Antivirus false positives fixed.** `Zox-Setup.exe` no longer hides a copy
 of `Zox.exe` inside itself and no longer downloads one. Both were dropper
