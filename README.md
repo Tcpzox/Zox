@@ -63,9 +63,9 @@ Download the latest version from [**GitHub Releases**](https://github.com/Tcpzox
 
 | Distribution | Approx. size | Runtime | Recommended for |
 | :--- | ---: | :--- | :--- |
-| `Zox-Setup.exe` | 13 MB | Included / handled by installer | **Most users.** Installs ZOX with shortcuts and an uninstall entry. |
-| `Zox.exe` | 8 MB | .NET 8 Desktop Runtime | Portable use on a PC with the required runtime. |
-| `Zox-standalone.exe` | 75 MB | Self-contained | Portable use without installing .NET. |
+| `Zox-Setup.zip` | 6.3 MB | Installer checks for .NET 8 Desktop Runtime | **Most users.** Extract the zip and run `Zox-Setup.exe`. Installs ZOX with shortcuts and an uninstall entry. |
+| `Zox.exe` | 8.8 MB | .NET 8 Desktop Runtime | Portable use on a PC with the required runtime. |
+| `Zox-standalone.exe` | 75.7 MB | Self-contained | Portable use without installing .NET. |
 
 **Requirements:** Windows x64 and administrator privileges. ZOX requests elevation because it writes FastFlags into the Roblox process's memory.
 
@@ -138,7 +138,7 @@ pwsh scripts/release.ps1 -SelfContained -SkipSetup
 
 Build artifacts are written to `dist/`.
 
-The installer deliberately targets .NET Framework 4.8 so it can run on systems that do not already have .NET 8 installed.
+The installer deliberately targets .NET Framework 4.8 so it can run on systems that do not already have .NET 8 installed. It ships in `Zox-Setup.zip` beside `Zox.exe` and its own DLLs: it never embeds or downloads the app, and when the runtime is missing it opens Microsoft's official download page.
 
 </details>
 

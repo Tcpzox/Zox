@@ -30,8 +30,19 @@ public enum MouseAimPhase
 /// (yaw, pitch) and the loop is calibrated for that session. Nothing is stored,
 /// so a sensitivity change is picked up next time the key is pressed.
 ///
-/// The gain can be NEGATIVE — moving the mouse right can decrease yaw — and the
-/// arithmetic below works with the sign either way.
+/// The gain is ALWAYS NEGATIVE, and that is a load-bearing fact, not a
+/// preference. In Roblox's LookAngles convention (yaw = atan2(-nx, -nz)):
+/// mouse right (+dx) turns the view right, which DECREASES yaw; mouse down
+/// (+dy) tilts the view down, which DECREASES pitch. So the probe (dx = +60)
+/// must read a smaller yaw, and the probe (dy = +60) a smaller pitch.
+///
+/// WHY THE SIGN IS CHECKED. When the game is not in mouse-look (no right
+/// button held, shift-lock off) the client drops the move, and whatever the
+/// camera does next — a slow drift, the player's own hand — is not ours. A
+/// probe that accepted that drift measured +2022/rad instead of -578/rad and
+/// inverted the whole aim: every correction turned the view further away,
+/// clamped at the step cap, until the target left the circle. A probe that
+/// cannot produce a negative gain is discarded and retried.
 /// </summary>
 public sealed class MouseAimPlanner
 {
@@ -65,14 +76,37 @@ public sealed class MouseAimPlanner
     /// not a measurement (60 counts at 50 counts/rad was the floor anyway).</summary>
     private const float MinMeasuredRadians = 0.006f;
 
+    /// <summary>Consecutive reads that must agree on the turned angle before
+    /// the turn is believed: a partially applied move is still growing, and
+    /// dividing by the partial value gives a gain that is some fraction of
+    /// the real one.</summary>
+    private const int RequiredStableTicks = 3;
+
+    /// <summary>Two deltas are "the same turn" inside this many radians.</summary>
+    private const float StableRadians = 0.0015f;
+
+    /// <summary>Rejected probes in a row before the probe note is raised.</summary>
+    private const int FailuresBeforeNote = 2;
+
     private int _probeDx;
     private int _probeDy;
     private float _probeYaw;
     private float _probePitch;
     private bool _probeSent;
     private int _settleTicks;
+    private float _lastDelta;
+    private int _stableTicks;
+    private int _failedProbes;
+    private string _probeNote = "";
 
     public MouseAimPhase Phase { get; private set; } = MouseAimPhase.YawProbe;
+
+    /// <summary>
+    /// Why calibration has not completed, when it has failed more than once —
+    /// e.g. the game is not in mouse-look so the probe move never reaches the
+    /// camera. Empty while calibration is merely in progress.
+    /// </summary>
+    public string ProbeNote => _probeNote;
 
     /// <summary>Mouse counts per radian of camera yaw (signed).</summary>
     public float CountsPerRadianYaw { get; private set; }
@@ -93,6 +127,8 @@ public sealed class MouseAimPlanner
         _probeSent = false;
         _probeDx = _probeDy = 0;
         _settleTicks = 0;
+        _stableTicks = 0;
+        _lastDelta = 0f;
         if (Phase == MouseAimPhase.Ready)
             return;
         CountsPerRadianYaw = 0f;
@@ -110,6 +146,10 @@ public sealed class MouseAimPlanner
         _probeSent = false;
         _probeDx = _probeDy = 0;
         _settleTicks = 0;
+        _stableTicks = 0;
+        _lastDelta = 0f;
+        _failedProbes = 0;
+        _probeNote = "";
     }
 
     /// <summary>
@@ -127,6 +167,8 @@ public sealed class MouseAimPlanner
         _probeDy = Phase == MouseAimPhase.PitchProbe ? ProbeCounts : 0;
         _probeSent = true;
         _settleTicks = 0;
+        _stableTicks = 0;
+        _lastDelta = 0f;
 
         return (_probeDx, _probeDy);
     }
@@ -148,49 +190,88 @@ public sealed class MouseAimPlanner
         if (++_settleTicks < SettleTicks)
             return false;                        // input not applied yet
 
+        // The move has had time to land. Now wait until the camera has
+        // STOPPED moving on the same angle for a few ticks: the edge of a
+        // partially applied turn is a fraction of the real gain.
+        if (!BelieveDelta(Phase == MouseAimPhase.YawProbe
+                ? GameMath.ShortestAngleDelta(_probeYaw, now.Yaw)
+                : now.Pitch - _probePitch,
+                out float delta))
+            return _settleTicks >= MaxSettleTicks ? Abandon() : false;
+
         if (Phase == MouseAimPhase.YawProbe)
         {
-            float delta = GameMath.ShortestAngleDelta(_probeYaw, now.Yaw);
-            if (MathF.Abs(delta) < MinMeasuredRadians)
-                return WaitOrRetry();
-
-            float gain = _probeDx / delta;
-            if (!float.IsFinite(gain) || MathF.Abs(gain) < MinGain || MathF.Abs(gain) > MaxGain)
-                return WaitOrRetry();            // not plausible
+            // Wrong-sign delta means the probe did not turn the camera: not
+            // in mouse-look, or another force moved it. Retry, never accept.
+            float gain = delta == 0f ? 0f : _probeDx / delta;
+            if (!float.IsFinite(gain) || gain > -MinGain || gain < -MaxGain)
+                return Abandon();
 
             CountsPerRadianYaw = gain;
             Phase = MouseAimPhase.PitchProbe;
             _probeSent = false;
+            _failedProbes = 0;
             return true;
         }
 
         if (Phase == MouseAimPhase.PitchProbe)
         {
-            float delta = now.Pitch - _probePitch;
-            if (MathF.Abs(delta) < MinMeasuredRadians)
-                return WaitOrRetry();
-
-            float gain = _probeDy / delta;
-            if (!float.IsFinite(gain) || MathF.Abs(gain) < MinGain || MathF.Abs(gain) > MaxGain)
-                return WaitOrRetry();
+            float gain = delta == 0f ? 0f : _probeDy / delta;
+            if (!float.IsFinite(gain) || gain > -MinGain || gain < -MaxGain)
+                return Abandon();
 
             CountsPerRadianPitch = gain;
             Phase = MouseAimPhase.Ready;
             _probeSent = false;
+            _failedProbes = 0;
+            _probeNote = "";
             return true;
         }
 
         return true;
     }
 
-    /// <summary>Keep waiting for the camera to move; after too long, drop the
-    /// probe so <see cref="NextProbe"/> sends a fresh one.</summary>
-    private bool WaitOrRetry()
+    /// <summary>
+    /// True when <paramref name="delta"/> is a real, settled turn: big enough
+    /// to measure and the same value on <see cref="RequiredStableTicks"/>
+    /// consecutive reads. Below that, the probe keeps waiting; a turn that
+    /// never appears leaves the timeout to <see cref="Abandon"/>.
+    /// </summary>
+    private bool BelieveDelta(float delta, out float settled)
     {
-        if (_settleTicks < MaxSettleTicks)
+        settled = delta;
+        if (MathF.Abs(delta) < MinMeasuredRadians)
+        {
+            _stableTicks = 0;
             return false;
+        }
 
+        if (_stableTicks > 0 && MathF.Abs(delta - _lastDelta) <= StableRadians)
+            _stableTicks++;
+        else
+        {
+            _lastDelta = delta;
+            _stableTicks = 1;
+        }
+
+        return _stableTicks >= RequiredStableTicks;
+    }
+
+    /// <summary>
+    /// Drop a probe that produced no usable gain and let <see cref="NextProbe"/>
+    /// send a fresh one. After <see cref="FailuresBeforeNote"/> failures the
+    /// note names the most common cause: the game is not in mouse-look during
+    /// calibration, so the probe move is dropped.
+    /// </summary>
+    private bool Abandon()
+    {
         _probeSent = false;
+        _settleTicks = 0;
+        _stableTicks = 0;
+        _failedProbes++;
+        if (_failedProbes >= FailuresBeforeNote)
+            _probeNote = "the game is not reading the mouse — hold the right mouse button " +
+                         "(or the game's shift-lock) so the camera turns";
         return true;
     }
 

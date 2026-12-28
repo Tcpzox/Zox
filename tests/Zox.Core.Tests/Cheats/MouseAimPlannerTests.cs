@@ -18,6 +18,10 @@ public sealed class MouseAimPlannerTests
     /// a frame, so the camera has not moved on the tick right after a move is
     /// sent. The planner has to wait for it instead of measuring the first
     /// instant it looks.</summary>
+    // Real Roblox: mouse right turns the view right, which DECREASES yaw in
+    // the LookAngles convention, and mouse down decreases pitch. Both gains
+    // are therefore negative; a positive one is a camera that moved on its
+    // own and must be rejected.
     private sealed class FakeCamera(float yawGain, float pitchGain, int delayTicks = 0)
     {
         private readonly List<(int Dx, int Dy, int Left)> _pending = [];
@@ -83,13 +87,13 @@ public sealed class MouseAimPlannerTests
     public void Calibration_recovers_the_camera_gain()
     {
         var planner = new MouseAimPlanner();
-        var camera = new FakeCamera(yawGain: 1200f, pitchGain: 900f);
+        var camera = new FakeCamera(yawGain: -1200f, pitchGain: -900f);
 
         Drive(planner, camera, ticks: 60, new AimAngles(0.2f, 0.1f), smoothing: 1f, maxStep: 60);
 
         Assert.Equal(MouseAimPhase.Ready, planner.Phase);
-        Assert.Equal(1200f, planner.CountsPerRadianYaw, 1f);
-        Assert.Equal(900f, planner.CountsPerRadianPitch, 1f);
+        Assert.Equal(-1200f, planner.CountsPerRadianYaw, 1f);
+        Assert.Equal(-900f, planner.CountsPerRadianPitch, 1f);
     }
 
     [Fact]
@@ -100,20 +104,20 @@ public sealed class MouseAimPlannerTests
         // one gave gains that differed by 4x between presses — the aim then
         // over- or under-shot by whatever ratio it happened to catch.
         var planner = new MouseAimPlanner();
-        var camera = new FakeCamera(yawGain: 700f, pitchGain: 550f, delayTicks: 6);
+        var camera = new FakeCamera(yawGain: -700f, pitchGain: -550f, delayTicks: 6);
 
         Drive(planner, camera, ticks: 120, new AimAngles(0.2f, 0.1f), smoothing: 1f, maxStep: 60);
 
         Assert.True(planner.IsReady);
-        Assert.Equal(700f, planner.CountsPerRadianYaw, 1f);
-        Assert.Equal(550f, planner.CountsPerRadianPitch, 1f);
+        Assert.Equal(-700f, planner.CountsPerRadianYaw, 1f);
+        Assert.Equal(-550f, planner.CountsPerRadianPitch, 1f);
     }
 
     [Fact]
     public void Aim_converges_onto_the_target()
     {
         var planner = new MouseAimPlanner();
-        var camera = new FakeCamera(yawGain: 800f, pitchGain: 650f);
+        var camera = new FakeCamera(yawGain: -800f, pitchGain: -650f);
         var target = new AimAngles(0.4f, -0.15f);
 
         Drive(planner, camera, ticks: 200, target, smoothing: 1f, maxStep: 60);
@@ -140,10 +144,50 @@ public sealed class MouseAimPlannerTests
     }
 
     [Fact]
+    public void A_camera_moving_the_wrong_way_is_never_accepted()
+    {
+        // The field failure: mouse-look was off, the probe move was dropped,
+        // and the camera drifted the other way. The old probe accepted that
+        // as +2022/rad, which inverted every correction. A positive gain is
+        // not a measurement of our mouse and must never become Ready.
+        var planner = new MouseAimPlanner();
+        var camera = new FakeCamera(yawGain: 2000f, pitchGain: 800f);
+
+        Drive(planner, camera, ticks: 400, new AimAngles(0.2f, 0.1f), 1f, 60);
+
+        Assert.False(planner.IsReady);
+        Assert.Equal(0f, planner.CountsPerRadianYaw);
+        Assert.True(planner.ProbeNote.Length > 0, "the operator is told the camera is not turning");
+    }
+
+    [Fact]
+    public void A_stalled_probe_recovers_once_the_mouse_turns_the_camera()
+    {
+        // Stall first (mouse not in look), then a real negative gain: the
+        // planner must start measuring afresh and clear the note.
+        var planner = new MouseAimPlanner();
+        var stalled = new FakeCamera(yawGain: 2000f, pitchGain: 800f);
+        Drive(planner, stalled, ticks: 400, new AimAngles(0.2f, 0.1f), 1f, 60);
+        Assert.False(planner.IsReady);
+        Assert.True(planner.ProbeNote.Length > 0);
+
+        planner.Reset();
+        Assert.Equal("", planner.ProbeNote);
+
+        var camera = new FakeCamera(yawGain: -600f, pitchGain: -800f);
+        Drive(planner, camera, ticks: 120, new AimAngles(0.2f, 0.1f), 1f, 60);
+
+        Assert.True(planner.IsReady);
+        Assert.Equal(-600f, planner.CountsPerRadianYaw, 1f);
+        Assert.Equal(-800f, planner.CountsPerRadianPitch, 1f);
+        Assert.Equal("", planner.ProbeNote);
+    }
+
+    [Fact]
     public void One_step_is_capped()
     {
         var planner = new MouseAimPlanner();
-        var camera = new FakeCamera(yawGain: 500f, pitchGain: 500f);
+        var camera = new FakeCamera(yawGain: -500f, pitchGain: -500f);
 
         Drive(planner, camera, ticks: 60, new AimAngles(0.1f, 0.1f), smoothing: 1f, maxStep: 60);
 
@@ -174,7 +218,7 @@ public sealed class MouseAimPlannerTests
         // so every re-acquire sent another 60-count probe nudge and jerked the
         // view. The gain is a session fact; only the probe in flight is dropped.
         var planner = new MouseAimPlanner();
-        var camera = new FakeCamera(yawGain: 1200f, pitchGain: 900f);
+        var camera = new FakeCamera(yawGain: -1200f, pitchGain: -900f);
 
         Drive(planner, camera, ticks: 60, new AimAngles(0.2f, 0.1f), smoothing: 1f, maxStep: 60);
         Assert.True(planner.IsReady);
@@ -182,8 +226,8 @@ public sealed class MouseAimPlannerTests
         planner.CancelProbe();
 
         Assert.True(planner.IsReady);
-        Assert.Equal(1200f, planner.CountsPerRadianYaw, 1f);
-        Assert.Equal(900f, planner.CountsPerRadianPitch, 1f);
+        Assert.Equal(-1200f, planner.CountsPerRadianYaw, 1f);
+        Assert.Equal(-900f, planner.CountsPerRadianPitch, 1f);
     }
 
     [Fact]
@@ -205,7 +249,7 @@ public sealed class MouseAimPlannerTests
     public void Smoothing_makes_the_first_step_smaller()
     {
         var planner = new MouseAimPlanner();
-        var camera = new FakeCamera(yawGain: 1000f, pitchGain: 1000f);
+        var camera = new FakeCamera(yawGain: -1000f, pitchGain: -1000f);
 
         Drive(planner, camera, ticks: 60, new AimAngles(0.1f, 0.1f), smoothing: 1f, maxStep: 60);
 

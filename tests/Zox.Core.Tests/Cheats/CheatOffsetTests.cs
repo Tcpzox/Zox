@@ -61,6 +61,34 @@ public class CheatOffsetParserTests
     }
 
     [Fact]
+    public void Json_with_trailing_commas_like_the_published_struct_dump_parses()
+    {
+        // The zox-offsets struct file has a trailing comma in its metadata
+        // block; strict parsing rejected the whole file ("0 entries, not a
+        // layout") and the merge never saw its keys.
+        const string json = """
+            {
+              "metadata": {
+                "client_version": "version-c1f9d027352b4852",
+                "count": 3,
+              },
+              "offsets": {
+                "Primitive.Size": "0x1c4",
+                "Primitive.CanCollide": "0x1be",
+                "Primitive.Anchored": "0x1be",
+              }
+            }
+            """;
+
+        var map = CheatOffsetParser.ParseJson(json);
+
+        Assert.Equal(3, map.Count);
+        Assert.Equal(0x1c4UL, map["Primitive.Size"]);
+        Assert.Equal(0x1beUL, map["Primitive.CanCollide"]);
+        Assert.False(map.Keys.Any(k => k.StartsWith("metadata", StringComparison.Ordinal)));
+    }
+
+    [Fact]
     public void A_version_header_is_read_back()
     {
         Assert.Equal("version-02c37bc51a384b8f",
@@ -263,6 +291,128 @@ public class CheatOffsetTableTests
     }
 
     [Fact]
+    public void MergeMissing_adds_absent_keys_and_never_overrides_a_key_the_base_names()
+    {
+        var table = new CheatOffsetTable();
+        table.Merge(new Dictionary<string, ulong>
+        {
+            ["Camera.Rotation"] = 192,
+            ["Primitive.Flags"] = 81,
+        });
+
+        int added = table.MergeMissing(new Dictionary<string, ulong>
+        {
+            ["Camera.Rotation"] = 216,          // base wins
+            ["Primitive.Flags"] = 446,          // base wins
+            ["Primitive.CanCollide"] = 0x1be,   // absent: added
+            ["Primitive.Anchored"] = 0x1be,     // absent: added
+        });
+
+        Assert.Equal(2, added);
+        Assert.Equal(192, table.CameraRotation);
+        Assert.Equal(0x1beL, table.PrimitiveFlags);   // dump key now resolves
+        // The same keys again are all present: nothing more is added.
+        Assert.Equal(0, table.MergeMissing(new Dictionary<string, ulong>
+        {
+            ["Primitive.CanCollide"] = 0x1be,
+        }));
+    }
+
+    [Fact]
+    public async Task A_second_source_that_passes_fills_the_keys_the_first_table_lacks()
+    {
+        static string Body(bool dump)
+        {
+            var entries = new List<string> { "\"Camera.Rotation\": " + (dump ? 192 : 100) };
+            if (dump)
+            {
+                entries.Add("\"Primitive.CanCollide\": \"0x1be\"");
+                entries.Add("\"Primitive.Anchored\": \"0x1be\"");
+            }
+            else
+            {
+                entries.Add("\"Primitive.Flags\": 81");
+            }
+            for (int i = 0; i < CheatOffsetTable.MinValidEntries; i++)
+                entries.Add($"\"Test.Key{i}\": {i + 1}");
+            return "{ \"offsets\": { " + string.Join(", ", entries) + " } }";
+        }
+
+        // The live getvexor route answers first and passes; the per-build
+        // zox-offsets dump (later URL) carries Primitive.CanCollide which the
+        // live table lacks. Stopping at the first table left it missing.
+        var handler = new Handler(req =>
+        {
+            string url = req.RequestUri!.AbsoluteUri;
+            if (url == "https://getvexor.fyi/offsets.json")
+                return Task.FromResult(Ok(Body(dump: false)));
+            if (url.Contains("raw.githubusercontent.com", StringComparison.Ordinal))
+                return Task.FromResult(Ok(Body(dump: true)));
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.NotFound));
+        });
+
+        using var http = new HttpClient(handler);
+        using var fetcher = new CheatOffsetFetcher(http)
+        {
+            Validate = table => table.CameraRotation is 100 or 192,
+        };
+
+        var (table, source, _) = await fetcher.FetchAsync("version-02c37bc51a384b8f");
+
+        Assert.NotNull(table);
+        Assert.Equal("getvexor.fyi", source);
+        Assert.Equal(100, table!.CameraRotation);       // base value kept
+        Assert.Equal(0x1beL, table.PrimitiveFlags);     // dump key merged in
+        Assert.True(table.Count >= CheatOffsetTable.MinValidEntries + 2);
+
+        static HttpResponseMessage Ok(string body) =>
+            new(System.Net.HttpStatusCode.OK) { Content = new StringContent(body) };
+    }
+
+    [Fact]
+    public async Task A_second_source_that_fails_the_live_check_is_not_merged()
+    {
+        static string Body(bool later)
+        {
+            var entries = new List<string>
+            {
+                "\"Camera.Rotation\": 100",
+                "\"Primitive.CanCollide\": \"0x1be\"",
+            };
+            if (later)
+                entries.Add("\"Primitive.Anchored\": \"0x1be\"");
+            for (int i = 0; i < CheatOffsetTable.MinValidEntries; i++)
+                entries.Add($"\"Test.Key{i}\": {i + 1}");
+            return "{ \"offsets\": { " + string.Join(", ", entries) + " } }";
+        }
+
+        var handler = new Handler(req =>
+        {
+            bool first = req.RequestUri!.AbsoluteUri == "https://getvexor.fyi/offsets.json";
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = new StringContent(Body(later: !first)),
+            });
+        });
+
+        // Accept only the first request's table; any later one is "wrong for
+        // the running client" and must not contribute keys.
+        int calls = 0;
+        using var http = new HttpClient(handler);
+        using var fetcher = new CheatOffsetFetcher(http)
+        {
+            Validate = _ => Interlocked.Increment(ref calls) == 1,
+        };
+
+        var (table, _, _) = await fetcher.FetchAsync("version-02c37bc51a384b8f");
+
+        Assert.NotNull(table);
+        Assert.Equal(100, table!.CameraRotation);
+        Assert.Equal(0x1beL, table.PrimitiveFlags);     // came from the first table itself
+        Assert.False(table.Has("Primitive.Anchored"));  // only the rejected later table had it
+    }
+
+    [Fact]
     public void Community_upload_validates_the_build_id_and_table_shape()
     {
         Assert.True(CommunityOffsets.IsValidVersion("version-02c37bc51a384b8f"));
@@ -345,6 +495,96 @@ public class CheatOffsetTableTests
         Assert.Equal(150530408ul, map["FakeDataModel.Pointer"]);
         Assert.False(map.ContainsKey("Dumped By"));
         Assert.False(map.ContainsKey("Camera"));
+    }
+
+    [Fact]
+    public void World_feature_getters_read_the_fetched_table_by_name()
+    {
+        // The zox-offsets shape: namespaced keys, hex string values.
+        const string json = """
+            {
+              "Dumped By": "zox-offsets",
+              "Roblox Version": "version-c1f9d027352b4852",
+              "Offsets": {
+                "Lighting": {
+                  "Brightness": "0x104",
+                  "Ambient": "0xb8",
+                  "OutdoorAmbient": "0xe8",
+                  "FogEnd": "0x118",
+                  "FogStart": "0x11c",
+                  "ColorShift_Top": "0xd0",
+                  "ColorShift_Bottom": "0xc4",
+                  "GradientTop": "0x140",
+                  "GradientBottom": "0x180",
+                  "GlobalShadows": "0x134"
+                },
+                "Humanoid": { "Jump": "0x1d4", "JumpPower": "0x19c" },
+                "Primitive": { "Size": "0x1c4" }
+              }
+            }
+            """;
+
+        var table = new CheatOffsetTable();
+        table.Merge(CheatOffsetParser.ParseJson(json));
+
+        Assert.Equal(0x104L, table.LightingBrightness);
+        Assert.Equal(0xb8L, table.LightingAmbient);
+        Assert.Equal(0xe8L, table.LightingOutdoorAmbient);
+        Assert.Equal(0x118L, table.LightingFogEnd);
+        Assert.Equal(0x11cL, table.LightingFogStart);
+        Assert.Equal(0xd0L, table.LightingColorShiftTop);
+        Assert.Equal(0xc4L, table.LightingColorShiftBottom);
+        Assert.Equal(0x140L, table.LightingGradientTop);
+        Assert.Equal(0x180L, table.LightingGradientBottom);
+        Assert.Equal(0x134L, table.LightingGlobalShadows);
+        Assert.Equal(0x1d4L, table.HumanoidJump);
+        Assert.Equal(0x19cL, table.HumanoidJumpPower);
+        Assert.Equal(0x1c4L, table.PrimitiveSize);
+    }
+
+    [Fact]
+    public void World_feature_getters_are_zero_when_the_table_lacks_the_keys()
+    {
+        // No shipped constant stands in: a table without the name reports
+        // unavailable so the UI says so instead of writing a guessed offset.
+        var table = new CheatOffsetTable();
+
+        Assert.Equal(0L, table.LightingBrightness);
+        Assert.Equal(0L, table.LightingAmbient);
+        Assert.Equal(0L, table.LightingOutdoorAmbient);
+        Assert.Equal(0L, table.LightingFogEnd);
+        Assert.Equal(0L, table.LightingFogStart);
+        Assert.Equal(0L, table.LightingColorShiftTop);
+        Assert.Equal(0L, table.LightingColorShiftBottom);
+        Assert.Equal(0L, table.LightingGradientTop);
+        Assert.Equal(0L, table.LightingGradientBottom);
+        Assert.Equal(0L, table.LightingGlobalShadows);
+        Assert.Equal(0L, table.HumanoidJump);
+        Assert.Equal(0L, table.HumanoidJumpPower);
+    }
+
+    [Fact]
+    public void PrimitiveFlags_prefers_the_dump_flag_byte_and_rejects_a_header_offset()
+    {
+        // The zox-offsets dump names the flag byte through Primitive.CanCollide
+        // (0x1be); the community 501-entry table calls the same key
+        // "Primitive.Flags" but carries 81 (0x51) — inside the Instance header,
+        // where a byte write corrupts a pointer and crashes the client.
+        var merged = new CheatOffsetTable();
+        merged.Merge(new Dictionary<string, ulong>
+        {
+            ["Primitive.Flags"] = 81,
+            ["Primitive.CanCollide"] = 0x1be,
+        });
+        Assert.Equal(0x1beL, merged.PrimitiveFlags);
+
+        var bad = new CheatOffsetTable();
+        bad.Merge(new Dictionary<string, ulong> { ["Primitive.Flags"] = 81 });
+        Assert.Equal(0L, bad.PrimitiveFlags);
+
+        var legacy = new CheatOffsetTable();
+        legacy.Merge(new Dictionary<string, ulong> { ["Primitive.Flags"] = 446 });
+        Assert.Equal(446L, legacy.PrimitiveFlags);
     }
 }
 

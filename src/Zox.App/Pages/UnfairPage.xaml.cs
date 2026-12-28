@@ -64,6 +64,8 @@ public partial class UnfairPage : UserControl
         RenderCheatState();
         RenderNoClipState();
         RenderFlyState();
+        RenderWorldState();
+        RenderInfJumpState();
         RenderFreezeState();
         RenderProxyState();
     }
@@ -120,6 +122,10 @@ public partial class UnfairPage : UserControl
         JumpPowerToggle.IsChecked = s.JumpPowerEnabled;
         JumpPowerBox.Value = s.JumpPowerValue;
         NoclipToggle.IsChecked = s.NoclipEnabled;
+        FullbrightToggle.IsChecked = s.FullbrightEnabled;
+        HitboxToggle.IsChecked = s.HitboxExpanderEnabled;
+        HitboxScaleBox.Value = s.HitboxScale;
+        InfJumpToggle.IsChecked = s.InfiniteJumpEnabled;
         FreezeModeCombo.SelectedItem = s.FreezeMode;
 
         FreezeToggle.IsChecked = s.FreezeEnabled;
@@ -359,11 +365,24 @@ public partial class UnfairPage : UserControl
         FlyStatusText.Text = CheatHost.FlyStatus;
     }
 
+    private void RenderWorldState()
+    {
+        FullbrightStatusText.Text = CheatHost.FullbrightStatus;
+        HitboxStatusText.Text = CheatHost.HitboxStatus;
+    }
+
+    private void RenderInfJumpState()
+    {
+        InfJumpStatusText.Text = CheatHost.InfiniteJumpStatus;
+    }
+
     private void OnCheatStateChanged() => Dispatcher.BeginInvoke(() =>
     {
         RenderCheatState();
         RenderNoClipState();
         RenderFlyState();
+        RenderWorldState();
+        RenderInfJumpState();
     });
 
     private void OnProxyStateChanged() => Dispatcher.BeginInvoke(RenderProxyState);
@@ -379,7 +398,8 @@ public partial class UnfairPage : UserControl
 
         if (!s.AimbotEnabled && !s.EspEnabled && !s.FovEnabled &&
             !s.WalkSpeedEnabled && !s.JumpPowerEnabled && !s.NoclipEnabled &&
-            !s.FlyEnabled)
+            !s.FlyEnabled && !s.FullbrightEnabled && !s.HitboxExpanderEnabled &&
+            !s.InfiniteJumpEnabled)
         {
             CheatStatusText.Text = "Aimbot, ESP, FOV and movement are off.";
             return;
@@ -580,6 +600,10 @@ public partial class UnfairPage : UserControl
         s.JumpPowerEnabled = JumpPowerToggle.IsChecked == true;
         s.JumpPowerValue = (float)(JumpPowerBox.Value ?? 65);
         s.NoclipEnabled = NoclipToggle.IsChecked == true;
+        s.FullbrightEnabled = FullbrightToggle.IsChecked == true;
+        s.HitboxExpanderEnabled = HitboxToggle.IsChecked == true;
+        s.HitboxScale = (float)(HitboxScaleBox.Value ?? 4);
+        s.InfiniteJumpEnabled = InfJumpToggle.IsChecked == true;
 
         s.FreezeEnabled = FreezeToggle.IsChecked == true;
         s.FreezeMode = FreezeModeCombo.SelectedItem as string ?? FreezeModes.DefaultLabel;
@@ -638,6 +662,8 @@ public partial class UnfairPage : UserControl
         RenderCheatState();
         RenderNoClipState();
         RenderFlyState();
+        RenderWorldState();
+        RenderInfJumpState();
         RenderFreezeState();
         RenderProxyState();
     }

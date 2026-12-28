@@ -59,9 +59,9 @@ jobs:
       # Code signing runs when the certificate secrets exist:
       #   ZOX_SIGN_CERT_BASE64     base64 of the .pfx code-signing certificate
       #   ZOX_SIGN_CERT_PASSWORD   password of that .pfx
-      # Without them the release is built UNSIGNED and the run says so, so the
-      # downloader installer can ship before the certificate is ready. Add the
-      # secrets and the next release tag is signed automatically.
+      # Without them the release is built UNSIGNED and the run says so, so
+      # releases can ship before the certificate is ready. Add the secrets and
+      # the next release tag is signed automatically.
       - name: Decode signing certificate
         id: signing
         if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
@@ -90,7 +90,8 @@ jobs:
           ./scripts/release.ps1 @sign -Version ${{ steps.version.outputs.value }}
 
       # Writes dist/Zox-standalone.exe and deliberately does not touch
-      # dist/Zox.exe, so the small build stays available to embed in the setup.
+      # dist/Zox.exe, so the small build stays available for the
+      # Zox-Setup.zip sidecar.
       - name: Publish standalone exe
         if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
         shell: pwsh
@@ -112,14 +113,26 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         shell: pwsh
         run: |
-          Get-FileHash dist/Zox.exe, dist/Zox-standalone.exe, dist/Zox-Setup.exe -Algorithm SHA256 |
+          Get-FileHash dist/Zox.exe, dist/Zox-standalone.exe, dist/Zox-Setup.zip -Algorithm SHA256 |
             ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } |
             Set-Content dist/SHA256SUMS.txt -Encoding ascii
           if ("${{ steps.signing.outputs.signed }}" -eq "true") {
-            foreach ($f in @("dist/Zox.exe", "dist/Zox-standalone.exe", "dist/Zox-Setup.exe")) {
+            foreach ($f in @("dist/Zox.exe", "dist/Zox-standalone.exe")) {
               $sig = Get-AuthenticodeSignature $f
               if ($sig.Status -ne "Valid") {
                 throw "$f is not validly signed (status: $($sig.Status))."
+              }
+            }
+            # The zip cannot carry an Authenticode signature itself; both exes
+            # inside it must be signed (Zox.exe in the zip is a copy of the
+            # signed dist/Zox.exe).
+            $unpack = Join-Path $env:RUNNER_TEMP "zox-setup-verify"
+            if (Test-Path $unpack) { Remove-Item $unpack -Recurse -Force }
+            Expand-Archive dist/Zox-Setup.zip -DestinationPath $unpack -Force
+            foreach ($f in @("$unpack/Zox-Setup.exe", "$unpack/Zox.exe")) {
+              $sig = Get-AuthenticodeSignature $f
+              if ($sig.Status -ne "Valid") {
+                throw "$f (inside Zox-Setup.zip) is not validly signed (status: $($sig.Status))."
               }
             }
           } else {
@@ -129,7 +142,7 @@ jobs:
 
       # Signed provenance that these exact files were built by this workflow
       # from this repository. Users can verify with:
-      #   gh attestation verify dist/Zox-Setup.exe --repo Tcpzox/Zox
+      #   gh attestation verify dist/Zox-Setup.zip --repo Tcpzox/Zox
       - name: Attest build provenance
         if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
         uses: actions/attest-build-provenance@v4
@@ -137,7 +150,7 @@ jobs:
           subject-path: |
             dist/Zox.exe
             dist/Zox-standalone.exe
-            dist/Zox-Setup.exe
+            dist/Zox-Setup.zip
 
       - name: Upload artifacts
         if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
@@ -147,7 +160,7 @@ jobs:
           path: |
             dist/Zox.exe
             dist/Zox-standalone.exe
-            dist/Zox-Setup.exe
+            dist/Zox-Setup.zip
             dist/SHA256SUMS.txt
           if-no-files-found: error
 
@@ -162,7 +175,7 @@ jobs:
           $assets = @(
             "dist/Zox.exe",
             "dist/Zox-standalone.exe",
-            "dist/Zox-Setup.exe",
+            "dist/Zox-Setup.zip",
             "dist/SHA256SUMS.txt"
           )
 

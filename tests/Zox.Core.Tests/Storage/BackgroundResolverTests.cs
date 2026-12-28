@@ -238,11 +238,24 @@ public class BackgroundResolverTests : IDisposable
     [InlineData("  #abc  ", "#AABBCC")]
     [InlineData("#12345", null)]
     [InlineData("#GGGGGG", null)]
+    [InlineData("##abc", null)]
+    [InlineData("##123456", null)]
     [InlineData("", null)]
     [InlineData(null, null)]
     public void Tint_hex_accepts_only_real_colours(string? input, string? expected)
     {
         Assert.Equal(expected, BackgroundResolver.NormalizeTint(input));
+    }
+
+    [Theory]
+    [InlineData("#abc", null)]
+    [InlineData("##abcdef", null)]
+    [InlineData("# abc ", null)]
+    [InlineData(" abcdef ", "#ABCDEF")]
+    [InlineData("#abcdef", "#ABCDEF")]
+    public void Tint_preview_requires_six_digits(string input, string? expected)
+    {
+        Assert.Equal(expected, BackgroundResolver.NormalizeTint(input, allowShorthand: false));
     }
 
     [Fact]

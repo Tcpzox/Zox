@@ -1130,8 +1130,7 @@ public partial class SettingsPage : UserControl
         if (_loading)
             return;
 
-        string text = (BackgroundTintBox.Text ?? "").Trim().TrimStart('#');
-        if (text.Length != 6 || BackgroundResolver.NormalizeTint(text) is not { } normalized)
+        if (BackgroundResolver.NormalizeTint(BackgroundTintBox.Text, allowShorthand: false) is not { } normalized)
             return;
 
         App.Settings.BackgroundTint = normalized;

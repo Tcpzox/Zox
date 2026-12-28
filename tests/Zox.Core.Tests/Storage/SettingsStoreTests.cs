@@ -189,10 +189,43 @@ public class SettingsStoreTests : IDisposable
     }
 
     [Fact]
+    public void Save_accepts_a_filename_without_a_directory()
+    {
+        string name = $"zox-{Guid.NewGuid():N}.json";
+        try
+        {
+            var store = new SettingsStore(name);
+            Assert.True(store.Save(new ZoxSettings { AnimationsEnabled = false }));
+            Assert.False(store.Load().AnimationsEnabled);
+        }
+        finally
+        {
+            File.Delete(name);
+        }
+    }
+
+    [Fact]
+    public void Failed_replacement_leaves_no_settings_copy()
+    {
+        Directory.CreateDirectory(_path);
+        Assert.False(new SettingsStore(_path).Save(new ZoxSettings()));
+        Assert.True(Directory.Exists(_path));
+        Assert.Empty(Directory.GetFiles(_dir));
+    }
+
+    [Fact]
+    public void Save_preserves_an_existing_temporary_file()
+    {
+        File.WriteAllText(_path + ".tmp", "other writer");
+        Assert.True(new SettingsStore(_path).Save(new ZoxSettings()));
+        Assert.Equal("other writer", File.ReadAllText(_path + ".tmp"));
+    }
+
+    [Fact]
     public void Save_is_atomic_no_tmp_leftover()
     {
         var store = new SettingsStore(_path);
         store.Save(new ZoxSettings());
-        Assert.False(File.Exists(_path + ".tmp"));
+        Assert.Equal(_path, Assert.Single(Directory.GetFiles(_dir)));
     }
 }

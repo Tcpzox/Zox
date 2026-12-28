@@ -41,10 +41,12 @@ public static class BackgroundResolver
     /// <c>#RRGGBB</c> with or without the hash. Returns null for anything else,
     /// so a half-typed hex value in the settings box never reaches a brush.
     /// </summary>
-    public static string? NormalizeTint(string? raw)
+    public static string? NormalizeTint(string? raw, bool allowShorthand = true)
     {
-        string text = (raw ?? "").Trim().TrimStart('#');
-        if (text.Length == 3)
+        string text = (raw ?? "").Trim();
+        if (text.StartsWith('#'))
+            text = text[1..];
+        if (allowShorthand && text.Length == 3)
         {
             text = $"{text[0]}{text[0]}{text[1]}{text[1]}{text[2]}{text[2]}";
         }

@@ -9,6 +9,44 @@ Not affiliated with Roblox Corporation.
 ---
 
 
+## 0.1.11 — Installer travels beside the app, no embedded or downloaded payload
+
+**Antivirus false positives fixed.** `Zox-Setup.exe` no longer hides a copy
+of `Zox.exe` inside itself and no longer downloads one. Both were dropper
+shapes antivirus engines flag:
+
+- 0.1.9 and earlier embedded the app as a managed resource, which Defender
+  detected as `Trojan:...![MSILRES:Zox.payload.exe]`;
+- 0.1.10 replaced that with a downloader that fetched `Zox.exe` from GitHub,
+  wrote it to `%LOCALAPPDATA%\Zox\app` and launched it, which is the same
+  download-and-execute pattern Chrome Safe Browsing and Defender block.
+
+The download is now `Zox-Setup.zip`. It carries `Zox-Setup.exe` beside the
+exact `Zox.exe` the release publishes, and the installer only copies that
+sidecar file into `%LOCALAPPDATA%\Zox\app`. There is no network code, no
+embedded executable and no downloaded executable in the installer.
+
+**The installer no longer downloads and silently runs Microsoft's .NET
+installer.** When the .NET Desktop Runtime is missing, Get .NET 8 opens the
+official Microsoft download page in the browser and Recheck picks the install
+up afterwards. Downloading an exe and running it `/quiet` was another
+download-and-execute sequence in an unsigned installer.
+
+**WPF-UI is a normal DLL again.** `Wpf.Ui.dll` travels beside
+`Zox-Setup.exe` in the zip instead of being embedded in the exe and loaded
+with `Assembly.Load(byte[])`. The installer also gets an explicit manifest
+(`asInvoker`, Windows 10/11, per-monitor DPI) and the release version flows
+into its metadata.
+
+**Unsigned until certificate secrets are configured.** The release workflow
+signs `Zox.exe`, `Zox-standalone.exe` and `Zox-Setup.exe` automatically when
+`ZOX_SIGN_CERT_BASE64` and `ZOX_SIGN_CERT_PASSWORD` are set. Without a
+certificate Windows still shows the unknown-publisher SmartScreen prompt; the
+installer no longer gives antivirus or browser scanners a malformed
+executable to flag.
+
+---
+
 ## 0.1.10 — Signed release and installer security fixes
 
 **Signed builds.** The release pipeline now Authenticode signs the app, the

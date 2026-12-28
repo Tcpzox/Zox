@@ -1,12 +1,19 @@
 using System.Diagnostics;
 using System.IO;
-using System.Net;
 using Microsoft.Win32;
 
 namespace Zox.Setup;
 
 /// <summary>
-/// .NET Desktop Runtime detection, and the install of it.
+/// .NET Desktop Runtime detection, and the address of Microsoft's official
+/// download page.
+///
+/// THE INSTALLER ONLY DETECTS; IT DOES NOT DOWNLOAD OR RUN ANOTHER EXE.
+/// An earlier build fetched Microsoft's runtime installer with WebClient and
+/// ran it /quiet. Even though the URL was Microsoft's, an unsigned installer
+/// that downloads an executable and runs it silently is the download-and-execute
+/// shape antivirus heuristics flag, so that path is gone. The missing-runtime
+/// screen opens this page in the browser and Recheck probes again afterwards.
 ///
 /// Two probes, either one suffices:
 ///
@@ -26,24 +33,11 @@ namespace Zox.Setup;
 /// 8 OR NEWER, not 8 exactly: Zox.App is published with RollForward=
 /// LatestMajor, so .NET 9 or 10 runs it happily. Telling somebody with .NET 10
 /// that the runtime is "missing" would be a lie with a download button.
-///
-/// A framework-dependent Zox.exe cannot start without this runtime, which is
-/// why the check exists as its own class instead of a line in the window — and
-/// why the window can now install it instead of pointing at a web page.
 /// </summary>
 internal static class Runtime
 {
     private const string DownloadUrl =
         "https://dotnet.microsoft.com/en-us/download/dotnet/8.0";
-
-    /// <summary>
-    /// Microsoft's own short link to the current 8.0.x Desktop Runtime web
-    /// installer. Verified live: it 301s to
-    /// builds.dotnet.microsoft.com/dotnet/WindowsDesktop/8.0.31/windowsdesktop-runtime-8.0.31-win-x64.exe
-    /// so a patch release never has to be hardcoded here.
-    /// </summary>
-    private const string WebInstallerUrl =
-        "https://aka.ms/dotnet/8.0/windowsdesktop-runtime-win-x64.exe";
 
     public static string DownloadPage => DownloadUrl;
 
@@ -53,99 +47,6 @@ internal static class Runtime
             return true;
 
         return ListRuntimesSaysInstalled();
-    }
-
-    /// <summary>
-    /// Download Microsoft's installer and run it, so a machine with no .NET 8
-    /// is one click away from being able to run Zox instead of one browser
-    /// tab, one download and one "come back here" away.
-    ///
-    /// Returns (ok, message). Never throws: every failure has words the window
-    /// can show, and the caller falls back to the download page.
-    /// </summary>
-    public static (bool Ok, string Message) InstallDesktopRuntime(
-        Action<int>? percent = null)
-    {
-        string file = Path.Combine(Path.GetTempPath(),
-            "zox-dotnet8-desktop-runtime.exe");
-
-        try
-        {
-            var report = percent;
-            using var client = new WebClient();
-            client.Headers["User-Agent"] = "Zox Setup";
-            if (report is not null)
-            {
-                client.DownloadProgressChanged += (_, e) =>
-                    report(e.ProgressPercentage);
-            }
-            client.DownloadFile(WebInstallerUrl, file);
-        }
-        catch (Exception ex)
-        {
-            return (false, $"Could not download the runtime ({ex.Message}).");
-        }
-
-        try
-        {
-            var psi = new ProcessStartInfo(file, "/install /quiet /norestart")
-            {
-                UseShellExecute = false,
-                CreateNoWindow = true,
-            };
-
-            using var process = Process.Start(psi);
-            if (process is null)
-                return (false, "Windows would not start Microsoft's runtime installer.");
-
-            // /quiet means the installer says nothing, so this is the only
-            // progress there is. Five minutes is generous for 59 MB already
-            // on disk.
-            process.WaitForExit(15 * 60 * 1000);
-
-            if (process.HasExited && process.ExitCode is not (0 or 3010))
-                return (false, $"Microsoft's runtime installer exited with code {process.ExitCode}.");
-        }
-        catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 740)
-        {
-            // ERROR_ELEVATION_REQUIRED: this installer is not elevated and the
-            // runtime installer wants to be. Hand it to the shell so Windows
-            // shows its own consent prompt, then watch for the runtime to
-            // appear rather than pretending we can wait on it.
-            try
-            {
-                Process.Start(new ProcessStartInfo(file, "/install /quiet /norestart")
-                {
-                    UseShellExecute = true,
-                });
-            }
-            catch (Exception shellEx)
-            {
-                return (false, $"The runtime installer needs permission Windows would not grant ({shellEx.Message}).");
-            }
-
-            var deadline = DateTime.UtcNow.AddMinutes(10);
-            while (DateTime.UtcNow < deadline)
-            {
-                if (IsDotNetDesktop80Installed())
-                    return (true, "The .NET 8 Desktop Runtime is installed.");
-                System.Threading.Thread.Sleep(2000);
-            }
-
-            return (false, "Timed out waiting for the runtime install to finish.");
-        }
-        catch (Exception ex)
-        {
-            return (false, $"Could not run Microsoft's runtime installer ({ex.Message}).");
-        }
-        finally
-        {
-            try { File.Delete(file); } catch { /* temp file, best effort */ }
-        }
-
-        return IsDotNetDesktop80Installed()
-            ? (true, "The .NET 8 Desktop Runtime is installed.")
-            : (false, "The runtime installer finished but the runtime is still not detected.");
     }
 
     private static bool RegistrySaysInstalled()

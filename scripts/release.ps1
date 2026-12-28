@@ -147,15 +147,18 @@ Use -KillRunning to forcefully terminate running processes.
     # which is the entire job of an installer. net48 is preinstalled on
     # Windows 10 1809+ and 11.
     #
-    # IT DOES NOT EMBED Zox.exe. An exe hidden inside another exe and written
-    # to disk looks like a dropper to antivirus (it caused a Trojan warning on
-    # Zox-Setup.exe). The installer downloads Zox.exe from this version's
-    # GitHub release and checks its SHA-256 against the release's
-    # SHA256SUMS.txt, so the install needs an internet connection. A dev build
-    # with a sidecar Zox.exe next to the installer still works without one.
+    # IT DOES NOT EMBED OR DOWNLOAD Zox.exe. Both are dropper shapes that
+    # antivirus engines flag: an exe hidden inside another exe as a managed
+    # resource is what Defender called [MSILRES:Zox.payload.exe] (0.1.9 and
+    # earlier), and fetching Zox.exe from GitHub at install time and running
+    # it is the download-and-execute pattern Safe Browsing and Defender block
+    # (0.1.10). The installer ships inside Zox-Setup.zip BESIDE the app:
+    #   Zox-Setup.exe  the small net48 setup/uninstall UI + its own DLLs
+    #   Zox.exe        the exact app build from dist/ (sidecar)
+    # It only copies that sidecar. No network code, no embedded payload.
     if (-not $SkipSetup) {
         Write-Host ""
-        Write-Host "Building the installer (net48 downloader)..."
+        Write-Host "Building the installer bundle (net48 sidecar, no download)..."
 
         dotnet publish installer/Zox.Setup.csproj `
             -c Release `
@@ -165,25 +168,46 @@ Use -KillRunning to forcefully terminate running processes.
         }
 
         $setupOut = "installer/bin/Release/net48/publish"
-        $distSetup = Join-Path $distDir "Zox-Setup.exe"
+        $setupStaging = Join-Path $distDir "Zox-Setup"
+        if (Test-Path $setupStaging) { Remove-Item $setupStaging -Recurse -Force }
+        New-Item -ItemType Directory -Force -Path $setupStaging | Out-Null
 
-        Copy-Item (Join-Path $setupOut "Zox.Setup.exe") $distSetup -Force
+        # Everything the net48 installer needs beside it (its .config,
+        # Wpf.Ui.dll, ...) - but no PDBs, and no embedded resources any more.
+        Get-ChildItem $setupOut -File |
+            Where-Object { $_.Extension -ne ".pdb" } |
+            Copy-Item -Destination $setupStaging
 
-        $setupMb = [math]::Round((Get-Item $distSetup).Length / 1MB, 1)
-        Write-Host "Zox-Setup.exe ($setupMb MB, downloads $distName from GitHub) copied to: $distSetup"
+        # The app it installs: the already-built dist/Zox.exe (already signed
+        # when -Sign is set), so the zip carries exactly the shipped app.
+        Copy-Item $distExe (Join-Path $setupStaging "Zox.exe") -Force
 
-        # The installer itself needs its own signature.
         if ($Sign) {
-            Write-Host "Signing dist/Zox-Setup.exe..."
-            & (Join-Path $PSScriptRoot "sign-release.ps1") -Files @($distSetup)
+            Write-Host "Signing Zox-Setup.exe..."
+            & (Join-Path $PSScriptRoot "sign-release.ps1") `
+                -Files @((Join-Path $setupStaging "Zox-Setup.exe"))
         }
 
-        # dist/payload/ was how the OLD installer found the app. Nothing
+        $distSetup = Join-Path $distDir "Zox-Setup.zip"
+        if (Test-Path $distSetup) { Remove-Item $distSetup -Force }
+        Compress-Archive -Path (Join-Path $setupStaging "*") `
+            -DestinationPath $distSetup -CompressionLevel Optimal
+        Remove-Item $setupStaging -Recurse -Force
+
+        # The 0.1.10 downloader exe is no longer an asset. Leaving a stale copy
+        # in dist/ would be the first file someone uploads by mistake.
+        $staleSetupExe = Join-Path $distDir "Zox-Setup.exe"
+        if (Test-Path $staleSetupExe) { Remove-Item $staleSetupExe -Force }
+
+        $setupMb = [Math]::Round((Get-Item $distSetup).Length / 1MB, 1)
+        Write-Host "Zox-Setup.zip ($setupMb MB: Zox-Setup.exe + $distName sidecar) copied to: $distSetup"
+
+        # dist/payload/ was how the oldest installer found the app. Nothing
         # reads it now, so say so rather than leaving a stale copy looking
         # load-bearing.
         $stalePayload = Join-Path $distDir "payload"
         if (Test-Path $stalePayload) {
-            Write-Host "Note: $stalePayload is no longer used - the installer downloads the app from GitHub now."
+            Write-Host "Note: $stalePayload is no longer used - the installer bundle carries Zox.exe beside the exe."
         }
     }
 
@@ -194,15 +218,23 @@ Use -KillRunning to forcefully terminate running processes.
             Write-Host "Signing dist/$distName..."
             & (Join-Path $PSScriptRoot "sign-release.ps1") -Files @($distExe)
         }
+    }
 
-        # One manifest over everything in dist/, so a dispatch run (which skips
-        # the workflow Checksums step) still ships a complete hash list.
-        $distExecutables = Get-ChildItem $distDir -Filter *.exe -File
-        $distManifest = Join-Path $distDir "SHA256SUMS.txt"
-        $distExecutables | ForEach-Object {
-            "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
-        } | Set-Content $distManifest -Encoding ascii
-        Write-Host "SHA256SUMS.txt written to: $distManifest"
+    # Regenerate SHA256SUMS.txt on every run, signed or not: leaving an old
+    # manifest in dist/ meant the hashes published beside the builds could be
+    # for a previous version. Includes the zip: it is a release asset and
+    # cannot be Authenticode signed itself, so its SHA-256 is its integrity
+    # record. Every file name present in dist/ is listed.
+    $distAssets = Get-ChildItem $distDir -File |
+        Where-Object { $_.Extension -in ".exe", ".zip" } |
+        Sort-Object Name
+    $distManifest = Join-Path $distDir "SHA256SUMS.txt"
+    $distAssets | ForEach-Object {
+        "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
+    } | Set-Content $distManifest -Encoding ascii
+    Write-Host "SHA256SUMS.txt written to: $distManifest"
+
+    if ($Sign) {
         Write-Host "Signed release complete: $distExe"
     }
     else {

@@ -16,12 +16,12 @@ namespace Zox.Setup;
 /// <summary>
 /// Zox Setup. Two jobs, one window:
 ///
-///   INSTALL   — download Zox.exe from this version's GitHub release (or
-///               copy a sidecar app in a developer build) into
-///               %LOCALAPPDATA%\Zox\app, lay down Start Menu + Desktop
-///               shortcuts and an Add/Remove-Programs entry, and make sure
-///               the .NET 8 Desktop Runtime is present (offer + open the
-///               official download page when it is not).
+///   INSTALL   — copy the Zox.exe shipped next to this installer
+///               (Zox-Setup.zip) into %LOCALAPPDATA%\Zox\app, lay down Start
+///               Menu + Desktop shortcuts and an Add/Remove-Programs entry,
+///               and make sure the .NET 8 Desktop Runtime is present (open
+///               the official download page when it is not). No network
+///               code, no embedded payload, no downloaded executable.
 ///   UNINSTALL — remove the program files, the shortcuts and the ARP entry,
 ///               then ask: delete EVERYTHING (settings, flags, logs) or keep
 ///               them for a future install. (Keep is the default — a
@@ -56,10 +56,6 @@ public partial class MainWindow : FluentWindow
 
     private enum Mode { Install, Uninstall }
     private Mode _mode = Mode.Install;
-
-    /// <summary>True while Microsoft's runtime installer is being fetched and
-    /// run. The button stays disabled for the duration.</summary>
-    private bool _runtimeInstalling;
 
     // The in-window sheet's buttons. Actions rather than events, so the one
     // sheet can be an uninstall question, a crash report, or anything else
@@ -130,7 +126,6 @@ public partial class MainWindow : FluentWindow
     private void RenderInstall()
     {
         UninstallLink.Visibility = Visibility.Collapsed;
-        InternetNote.Visibility = Visibility.Visible;
 
         if (Runtime.IsDotNetDesktop80Installed())
         {
@@ -153,13 +148,12 @@ public partial class MainWindow : FluentWindow
             RuntimeTitle.Text = ".NET Desktop Runtime is missing";
             RuntimeDesc.Text =
                 "Zox needs the free .NET Desktop Runtime (x64, version 8 or newer) " +
-                "from Microsoft. Install .NET 8 fetches Microsoft's own installer " +
-                "and runs it for you — Windows will ask for permission. If that " +
-                "fails, the official download page opens instead, and Recheck " +
-                "picks it up.";
+                "from Microsoft. Get .NET 8 opens the official download page in " +
+                "your browser. After it installs, press Recheck. Or use the " +
+                "Standalone build, which needs no runtime at all.";
             RuntimeProgress.Visibility = Visibility.Collapsed;
             RuntimeButtonRow.Visibility = Visibility.Visible;
-            RuntimeButton.Content = "Install .NET 8";
+            RuntimeButton.Content = "Get .NET 8";
             RuntimeSkip.Content = "Recheck";
 
             // The primary action is the runtime fix until it is resolved: the
@@ -175,7 +169,6 @@ public partial class MainWindow : FluentWindow
 
     private void RenderUninstall()
     {
-        InternetNote.Visibility = Visibility.Collapsed;
         RuntimeButtonRow.Visibility = Visibility.Collapsed;
         RuntimeProgress.Visibility = Visibility.Collapsed;
         UninstallLink.Visibility = Visibility.Visible;
@@ -218,66 +211,19 @@ public partial class MainWindow : FluentWindow
     }
 
     /// <summary>
-    /// Fetch and run Microsoft's .NET 8 Desktop Runtime installer.
+    /// Open Microsoft's official .NET 8 Desktop Runtime page in the user's
+    /// browser and let Recheck pick the install up afterwards.
     ///
-    /// This is the whole reason the installer targets .NET Framework: it has
-    /// to be able to DO something on the machine that has no .NET 8, and
-    /// opening a web page for the user to solve it themselves was the weakest
-    /// version of that. The download is the official web installer, the run is
-    /// /quiet, and the fallback when either step fails is the download page
-    /// rather than an error the user can do nothing about.
+    /// The installer used to download Microsoft's runtime exe and run it
+    /// /quiet. That is a download-and-execute sequence coming from an unsigned
+    /// installer, which is exactly the behaviour antivirus heuristics flag -
+    /// so the download and the silent run are gone. The browser the user
+    /// already trusts does the download.
     /// </summary>
-    private async void OnRuntimeButton(object sender, RoutedEventArgs e)
+    private void OnRuntimeButton(object sender, RoutedEventArgs e)
     {
-        if (_runtimeInstalling)
-            return;
-
-        _runtimeInstalling = true;
-        RuntimeButton.IsEnabled = false;
-        RuntimeSkip.IsEnabled = false;
-        RuntimeProgress.IsIndeterminate = false;
-        RuntimeProgress.Value = 0;
-        RuntimeProgress.Visibility = Visibility.Visible;
-        StatusText.Text = "Contacting Microsoft for the .NET 8 Desktop Runtime…";
-
-        var progress = new Progress<int>(percent =>
-        {
-            RuntimeProgress.Value = percent;
-            StatusText.Text = $"Downloading the .NET 8 Desktop Runtime… {percent}%";
-        });
-
-        bool ok;
-        string message;
-        try
-        {
-            // Progress<T> implements IProgress<T>.Report EXPLICITLY, so the
-            // interface is not decoration here — it is the only way to call
-            // it, and the only way the marshalled callback exists at all.
-            IProgress<int> report = progress;
-            (ok, message) = await Task.Run(() =>
-                Runtime.InstallDesktopRuntime(percent => report.Report(percent)));
-        }
-        catch (Exception ex)
-        {
-            ok = false;
-            message = ex.Message;
-        }
-
-        _runtimeInstalling = false;
-        RuntimeButton.IsEnabled = true;
-        RuntimeSkip.IsEnabled = true;
-        RuntimeProgress.IsIndeterminate = true;
-        RuntimeProgress.Visibility = Visibility.Collapsed;
-        App.LogLine($"runtime: install {(ok ? "ok" : "failed")} - {message}");
-
-        if (ok)
-        {
-            Render();
-            StatusText.Text = "Runtime installed. Zox is ready to install.";
-            return;
-        }
-
-        StatusText.Text = $"{message} Opening the official download page instead.";
+        App.LogLine("runtime: opening the official download page");
+        StatusText.Text = "Opening the official .NET 8 download page in your browser. Press Recheck after it installs.";
         OpenDownloadPage();
     }
 
@@ -325,16 +271,11 @@ public partial class MainWindow : FluentWindow
     {
         ActionButton.IsEnabled = false;
         RuntimeProgress.Visibility = Visibility.Visible;
+        StatusText.Text = "Installing Zox…";
 
         try
         {
-            var progress = new Progress<int>(percent =>
-                StatusText.Text = $"Downloading Zox.exe from GitHub… {percent}%");
-
-            // Report is an explicit interface member on Progress<T>.
-            IProgress<int> report = progress;
-            InstallOutcome outcome = await Task.Run(() =>
-                InstallCore(p => report.Report(p)));
+            InstallOutcome outcome = await Task.Run(InstallCore);
             ApplyInstallOutcome(outcome);
         }
         finally
@@ -345,52 +286,31 @@ public partial class MainWindow : FluentWindow
     }
 
     /// <summary>
-    /// The install itself: copy a sidecar app when a developer build has one,
-    /// otherwise download Zox.exe from this version's GitHub release and check
-    /// its SHA-256 against the release's SHA256SUMS.txt. Runs on a worker
-    /// thread for the window; SelfInstall calls it directly.
+    /// The install itself: copy the Zox.exe that ships beside this installer
+    /// (Zox-Setup.zip, or a dev build's payload folder) into the install
+    /// folder. Runs on a worker thread for the window; SelfInstall calls it
+    /// directly. No network access, no embedded payload - the app is already
+    /// on disk next to Zox-Setup.exe.
     /// </summary>
-    private InstallOutcome InstallCore(Action<int>? progress)
+    private InstallOutcome InstallCore()
     {
         try
         {
             string? sidecarDir = Payload.SidecarDir();
-            Directory.CreateDirectory(InstallDir);
+            if (sidecarDir is null)
+            {
+                App.LogLine("install: " + Payload.MissingAppMessage);
+                return new InstallOutcome
+                {
+                    Installed = false,
+                    Status = "Install failed: " + Payload.MissingAppMessage,
+                };
+            }
 
-            // Write the app straight into the folder it is installed to.
+            // Copy the sidecar app straight into the folder it is installed to.
             // Nothing is unpacked to a temporary folder and run from there.
-            int copied;
-            if (sidecarDir is not null)
-            {
-                copied = 0;
-                foreach (var file in Directory.EnumerateFiles(sidecarDir, "*", SearchOption.AllDirectories))
-                {
-                    string relative = RelativeTo(sidecarDir, file);
-                    string target = Path.Combine(InstallDir, relative);
-                    Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                    File.Copy(file, target, overwrite: true);
-                    copied++;
-                }
-            }
-            else
-            {
-                App.LogLine("install: downloading " + InstallExeName + " from GitHub");
-                if (!Payload.DownloadApp(InstallDir, progress, out string error))
-                {
-                    App.LogLine("install: download failed - " + error);
-                    return new InstallOutcome
-                    {
-                        Installed = false,
-                        Status = "Install failed: " + error,
-                    };
-                }
-                copied = 1;
-            }
-
-            // Zox runs elevated (its manifest demands it); a Read-only flag
-            // copied from build output would break a restart over an old file.
-            foreach (var file in Directory.EnumerateFiles(InstallDir, "*", SearchOption.AllDirectories))
-                File.SetAttributes(file, FileAttributes.Normal);
+            Payload.CopyApp(sidecarDir, InstallDir);
+            int copied = 1;
 
             WriteShortcuts();
             WriteUninstallKey();
@@ -399,8 +319,8 @@ public partial class MainWindow : FluentWindow
                 ? (FileVersionInfo.GetVersionInfo(Path.Combine(InstallDir, InstallExeName)).FileVersion ?? "?")
                 : "?";
 
-            App.LogLine("install: copied " + copied + " files to " + InstallDir +
-                        " (version " + version + ")");
+            App.LogLine("install: copied " + copied + " file from " + sidecarDir + " to " +
+                        InstallDir + " (version " + version + ")");
 
             return new InstallOutcome
             {
@@ -427,7 +347,6 @@ public partial class MainWindow : FluentWindow
         if (!outcome.Installed)
             return;
 
-        InternetNote.Visibility = Visibility.Collapsed;
         StepTitle.Text = "Installed";
         StepDetail.Text = "Zox is in your Start Menu and on your Desktop.";
         ActionButton.Content = "Launch Zox";
@@ -451,23 +370,6 @@ public partial class MainWindow : FluentWindow
         {
             StatusText.Text = $"Could not start Zox: {ex.Message}";
         }
-    }
-
-    /// <summary>
-    /// The part of <paramref name="file"/> below <paramref name="folder"/>.
-    ///
-    /// Path.GetRelativePath is .NET Core only and the installer targets net48
-    /// on purpose, so this is the same thing for the one case that matters:
-    /// a file known to live somewhere under a folder we just enumerated.
-    /// </summary>
-    private static string RelativeTo(string folder, string file)
-    {
-        string root = folder.TrimEnd(Path.DirectorySeparatorChar,
-            Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
-
-        return file.StartsWith(root, StringComparison.OrdinalIgnoreCase)
-            ? file.Substring(root.Length)
-            : Path.GetFileName(file);
     }
 
     /// <summary>
@@ -757,7 +659,7 @@ public partial class MainWindow : FluentWindow
         {
             _mode = Mode.Install;
             Render();
-            ApplyInstallOutcome(InstallCore(null));
+            ApplyInstallOutcome(InstallCore());
             return $"{StepTitle.Text} — {StatusText.Text}";
         }
         catch (Exception ex)
@@ -801,8 +703,8 @@ public partial class MainWindow : FluentWindow
         {
             "app source    : " + (Payload.SidecarDir() is { } p
                 ? Path.Combine(p, InstallExeName)
-                : $"GitHub release v{Payload.InstalledVersion()} (needs internet)"),
-            "internet note : " + InternetNote.Text,
+                : "MISSING - " + Payload.MissingAppMessage),
+            "runtime helper: opens the .NET 8 download page (no download/run)",
             ".NET desktop   : " + (Runtime.IsDotNetDesktop80Installed()
                 ? "present (8 or newer)"
                 : "MISSING"),
@@ -815,8 +717,7 @@ public partial class MainWindow : FluentWindow
             Render();
             lines.Add("install render : " +
                 $"title='{StepTitle.Text}' action='{ActionButton.Content}' " +
-                $"runtime-row={(RuntimeButtonRow.Visibility == Visibility.Visible ? "shown" : "hidden")} " +
-                $"internet-note={(InternetNote.Visibility == Visibility.Visible ? "shown" : "hidden")}");
+                $"runtime-row={(RuntimeButtonRow.Visibility == Visibility.Visible ? "shown" : "hidden")}");
 
             _mode = Mode.Uninstall;
             Render();

@@ -59,6 +59,14 @@ public static class CheatHost
     private static bool _probeInFlight;
     private const int MaxAimStep = 60;
     private static bool _fovApplied;
+    private static bool _fullbrightApplied;
+    private static DateTime _nextFullbright = DateTime.MinValue;
+    private static bool _hitboxApplied;
+    private static float _hitboxScale = 10f;
+    private static float _hitboxLoggedScale;
+    private static DateTime _nextHitbox = DateTime.MinValue;
+    private static bool _infJumpApplied;
+    private static DateTime _nextInfJump = DateTime.MinValue;
 
     // Process discovery is a full system enumeration, and the worker used to run
     // it 250 times a second — that alone was load the game could feel. Half a
@@ -172,6 +180,76 @@ public static class CheatHost
         }
     }
 
+    /// <summary>The one line the Fullbright switch shows.</summary>
+    public static string FullbrightStatus
+    {
+        get
+        {
+            if (!App.Settings.FullbrightEnabled)
+                return "Off.";
+
+            if (_offsets.LightingBrightness <= 0 || _offsets.LightingAmbient <= 0 ||
+                _offsets.LightingOutdoorAmbient <= 0 || _offsets.LightingFogEnd <= 0)
+                return "The loaded offset table has no Lighting fields, so nothing was written. "
+                       + "Use Update in the offsets panel to fetch a table that has them.";
+
+            if (_session is null)
+                return "Waiting for Roblox — fullbright writes as soon as a client is attached.";
+
+            if (!_session.IsReady)
+                return "Attached — waiting for the game's Lighting service.";
+
+            return _fullbrightApplied
+                ? "On — brightness, ambient and fog are overridden; the originals come back when switched off."
+                : $"Attached, but Lighting was not written yet ({_status}).";
+        }
+    }
+
+    /// <summary>The one line the Hitbox Expander switch shows.</summary>
+    public static string HitboxStatus
+    {
+        get
+        {
+            if (!App.Settings.HitboxExpanderEnabled)
+                return "Off.";
+
+            if (_offsets.PrimitiveSize <= 0)
+                return "The loaded offset table has no Primitive.Size entry, so nothing was written. "
+                       + "Use Update in the offsets panel to fetch a table that has it.";
+
+            if (_session is null)
+                return "Waiting for Roblox — hitbox scaling starts as soon as a client is attached.";
+
+            return _hitboxApplied
+                ? $"On — other players' bodies are scaled so the root is {_hitboxScale:0.##} studs across; originals are restored when switched off."
+                : $"Attached, but no other player's body parts were written yet ({_status}).";
+        }
+    }
+
+    /// <summary>The one line the Infinite Jump switch shows.</summary>
+    public static string InfiniteJumpStatus
+    {
+        get
+        {
+            if (!App.Settings.InfiniteJumpEnabled)
+                return "Off.";
+
+            if (_offsets.HumanoidJump <= 0 && _offsets.HumanoidJumpPower <= 0)
+                return "The loaded offset table has no Humanoid.Jump or JumpPower entry, so nothing was written. "
+                       + "Use Update in the offsets panel to fetch a table that has them.";
+
+            if (_session is null)
+                return "Waiting for Roblox — infinite jump starts as soon as a client is attached.";
+
+            if (!_session.HasLocalPlayer)
+                return "Attached — waiting for your character. Join a game, or wait for it to load.";
+
+            return _infJumpApplied
+                ? "On — the jump request is re-sent every tick."
+                : $"Attached, but the Humanoid was not written yet ({_status}).";
+        }
+    }
+
     /// <summary>Raised when the status line changes meaning (attach, offsets).</summary>
     public static event Action? Changed;
 
@@ -267,7 +345,9 @@ public static class CheatHost
         var settings = App.Settings;
         if (!settings.AimbotEnabled && !settings.EspEnabled && !settings.FovEnabled &&
             !settings.WalkSpeedEnabled && !settings.JumpPowerEnabled &&
-            !settings.NoclipEnabled && !settings.FlyEnabled)
+            !settings.NoclipEnabled && !settings.FlyEnabled &&
+            !settings.FullbrightEnabled && !settings.HitboxExpanderEnabled &&
+            !settings.InfiniteJumpEnabled)
             return;
 
         string version = InjectionHost.ClientVersion;
@@ -278,7 +358,8 @@ public static class CheatHost
         }
 
         if (_offsetCount >= CheatOffsetTable.MinValidEntries &&
-            string.Equals(_offsetVersion, version, StringComparison.OrdinalIgnoreCase))
+            string.Equals(_offsetVersion, version, StringComparison.OrdinalIgnoreCase) &&
+            currentTable().Has("Primitive.CanCollide"))
         {
             // Same-build cache can still be wrong: the 88aa board table carried
             // a dead VisualEngine pointer. When a client is running, check the
@@ -289,6 +370,11 @@ public static class CheatHost
             App.Log.Warn("cheats: loaded offsets failed the live check on the running client — fetching another table");
         }
 
+        // A cache written before the per-build dump was merged (no
+        // Primitive.CanCollide — the flag byte noclip and the hitbox collision
+        // bit read) re-fetches once so the merge lands and is saved. Without
+        // this the 501-key getvexor cache that already passed the live check
+        // would never pick up the 8000-key dump's extra names.
         await UpdateOffsetsAsync().ConfigureAwait(false);
     }
 
@@ -474,7 +560,8 @@ public static class CheatHost
         bool needsOffsets = settings.AimbotEnabled || settings.EspEnabled ||
                             settings.FovEnabled || settings.WalkSpeedEnabled ||
                             settings.JumpPowerEnabled || settings.NoclipEnabled ||
-                            settings.FlyEnabled;
+                            settings.FlyEnabled || settings.FullbrightEnabled ||
+                            settings.HitboxExpanderEnabled || settings.InfiniteJumpEnabled;
 
         // Switching a feature back on must not wait out the attach backoff, and
         // must not trust a session that died while everything was off. This is
@@ -561,7 +648,9 @@ public static class CheatHost
 
         if (!settings.AimbotEnabled && !settings.EspEnabled && !settings.FovEnabled &&
             !settings.WalkSpeedEnabled && !settings.JumpPowerEnabled &&
-            !settings.NoclipEnabled && !settings.FlyEnabled)
+            !settings.NoclipEnabled && !settings.FlyEnabled &&
+            !settings.FullbrightEnabled && !settings.HitboxExpanderEnabled &&
+            !settings.InfiniteJumpEnabled)
         {
             if (_session is not null)
                 Teardown();
@@ -597,11 +686,13 @@ public static class CheatHost
             return;
         }
 
-        // Move to the newer client once the one we hold has been characterless
-        // long enough that it is not merely still loading. Without a delay the
-        // app shell would be abandoned mid-join, before the game exists.
+        // Move to the newer client when the one we hold is the desktop shell
+        // (DataModel class LuaApp: never a joined game) the moment a second
+        // process exists — no waiting — or once the held one has been
+        // characterless long enough that it is not merely still loading.
         if (_session is not null && pid != _attachedPid &&
-            DateTime.UtcNow - _attachedAt > CharacterlessSwitchSeconds)
+            (DateTime.UtcNow - _attachedAt > CharacterlessSwitchSeconds ||
+             string.Equals(_session.DataModelClass, "LuaApp", StringComparison.Ordinal)))
         {
             Diagnose($"switching to the newer Roblox (pid {pid}, {candidates.Count} running)");
             Teardown();
@@ -651,6 +742,9 @@ public static class CheatHost
         ApplyMovement(settings, session);
         ApplyNoClip(settings, session);
         ApplyFly(settings, session);
+        ApplyFullbright(settings, session);
+        ApplyHitbox(settings, session);
+        ApplyInfiniteJump(settings, session);
         UpdateEsp(settings, session);
         UpdateAim(settings, session);
     }
@@ -711,6 +805,12 @@ public static class CheatHost
                 session?.RestoreJumpPower();
             if (_noclipApplied)
                 session?.TrySetNoClip(false);
+            if (_fullbrightApplied)
+                session?.TrySetFullbright(false);
+            if (_hitboxApplied)
+                session?.RestoreHitboxes();
+            if (_infJumpApplied)
+                session?.TrySetInfiniteJump(false);
         }
         catch (Exception ex)
         {
@@ -721,6 +821,13 @@ public static class CheatHost
         _jumpApplied = false;
         _flyApplied = false;
         _lastFlyTick = DateTime.MinValue;
+        _fullbrightApplied = false;
+        _nextFullbright = DateTime.MinValue;
+        _hitboxApplied = false;
+        _hitboxLoggedScale = 0f;
+        _nextHitbox = DateTime.MinValue;
+        _infJumpApplied = false;
+        _nextInfJump = DateTime.MinValue;
 
         // NOT cosmetic. A stale true here made the next attach think noclip was
         // already in force, so the "off" path restored nothing and the "on"
@@ -915,6 +1022,134 @@ public static class CheatHost
         }
     }
 
+    // ---- fullbright / hitbox expander / infinite jump -----------------
+
+    private static void ApplyFullbright(ZoxSettings settings, GameSession session)
+    {
+        if (!settings.FullbrightEnabled)
+        {
+            if (_fullbrightApplied)
+            {
+                session.TrySetFullbright(false);
+                _fullbrightApplied = false;
+                _nextFullbright = DateTime.MinValue;
+                App.Log.Info("cheats: fullbright off");
+            }
+            return;
+        }
+
+        if (session.CanFullbright == false)
+        {
+            Diagnose("fullbright: the offset table has no Lighting fields", key: "fullbright");
+            return;
+        }
+
+        var now = DateTime.UtcNow;
+        if (now < _nextFullbright)
+            return;
+        _nextFullbright = now.AddMilliseconds(250);
+
+        if (session.TrySetFullbright(true))
+        {
+            if (!_fullbrightApplied)
+            {
+                _fullbrightApplied = true;
+                App.Log.Ok($"cheats: fullbright on (Lighting 0x{session.Lighting:X})");
+            }
+        }
+        else
+        {
+            Diagnose("fullbright: waiting for the Lighting service", key: "fullbright");
+        }
+    }
+
+    private static void ApplyHitbox(ZoxSettings settings, GameSession session)
+    {
+        if (!settings.HitboxExpanderEnabled)
+        {
+            if (_hitboxApplied)
+            {
+                session.RestoreHitboxes();
+                _hitboxApplied = false;
+                _hitboxLoggedScale = 0f;
+                _nextHitbox = DateTime.MinValue;
+                App.Log.Info("cheats: hitbox expander off");
+            }
+            return;
+        }
+
+        if (session.CanExpandHitbox == false)
+        {
+            Diagnose("hitbox: the offset table has no Primitive.Size entry", key: "hitbox");
+            return;
+        }
+
+        var now = DateTime.UtcNow;
+        if (now < _nextHitbox)
+            return;
+        _nextHitbox = now.AddMilliseconds(120);
+
+        float scale = Math.Clamp(settings.HitboxScale, 1f, 500f);
+        _hitboxScale = scale;
+        if (session.TryExpandHitboxes(scale, out int parts))
+        {
+            if (!_hitboxApplied)
+            {
+                _hitboxApplied = true;
+                App.Log.Ok($"cheats: hitbox expander on (whole body scaled to {scale:0.##} studs across the root, {parts} parts written)");
+            }
+            else if (MathF.Abs(_hitboxLoggedScale - scale) > 0.01f)
+            {
+                App.Log.Ok($"cheats: hitbox expander rescaled to {scale:0.##} studs ({parts} parts written)");
+            }
+            _hitboxLoggedScale = scale;
+        }
+        else
+        {
+            Diagnose("hitbox: waiting for other players' body parts", key: "hitbox");
+        }
+    }
+
+    private static void ApplyInfiniteJump(ZoxSettings settings, GameSession session)
+    {
+        if (!settings.InfiniteJumpEnabled)
+        {
+            if (_infJumpApplied)
+            {
+                session.TrySetInfiniteJump(false);
+                _infJumpApplied = false;
+                _nextInfJump = DateTime.MinValue;
+                App.Log.Info("cheats: infinite jump off");
+            }
+            return;
+        }
+
+        if (session.CanInfiniteJump == false)
+        {
+            Diagnose("infinite jump: the offset table has no Humanoid.Jump or JumpPower entry",
+                key: "infjump");
+            return;
+        }
+
+        var now = DateTime.UtcNow;
+        if (now < _nextInfJump)
+            return;
+        _nextInfJump = now.AddMilliseconds(15);
+
+        if (session.TrySetInfiniteJump(true))
+        {
+            if (!_infJumpApplied)
+            {
+                _infJumpApplied = true;
+                App.Log.Ok("cheats: infinite jump on (Jump byte + JumpPower floor)");
+            }
+        }
+        else
+        {
+            Diagnose("infinite jump: waiting for your character", key: "infjump");
+        }
+    }
+
     private static void ApplyMovement(ZoxSettings settings, GameSession session)
     {
         bool speed = settings.WalkSpeedEnabled;
@@ -1102,6 +1337,13 @@ public static class CheatHost
                 // turn and produced a wildly wrong gain.
                 if (MouseAim.CompleteProbe(current))
                     _probeInFlight = false;
+
+                // Calibration that keeps failing has a cause the operator can
+                // fix in one step (the camera is not in mouse-look, so the
+                // probe move is dropped). Name it instead of retrying mute.
+                if (MouseAim.ProbeNote.Length > 0)
+                    Diagnose($"aim: calibration is not completing — {MouseAim.ProbeNote}",
+                        key: "aimprobe");
 
                 // A calibration that never completes leaves the aim sending
                 // nothing for as long as the key is held, which looks exactly

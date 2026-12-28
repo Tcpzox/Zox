@@ -188,9 +188,24 @@ public sealed class CheatOffsetFetcher : IDisposable
     }
 
     /// <summary>
-    /// Try each source in order. Returns the first table with at least
-    /// <see cref="CheatOffsetTable.MinValidEntries"/> entries, or null with the
-    /// errors that explain why not.
+    /// Try every source, in order. The first table that parses and passes the
+    /// live check is the BASE; every later source that also passes is merged
+    /// UNDER it — only the keys the base does not name are added (see
+    /// <see cref="CheatOffsetTable.MergeMissing"/>).
+    ///
+    /// WHY MERGE INSTEAD OF STOP AT THE FIRST TABLE. The live getvexor table
+    /// has ~500 entries and names only the fields its author needed; it has no
+    /// <c>Primitive.CanCollide</c> (only a <c>Primitive.Flags</c> that lands in
+    /// the object header) and no <c>Primitive.Anchored</c>. The per-build
+    /// zox-offsets dump has ~8000 entries and names all of them. Stopping at
+    /// the first table that passed left those keys missing, so the flag-based
+    /// features (noclip, hitbox collision bit) read them as unavailable even
+    /// though the dump for this exact build was one URL away.
+    ///
+    /// A later source is still checked by <see cref="Validate"/> before it is
+    /// merged: a stale or broken table must not fill a hole with a wrong
+    /// number, and a key the base names is never overridden (the base is the
+    /// table the live client just accepted).
     /// </summary>
     public async Task<(CheatOffsetTable? Table, string Source, IReadOnlyList<string> Errors)>
         FetchAsync(string? clientVersion, CancellationToken ct = default)
@@ -200,9 +215,16 @@ public sealed class CheatOffsetFetcher : IDisposable
         if (urls.Length == 0)
             return (null, "", ["no Roblox build known — using the shipped table"]);
 
+        CheatOffsetTable? primary = null;
+        string primarySource = "";
+        int mergedKeys = 0;
+        var mergeSources = new List<string>();
+        var mergeErrors = new List<string>();
+
         foreach (string url in urls)
         {
             ct.ThrowIfCancellationRequested();
+            string source = NewSource(url);
 
             try
             {
@@ -217,7 +239,7 @@ public sealed class CheatOffsetFetcher : IDisposable
 
                 if (!response.IsSuccessStatusCode)
                 {
-                    errors.Add($"{NewSource(url)}: HTTP {(int)response.StatusCode}");
+                    errors.Add($"{source}: HTTP {(int)response.StatusCode}");
                     continue;
                 }
 
@@ -227,11 +249,10 @@ public sealed class CheatOffsetFetcher : IDisposable
                 var map = CheatOffsetParser.Parse(text);
                 if (map.Count < CheatOffsetTable.MinValidEntries)
                 {
-                    errors.Add($"{NewSource(url)}: {map.Count} entries, not a layout");
+                    errors.Add($"{source}: {map.Count} entries, not a layout");
                     continue;
                 }
 
-                string source = NewSource(url);
                 string? dumpVersion = CheatOffsetParser.FindVersion(text);
                 if (dumpVersion is not null && clientVersion is not null &&
                     !string.Equals(dumpVersion, clientVersion.Trim(),
@@ -245,15 +266,37 @@ public sealed class CheatOffsetFetcher : IDisposable
                 }
 
                 var table = new CheatOffsetTable(map);
-                if (Validate is { } accept && !accept(table))
+                bool live = Validate is not { } accept || accept(table);
+                if (primary is null)
                 {
-                    errors.Add($"{source}: failed the live check");
-                    Log?.Warn($"cheat offsets: {source} table failed the live check — trying the next source");
+                    if (!live)
+                    {
+                        errors.Add($"{source}: failed the live check");
+                        Log?.Warn($"cheat offsets: {source} table failed the live check — trying the next source");
+                        continue;
+                    }
+
+                    primary = table;
+                    primarySource = source;
                     continue;
                 }
 
-                Log?.Ok($"cheat offsets: {map.Count} from {source}");
-                return (table, source, errors);
+                // A later source is additive only, and still has to pass the
+                // live check before any of its keys are trusted.
+                if (!live)
+                {
+                    mergeErrors.Add($"{source}: failed the live check");
+                    Log?.Warn($"cheat offsets: {source} failed the live check — not merged");
+                    continue;
+                }
+
+                int added = primary.MergeMissing(map);
+                if (added > 0)
+                {
+                    mergedKeys += added;
+                    mergeSources.Add(source);
+                    Log?.Info($"cheat offsets: merged {added} extra keys from {source}");
+                }
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -261,12 +304,28 @@ public sealed class CheatOffsetFetcher : IDisposable
             }
             catch (Exception ex)
             {
-                errors.Add($"{NewSource(url)}: {ex.Message}");
+                errors.Add($"{source}: {ex.Message}");
             }
         }
 
+        if (primary is not null)
+        {
+            string mergedNote = mergedKeys > 0
+                ? $" + {mergedKeys} keys merged from {string.Join(", ", mergeSources)}"
+                : "";
+            // The errors of the sources that did NOT win used to vanish with
+            // the early return, which hid why a dump was not merged (HTTP 404,
+            // failed live check, parse failure). They go to the log as one line.
+            var missed = errors.Concat(mergeErrors).ToList();
+            if (missed.Count > 0)
+                Log?.Info($"cheat offsets: other sources — {string.Join("; ", missed)}");
+            Log?.Ok($"cheat offsets: {primary.Count} from {primarySource}{mergedNote}");
+            return (primary, primarySource, errors);
+        }
+
+        errors.AddRange(mergeErrors);
         Log?.Warn($"cheat offsets: no dump for {clientVersion} — " +
-                  string.Join("; ", errors.Take(3)));
+                  string.Join("; ", errors));
         return (null, "", errors);
     }
 

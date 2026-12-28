@@ -732,6 +732,73 @@
         </Border>
       </StackPanel>
 
+      <!-- ===================== WORLD ===================== -->
+      <StackPanel Margin="0,24,0,0">
+        <TextBlock Style="{StaticResource ZoxSectionLabel}" Text="World" />
+
+        <Border Style="{StaticResource ZoxCard}" Margin="0,8,0,0">
+          <StackPanel>
+
+            <Grid Margin="20,14">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Fullbright" />
+                <TextBlock Style="{StaticResource ZoxRowDescription}"
+                           Text="Brightens the Lighting service, clears the ambient colour and pushes fog out of sight. The game's own values come back when switched off. Needs the Lighting fields in the loaded offset table." />
+              </StackPanel>
+              <ui:ToggleSwitch x:Name="FullbrightToggle" Grid.Column="1"
+                               VerticalAlignment="Center"
+                               Checked="OnTraitChanged" Unchecked="OnTraitChanged"
+                               AutomationProperties.Name="Fullbright" />
+            </Grid>
+            <Border Style="{StaticResource ZoxDivider}" Margin="20,0" />
+
+            <Grid Margin="20,14">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Hitbox expander" />
+                <TextBlock Style="{StaticResource ZoxRowDescription}"
+                           Text="Scales every other player's visible body parts — head, torso and limbs — together so the character looks and measures the size below across the root (studs). Your own character is never touched, and the originals come back when switched off. Works where the game reads hitboxes on your client; server-side hit detection is not changed by an external tool." />
+              </StackPanel>
+              <ui:ToggleSwitch x:Name="HitboxToggle" Grid.Column="1"
+                               VerticalAlignment="Center"
+                               Checked="OnTraitChanged" Unchecked="OnTraitChanged"
+                               AutomationProperties.Name="Hitbox expander" />
+            </Grid>
+            <Border Style="{StaticResource ZoxDivider}" Margin="20,0" />
+
+            <Grid Margin="20,14">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Hitbox size" />
+                <TextBlock Style="{StaticResource ZoxRowDescription}"
+                           Text="1 to 500 studs per side. 4 is the usual starting point; 1 writes the game's own size back." />
+              </StackPanel>
+              <ui:NumberBox Grid.Column="1" x:Name="HitboxScaleBox" Width="120"
+                            Minimum="1" Maximum="500"
+                            SpinButtonPlacementMode="Hidden" VerticalAlignment="Center"
+                            Style="{StaticResource ZoxNumberBox}"
+                            LostFocus="OnTraitChanged" />
+            </Grid>
+
+          </StackPanel>
+        </Border>
+
+        <TextBlock x:Name="FullbrightStatusText" Style="{StaticResource ZoxCaption}"
+                   Margin="0,10,0,0" TextWrapping="Wrap" Text="Off." />
+        <TextBlock x:Name="HitboxStatusText" Style="{StaticResource ZoxCaption}"
+                   Margin="0,4,0,0" TextWrapping="Wrap" Text="Off." />
+      </StackPanel>
+
       <!-- ===================== MOVEMENT ===================== -->
       <StackPanel Margin="0,24,0,0">
         <TextBlock Style="{StaticResource ZoxSectionLabel}" Text="Movement" />
@@ -840,12 +907,31 @@
                             Style="{StaticResource ZoxNumberBox}"
                             LostFocus="OnTraitChanged" />
             </Grid>
+            <Border Style="{StaticResource ZoxDivider}" Margin="20,0" />
+
+            <Grid Margin="20,14">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Infinite jump" />
+                <TextBlock Style="{StaticResource ZoxRowDescription}"
+                           Text="Holds the local Humanoid's jump request on every tick and keeps JumpPower at or above 50 while switched on. Needs Humanoid.Jump or Humanoid.JumpPower in the loaded offset table." />
+              </StackPanel>
+              <ui:ToggleSwitch x:Name="InfJumpToggle" Grid.Column="1"
+                               VerticalAlignment="Center"
+                               Checked="OnTraitChanged" Unchecked="OnTraitChanged"
+                               AutomationProperties.Name="Infinite jump" />
+            </Grid>
 
           </StackPanel>
         </Border>
 
         <TextBlock x:Name="FlyStatusText" Style="{StaticResource ZoxCaption}"
                    Margin="0,10,0,0" TextWrapping="Wrap" Text="Off." />
+        <TextBlock x:Name="InfJumpStatusText" Style="{StaticResource ZoxCaption}"
+                   Margin="0,4,0,0" TextWrapping="Wrap" Text="Off." />
 
         <TextBlock Style="{StaticResource ZoxCaption}" Margin="0,10,0,0" TextWrapping="Wrap"
                    Text="Honest limit: movement values live on your character, and the game's server validates them. Any client-side speed or jump change can be detected — games that check it will kick for 'unexpected client behaviour' regardless of how small the change is. Keep the numbers close to the game's own, use it briefly, and leave it off where the server enforces movement." />

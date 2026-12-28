@@ -4,9 +4,9 @@
        Zox Setup — installer AND uninstaller for Zox.
 
        Deliberately standalone: NO ProjectReference to Zox.App/Zox.Core.
-       The installer ships beside the app payload in dist/ and must never
-       share a build graph with it: the app is published first, and the
-       installer just embeds that output untouched.
+       The installer ships beside the app payload in Zox-Setup.zip and must
+       never share a build graph with it: the app is published first, and
+       release.ps1 copies that output into the zip beside the installer.
 
        WHY .NET FRAMEWORK 4.8 AND NOT NET 8
        The one thing this exe has to do before anything else is run on a
@@ -22,12 +22,13 @@
        them) when the .NET 8 Desktop Runtime is missing, and the payload
        it lays down is still the same net8 Zox.exe.
 
-       THE APP IS DOWNLOADED, NOT EMBEDDED. The installer no longer packs
-       Zox.exe inside itself: an exe hidden inside another exe and written
-       to disk looks like a dropper to antivirus, and it caused a Trojan
-       warning. It downloads Zox.exe from this version's GitHub release and
-       checks the SHA-256 in the release's SHA256SUMS.txt. A dev build
-       still prefers a sidecar Zox.exe next to the installer.
+       THE INSTALLER SHIPS BESIDE THE APP IN Zox-Setup.zip. Zox-Setup.exe
+       neither embeds Zox.exe nor downloads it: an exe hidden inside another
+       exe and written to disk looked like a dropper to antivirus (it caused a
+       Trojan warning), and downloading Zox.exe at install time is the same
+       dropper shape one step later. The release zips this exe together with
+       the real app: Payload.SidecarDir() finds the Zox.exe in the same folder
+       and copies it. There is no network code and no embedded assembly here.
        ============================================================ -->
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
@@ -37,9 +38,12 @@
     <Nullable>enable</Nullable>
     <LangVersion>latest</LangVersion>
     <RootNamespace>Zox.Setup</RootNamespace>
-    <AssemblyName>Zox.Setup</AssemblyName>
+    <AssemblyName>Zox-Setup</AssemblyName>
+    <!-- Explicit manifest: asInvoker, Win10/11 supportedOS, per-monitor DPI.
+         Without one the SDK generates a generic manifest with no identity. -->
+    <ApplicationManifest>app.manifest</ApplicationManifest>
 
-    <Version>0.1.10</Version>
+    <Version>0.1.11</Version>
     <Product>Zox</Product>
     <Description>Zox installer and uninstaller</Description>
     <AssemblyTitle>Zox Setup</AssemblyTitle>
@@ -63,21 +67,11 @@
   <ItemGroup>
     <!-- Framework assemblies net8 gives you for free. -->
     <Reference Include="Microsoft.CSharp" />   <!-- dynamic: the .lnk writer -->
-    <Reference Include="System.Net.Http" />    <!-- runtime download -->
-    <Reference Include="System.IO.Compression" />
   </ItemGroup>
 
-  <!-- WPF-UI has to travel inside the exe too, or the "one file you can
-       hand someone" property is lost the moment they unzip it. The
-       reference that was just resolved IS the file to embed, so the
-       version never has to be written down twice. -->
-  <Target Name="EmbedWpfUi" AfterTargets="ResolveReferences" BeforeTargets="CoreCompile">
-    <ItemGroup>
-      <EmbeddedResource Include="@(ReferencePath)"
-                        Condition="'%(ReferencePath.Filename)' == 'Wpf.Ui'">
-        <LogicalName>Wpf.Ui.dll</LogicalName>
-      </EmbeddedResource>
-    </ItemGroup>
-  </Target>
+  <!-- WPF-UI is NOT embedded as a resource any more. Zox-Setup.zip carries
+       Wpf.Ui.dll beside the exe like a normal app: embedding a DLL inside an
+       exe and loading it with Assembly.Load(byte[]) is what
+       [MSILRES:Zox.payload.exe] looked like to Defender's ML. -->
 
 </Project>

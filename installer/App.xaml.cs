@@ -17,17 +17,6 @@ namespace Zox.Setup;
 /// </summary>
 public partial class App : Application
 {
-    /// <summary>
-    /// Runs before any instance member, which is what makes the embedded
-    /// WPF-UI copy loadable: the loader asks AssemblyResolve the first time a
-    /// WPF-UI type is touched during XAML parsing, and that happens inside
-    /// <see cref="Application"/>'s own start-up below.
-    /// </summary>
-    static App()
-    {
-        Payload.InstallResolver();
-    }
-
     /// <summary>Best-effort log beside the installer. An installer log cannot
     /// go to %LOCALAPPDATA%\Zox\logs like the app's: until the install runs
     /// that folder may not exist, and after a wipe it is about to be deleted.</summary>

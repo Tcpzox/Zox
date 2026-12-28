@@ -131,6 +131,33 @@ public sealed class CheatOffsetTable
     }
 
     /// <summary>
+    /// Add the keys of <paramref name="other"/> that THIS table does not name
+    /// at all; a key both tables carry keeps this table's value. Returns the
+    /// number of keys added.
+    ///
+    /// WHY ADDITIVE-ONLY. The fetch merges a second source (the per-build
+    /// zox-offsets struct dump, ~8000 keys) under the first table that passed
+    /// the live check (getvexor, ~500 keys). The first table is the one the
+    /// live client just accepted, so a disagreement on a key it names is not
+    /// resolved against it; the dump only fills the holes it alone knows —
+    /// <c>Primitive.CanCollide</c> (0x1be), <c>Primitive.Anchored</c>,
+    /// <c>Lighting.*</c>, <c>Humanoid.*</c> — which is what the world features
+    /// and noclip read by name.
+    /// </summary>
+    public int MergeMissing(IReadOnlyDictionary<string, ulong> other)
+    {
+        int added = 0;
+        foreach (var (key, value) in other)
+        {
+            if (_values.ContainsKey(key))
+                continue;
+            _values[key] = value;
+            added++;
+        }
+        return added;
+    }
+
+    /// <summary>
     /// The minimum set a session cannot run without. A table missing any of
     /// these would attach and then silently do nothing, which is the failure
     /// mode this repo keeps paying for.
@@ -168,7 +195,26 @@ public sealed class CheatOffsetTable
 
     /// <summary>The byte inside a Primitive that holds its flags. Noclip clears
     /// one bit of it; the offset itself comes from the fetched dump.</summary>
-    public long PrimitiveFlags => Get("Primitive.Flags");
+    /// <remarks>
+    /// The per-build dump names that byte through the fields sharing it
+    /// (<c>Primitive.CanCollide</c>, <c>Primitive.CanTouch</c>,
+    /// <c>Primitive.Anchored</c> — all 0x1be in the c1f9 table); older tables
+    /// call it <c>Primitive.Flags</c>. A value that lands inside the Instance
+    /// header is rejected outright: the community 501-entry table carries
+    /// <c>"Primitive.Flags": 81</c>, and writing a "flag byte" at +0x51 hits a
+    /// pointer in the object header — that is a client crash, not a feature.
+    /// </remarks>
+    public long PrimitiveFlags
+    {
+        get
+        {
+            long offset = Get("Primitive.CanCollide");
+            if (offset <= 0) offset = Get("Primitive.CanTouch");
+            if (offset <= 0) offset = Get("Primitive.Anchored");
+            if (offset <= 0) offset = Get("Primitive.Flags");
+            return offset is > 0x100 and < 0x1000 ? offset : 0;
+        }
+    }
 
     /// <summary>
     /// Which bit of Primitive.Flags means CanCollide, straight from the same
@@ -195,6 +241,24 @@ public sealed class CheatOffsetTable
 
     /// <summary>The client-side copy of WalkSpeed that must be written with it.</summary>
     public long HumanoidWalkSpeedCheck => Get("Humanoid.WalkspeedCheck");
+
+    /// <summary>The jump-request byte on a Humanoid. Infinite jump sets it to 1
+    /// on a loop; the fetched table names it, no build constant lives here.</summary>
+    public long HumanoidJump => Get("Humanoid.Jump");
+
+    /// <summary>Lighting service fields used by Fullbright. Every one of these
+    /// comes from the fetched table by name; a table without them leaves the
+    /// feature unavailable instead of guessing an offset.</summary>
+    public long LightingBrightness => Get("Lighting.Brightness");
+    public long LightingAmbient => Get("Lighting.Ambient");
+    public long LightingOutdoorAmbient => Get("Lighting.OutdoorAmbient");
+    public long LightingFogEnd => Get("Lighting.FogEnd");
+    public long LightingGlobalShadows => Get("Lighting.GlobalShadows");
+    public long LightingFogStart => Get("Lighting.FogStart");
+    public long LightingColorShiftTop => Get("Lighting.ColorShift_Top");
+    public long LightingColorShiftBottom => Get("Lighting.ColorShift_Bottom");
+    public long LightingGradientTop => Get("Lighting.GradientTop");
+    public long LightingGradientBottom => Get("Lighting.GradientBottom");
 
     public long BasePartPrimitive => Get("BasePart.Primitive");
     public long PrimitivePosition => Get("Primitive.Position");
@@ -298,7 +362,15 @@ public static class CheatOffsetParser
 
         try
         {
-            using var doc = JsonDocument.Parse(text);
+            // Trailing commas are common in the published per-build dumps
+            // ({"metadata": {...},}). Strict JsonDocument.Parse rejects the
+            // whole file, which read as "0 entries, not a layout" for the one
+            // source that carried the missing keys.
+            using var doc = JsonDocument.Parse(text, new JsonDocumentOptions
+            {
+                AllowTrailingCommas = true,
+                CommentHandling = JsonCommentHandling.Skip,
+            });
             var root = doc.RootElement;
             if (root.ValueKind != JsonValueKind.Object)
                 return map;

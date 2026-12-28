@@ -276,8 +276,52 @@ public sealed class GameSession : IDisposable
     private long _players;
     private long _visualEngine;
     private long _localPlayer;
+    private long _lighting;
     private float _originalFov;
     private bool _fovCached;
+
+    // Fullbright: the Lighting service's own values, saved once per Lighting
+    // address so switching off puts the game's lighting back instead of
+    // leaving a bright, fogless place behind.
+    private long _fullbrightCachedFor;
+    private bool _fullbrightCached;
+    private float _originalBrightness;
+    private Vec3 _originalAmbient;
+    private Vec3 _originalOutdoorAmbient;
+    private float _originalFogEnd;
+    private float _originalFogStart;
+    private bool _originalFogStartCached;
+    private Vec3 _originalColorShiftTop;
+    private bool _originalColorShiftTopCached;
+    private Vec3 _originalColorShiftBottom;
+    private bool _originalColorShiftBottomCached;
+    private Vec3 _originalGradientTop;
+    private bool _originalGradientTopCached;
+    private Vec3 _originalGradientBottom;
+    private bool _originalGradientBottomCached;
+    private byte _originalGlobalShadows;
+    private bool _originalGlobalShadowsCached;
+
+    // Hitbox expander: every visible rig part's own Primitive.Size, saved per
+    // primitive the first time it is touched, with the size we wrote into it.
+    // Off puts the character back exactly as it was.
+    private readonly Dictionary<long, SavedHitbox> _originalHitboxes = new();
+
+    private sealed class SavedHitbox(Vec3 original)
+    {
+        public Vec3 Original { get; } = original;
+        public Vec3 Target { get; set; } = original;
+        public DateTime LastSeenUtc { get; set; } = DateTime.UtcNow;
+    }
+
+    // Infinite jump: the Humanoid.Jump byte and JumpPower float before the
+    // first write, per Humanoid, so off puts the character's own values back.
+    private long _infJumpCachedFor;
+    private bool _infJumpCached;
+    private byte _originalJumpByte;
+    private float _infJumpOriginalPower;
+    private bool _infJumpOriginalPowerCached;
+    private long _infJumpMirrorOffset;
 
     public GameSession(ProcessMemory memory, CheatOffsetTable offsets, EventSink? log = null)
     {
@@ -311,6 +355,7 @@ public sealed class GameSession : IDisposable
     public long DataModel => _dataModel;
     public long Workspace => _workspace;
     public long Players => _players;
+    public long Lighting => _lighting;
     public long VisualEngine => _visualEngine;
     public long LocalPlayerAddress => _localPlayer;
 
@@ -336,6 +381,18 @@ public sealed class GameSession : IDisposable
     /// <summary>The roots are resolved. False means the client is still in its
     /// menu, in transition, or gone — not an error worth logging every tick.</summary>
     public bool IsReady => _dataModel != 0 && _workspace != 0 && _players != 0;
+
+    /// <summary>The DataModel's class name: "Ugc"/game normally, "LuaApp" for
+    /// the Roblox desktop shell that never holds a joined game.</summary>
+    public string DataModelClass { get; private set; } = "";
+
+    /// <summary>True when the attached DataModel is a real joined game rather
+    /// than the desktop shell. World writes (fullbright, hitbox expander,
+    /// infinite jump) only run against a game: the shell's Workspace is the
+    /// home-page scene, nothing written there is a place, and its "players"
+    /// are shell objects the engine did not expect another process to resize.</summary>
+    public bool IsGameDataModel => _dataModel != 0 &&
+        !string.Equals(DataModelClass, "LuaApp", StringComparison.Ordinal);
 
     /// <summary>
     /// Some roots only exist AFTER the client finishes loading: the VisualEngine
@@ -379,7 +436,8 @@ public sealed class GameSession : IDisposable
 
     private void ResetRoots()
     {
-        _dataModel = _workspace = _players = _visualEngine = _localPlayer = 0;
+        _dataModel = _workspace = _players = _visualEngine = _localPlayer = _lighting = 0;
+        DataModelClass = "";
         _lastPlayers = [];
         _lastPlayerRead = DateTime.MinValue;
         _viewMatrixOffset = 0;
@@ -429,10 +487,13 @@ public sealed class GameSession : IDisposable
         // broken field made IsReady permanently false — attach, then nothing,
         // for every feature at once.
         var dm = new RbxInstance(_dataModel, _reader, Offsets);
+        DataModelClass = dm.ClassName;
         _workspace = (dm.FindFirstChildByClass("Workspace") ?? dm.FindFirstChild("Workspace"))?.Address
                      ?? _workspace;
         _players = (dm.FindFirstChildByClass("Players") ?? dm.FindFirstChild("Players"))?.Address
                    ?? _players;
+        _lighting = (dm.FindFirstChildByClass("Lighting") ?? dm.FindFirstChild("Lighting"))?.Address
+                    ?? 0;
 
         _localPlayer = _players != 0
             ? _reader.ReadInt64(_players + Offsets.PlayerLocalPlayer)
@@ -1816,6 +1877,497 @@ public sealed class GameSession : IDisposable
         }
 
         return found;
+    }
+
+    // -------------------------------------------------------- fullbright
+
+    /// <summary>Whether the loaded table can address the Lighting fields this
+    /// feature writes. No shipped fallback: a table without them reports
+    /// unavailable instead of writing into a guessed offset.</summary>
+    public bool CanFullbright =>
+        Offsets.LightingBrightness > 0 &&
+        Offsets.LightingAmbient > 0 &&
+        Offsets.LightingOutdoorAmbient > 0 &&
+        Offsets.LightingFogEnd > 0;
+
+    private long LightingAddress()
+    {
+        if (_lighting != 0 && IsClass(_lighting, "Lighting"))
+            return _lighting;
+        if (_dataModel == 0)
+            return 0;
+
+        var dm = new RbxInstance(_dataModel, _reader, Offsets);
+        var lighting = dm.FindFirstChildByClass("Lighting") ?? dm.FindFirstChild("Lighting");
+        _lighting = lighting?.Address ?? 0;
+        return _lighting;
+    }
+
+    private bool IsClass(long address, string className) =>
+        address is > 0 and < 0x7FFF_FFFF_FFFF &&
+        string.Equals(new RbxInstance(address, _reader, Offsets).ClassName,
+            className, StringComparison.Ordinal);
+
+    /// <summary>
+    /// Fullbright: save the Lighting service's own brightness, ambient colours,
+    /// fog end and shadow flag once, then write a bright, fogless, shadowless
+    /// set. Off restores exactly what was saved. Returns false when the table
+    /// lacks the Lighting fields or no Lighting service is readable.
+    /// </summary>
+    public bool TrySetFullbright(bool enabled)
+    {
+        if (!CanFullbright)
+            return false;
+        if (enabled && !IsGameDataModel)
+            return false;
+
+        long lighting = LightingAddress();
+        if (lighting == 0)
+            return false;
+
+        if (!_fullbrightCached || _fullbrightCachedFor != lighting)
+        {
+            float brightness = _reader.ReadFloat(lighting + Offsets.LightingBrightness);
+            var ambient = ProcessGameReader.ReadVec3(_reader, lighting + Offsets.LightingAmbient);
+            var outdoor = ProcessGameReader.ReadVec3(_reader,
+                lighting + Offsets.LightingOutdoorAmbient);
+            float fogEnd = _reader.ReadFloat(lighting + Offsets.LightingFogEnd);
+
+            if (!float.IsFinite(brightness) || !ambient.IsFinite ||
+                !outdoor.IsFinite || !float.IsFinite(fogEnd))
+                return false;
+
+            _originalBrightness = brightness;
+            _originalAmbient = ambient;
+            _originalOutdoorAmbient = outdoor;
+            _originalFogEnd = fogEnd;
+
+            _originalFogStartCached = false;
+            if (Offsets.LightingFogStart > 0)
+            {
+                float fogStart = _reader.ReadFloat(lighting + Offsets.LightingFogStart);
+                if (float.IsFinite(fogStart))
+                {
+                    _originalFogStart = fogStart;
+                    _originalFogStartCached = true;
+                }
+            }
+
+            _originalColorShiftTopCached = CacheColor(lighting, Offsets.LightingColorShiftTop,
+                out _originalColorShiftTop);
+            _originalColorShiftBottomCached = CacheColor(lighting, Offsets.LightingColorShiftBottom,
+                out _originalColorShiftBottom);
+            _originalGradientTopCached = CacheColor(lighting, Offsets.LightingGradientTop,
+                out _originalGradientTop);
+            _originalGradientBottomCached = CacheColor(lighting, Offsets.LightingGradientBottom,
+                out _originalGradientBottom);
+
+            _originalGlobalShadowsCached = false;
+            if (Offsets.LightingGlobalShadows > 0)
+            {
+                var buf = new byte[1];
+                if (_reader.ReadBytes(lighting + Offsets.LightingGlobalShadows, buf, 1))
+                {
+                    _originalGlobalShadows = buf[0];
+                    _originalGlobalShadowsCached = true;
+                }
+            }
+
+            _fullbrightCachedFor = lighting;
+            _fullbrightCached = true;
+        }
+
+        var white = new Vec3(1f, 1f, 1f);
+
+        if (!enabled)
+        {
+            bool restored =
+                ProcessGameReader.WriteFloat(_reader, lighting + Offsets.LightingBrightness,
+                    _originalBrightness) &&
+                ProcessGameReader.WriteVec3(_reader, lighting + Offsets.LightingAmbient,
+                    _originalAmbient) &&
+                ProcessGameReader.WriteVec3(_reader, lighting + Offsets.LightingOutdoorAmbient,
+                    _originalOutdoorAmbient) &&
+                ProcessGameReader.WriteFloat(_reader, lighting + Offsets.LightingFogEnd,
+                    _originalFogEnd);
+
+            if (_originalFogStartCached)
+                restored &= ProcessGameReader.WriteFloat(_reader,
+                    lighting + Offsets.LightingFogStart, _originalFogStart);
+            if (_originalColorShiftTopCached)
+                restored &= ProcessGameReader.WriteVec3(_reader,
+                    lighting + Offsets.LightingColorShiftTop, _originalColorShiftTop);
+            if (_originalColorShiftBottomCached)
+                restored &= ProcessGameReader.WriteVec3(_reader,
+                    lighting + Offsets.LightingColorShiftBottom, _originalColorShiftBottom);
+            if (_originalGradientTopCached)
+                restored &= ProcessGameReader.WriteVec3(_reader,
+                    lighting + Offsets.LightingGradientTop, _originalGradientTop);
+            if (_originalGradientBottomCached)
+                restored &= ProcessGameReader.WriteVec3(_reader,
+                    lighting + Offsets.LightingGradientBottom, _originalGradientBottom);
+            if (_originalGlobalShadowsCached)
+                restored &= _reader.WriteBytes(lighting + Offsets.LightingGlobalShadows,
+                    [_originalGlobalShadows]);
+
+            _fullbrightCached = false;
+            _fullbrightCachedFor = 0;
+            return restored;
+        }
+
+        // Brightness 10 and white ambient/colour-shift/gradient fields is what
+        // the reference writes: ambient alone barely moves a place that has its
+        // own sky or ambient tint, and the colour shifts tint every surface.
+        // Fog start and end are pushed past any world distance, not just end.
+        bool ok =
+            ProcessGameReader.WriteFloat(_reader, lighting + Offsets.LightingBrightness, 10f) &&
+            ProcessGameReader.WriteVec3(_reader, lighting + Offsets.LightingAmbient, white) &&
+            ProcessGameReader.WriteVec3(_reader, lighting + Offsets.LightingOutdoorAmbient, white) &&
+            ProcessGameReader.WriteFloat(_reader, lighting + Offsets.LightingFogEnd, 100000f);
+
+        if (Offsets.LightingFogStart > 0)
+            ok &= ProcessGameReader.WriteFloat(_reader, lighting + Offsets.LightingFogStart, 100000f);
+        if (Offsets.LightingColorShiftTop > 0)
+            ok &= ProcessGameReader.WriteVec3(_reader, lighting + Offsets.LightingColorShiftTop, white);
+        if (Offsets.LightingColorShiftBottom > 0)
+            ok &= ProcessGameReader.WriteVec3(_reader, lighting + Offsets.LightingColorShiftBottom, white);
+        if (Offsets.LightingGradientTop > 0)
+            ok &= ProcessGameReader.WriteVec3(_reader, lighting + Offsets.LightingGradientTop, white);
+        if (Offsets.LightingGradientBottom > 0)
+            ok &= ProcessGameReader.WriteVec3(_reader, lighting + Offsets.LightingGradientBottom, white);
+
+        if (ok && _originalGlobalShadowsCached)
+            ok &= _reader.WriteBytes(lighting + Offsets.LightingGlobalShadows, [0]);
+
+        return ok;
+    }
+
+    private bool CacheColor(long lighting, long offset, out Vec3 value)
+    {
+        value = Vec3.Zero;
+        if (offset <= 0)
+            return false;
+        var color = ProcessGameReader.ReadVec3(_reader, lighting + offset);
+        if (!color.IsFinite)
+            return false;
+        value = color;
+        return true;
+    }
+
+    // ---------------------------------------------------- hitbox expander
+
+    /// <summary>Whether the loaded table can write Primitive.Size.</summary>
+    public bool CanExpandHitbox => Offsets.PrimitiveSize > 0;
+
+    /// <summary>
+    /// Resize every other player's WHOLE RIG — every visible part (Head, torso,
+    /// limbs) plus the root — by one factor so that the root's largest
+    /// dimension becomes <paramref name="scale"/> studs.
+    ///
+    /// WHY THE WHOLE RIG AND NOT THE ROOT ALONE. <c>HumanoidRootPart</c> has no
+    /// geometry: scaling only it changed the ESP box and the hit volume in
+    /// memory, but nothing on the character itself moved on screen, so it read
+    /// as "the feature does nothing". The visible parts are what the renderer
+    /// draws and what a client-side hit test touches.
+    ///
+    /// Scaling by a common factor keeps the rig's proportions and its joints
+    /// lined up. Originals are saved per primitive the first time it is
+    /// touched; switching off restores every size exactly. The local player is
+    /// never touched. Returns whether at least one part was written;
+    /// <paramref name="partsWritten"/> counts them.
+    /// </summary>
+    public bool TryExpandHitboxes(float scale, out int partsWritten)
+    {
+        partsWritten = 0;
+        if (!CanExpandHitbox || !float.IsFinite(scale) || !IsGameDataModel)
+            return false;
+
+        scale = Math.Clamp(scale, 1f, 500f);
+
+        var players = ReadPlayers();
+        var seen = new HashSet<long>();
+        var utcNow = DateTime.UtcNow;
+        bool wrote = false;
+
+        foreach (var player in players)
+        {
+            if (player.Address != 0 && player.Address == _localPlayer)
+                continue;
+            if (LocalHumanoidAddress != 0 && player.HumanoidAddress == LocalHumanoidAddress)
+                continue;
+
+            if (!TryOriginalExtent(player, out float extent))
+                continue;
+
+            float factor = scale / extent;
+            if (!float.IsFinite(factor) || factor <= 0f)
+                continue;
+
+            foreach (var part in player.Parts)
+            {
+                if (part.Primitive == 0 || !RigParts.Contains(part.Name))
+                    continue;
+
+                long sizeAddress = part.Primitive + Offsets.PrimitiveSize;
+                if (!_originalHitboxes.TryGetValue(part.Primitive, out var saved))
+                {
+                    var size = ProcessGameReader.ReadVec3(_reader, sizeAddress);
+                    if (!SanePartSize(size))
+                        continue;
+
+                    saved = new SavedHitbox(size);
+                    _originalHitboxes[part.Primitive] = saved;
+                }
+
+                saved.LastSeenUtc = utcNow;
+                seen.Add(part.Primitive);
+
+                var target = ClampPartSize(Multiply(saved.Original, factor));
+                saved.Target = target;
+                if (ProcessGameReader.WriteVec3(_reader, sizeAddress, target))
+                {
+                    wrote = true;
+                    partsWritten++;
+                }
+            }
+        }
+
+        // Drop saved state for primitives not seen for a while (their player
+        // left the server). Nothing is written to them on the way out: their
+        // memory may already belong to something else. The grace period is
+        // load-bearing — ONE missed read of a living player must not drop the
+        // saved original, or the next read would save the ALREADY ENLARGED
+        // size as the original and the character would stay giant after off.
+        if (_originalHitboxes.Count > 0)
+        {
+            foreach (long key in _originalHitboxes.Keys.Where(k => !seen.Contains(k)).ToList())
+            {
+                if (utcNow - _originalHitboxes[key].LastSeenUtc > TimeSpan.FromSeconds(5))
+                    _originalHitboxes.Remove(key);
+            }
+        }
+
+        return wrote;
+    }
+
+    /// <summary>
+    /// The largest dimension of the player's root part as it was BEFORE the
+    /// expander touched it. Later ticks must use the saved original (the live
+    /// value is now the scaled one), or the factor would compound every tick.
+    /// </summary>
+    private bool TryOriginalExtent(PlayerSnapshot player, out float extent)
+    {
+        extent = 0f;
+
+        long rootPrimitive = player.Part("HumanoidRootPart")?.Primitive ?? player.RootPrimitive;
+        if (rootPrimitive != 0)
+        {
+            Vec3 size = _originalHitboxes.TryGetValue(rootPrimitive, out var saved)
+                ? saved.Original
+                : ProcessGameReader.ReadVec3(_reader, rootPrimitive + Offsets.PrimitiveSize);
+            if (SanePartSize(size))
+                extent = MaxComponent(size);
+        }
+
+        if (extent > 0f)
+            return true;
+
+        // Root unreadable: fall back to the rig's largest part.
+        foreach (var part in player.Parts)
+        {
+            if (part.Primitive == 0)
+                continue;
+            Vec3 size = _originalHitboxes.TryGetValue(part.Primitive, out var saved)
+                ? saved.Original
+                : ProcessGameReader.ReadVec3(_reader, part.Primitive + Offsets.PrimitiveSize);
+            if (!SanePartSize(size))
+                continue;
+            extent = MathF.Max(extent, MaxComponent(size));
+        }
+
+        return extent > 0f;
+    }
+
+    private static Vec3 Multiply(Vec3 v, float factor) =>
+        new(v.X * factor, v.Y * factor, v.Z * factor);
+
+    private static float MaxComponent(Vec3 v) =>
+        MathF.Max(MathF.Abs(v.X), MathF.Max(MathF.Abs(v.Y), MathF.Abs(v.Z)));
+
+    /// <summary>Keep a written size inside the range the reader will believe:
+    /// a part larger than this is a torn value, not geometry.</summary>
+    private static Vec3 ClampPartSize(Vec3 v)
+    {
+        const float limit = 500f;
+        return new Vec3(
+            Math.Clamp(v.X, -limit, limit),
+            Math.Clamp(v.Y, -limit, limit),
+            Math.Clamp(v.Z, -limit, limit));
+    }
+
+    /// <summary>
+    /// Put every saved part size back. Only a primitive still holding the size
+    /// WE wrote is reclaimed; anything else (the game set its own size, or the
+    /// address was freed and reused) is left untouched.
+    /// </summary>
+    public bool RestoreHitboxes()
+    {
+        bool restored = false;
+        if (Offsets.PrimitiveSize > 0)
+        {
+            foreach (var (primitive, saved) in _originalHitboxes)
+            {
+                long sizeAddress = primitive + Offsets.PrimitiveSize;
+                var current = ProcessGameReader.ReadVec3(_reader, sizeAddress);
+                if (!current.IsFinite || current.IsZero)
+                    continue;
+                if (SameSize(current, saved.Target, 0.02f))
+                    restored |= ProcessGameReader.WriteVec3(_reader, sizeAddress, saved.Original);
+            }
+        }
+
+        _originalHitboxes.Clear();
+        return restored;
+    }
+
+    private static bool SanePartSize(Vec3 size) =>
+        size.IsFinite &&
+        MathF.Abs(size.X) <= 512f &&
+        MathF.Abs(size.Y) <= 512f &&
+        MathF.Abs(size.Z) <= 512f &&
+        !size.IsZero;
+
+    private static bool SameSize(Vec3 a, Vec3 b, float tolerance) =>
+        Near(a.X, b.X, tolerance) && Near(a.Y, b.Y, tolerance) && Near(a.Z, b.Z, tolerance);
+
+    private static bool Near(float a, float b, float tolerance)
+    {
+        float scale = MathF.Max(1f, MathF.Max(MathF.Abs(a), MathF.Abs(b)));
+        return MathF.Abs(a - b) <= tolerance * scale;
+    }
+
+    // ------------------------------------------------------ infinite jump
+
+    /// <summary>The jump-power floor the reference keeps while the feature is
+    /// on, so a place that sets JumpPower low still clears height.</summary>
+    private const float InfiniteJumpPowerFloor = 50f;
+
+    /// <summary>Whether the loaded table can write Humanoid.Jump or
+    /// Humanoid.JumpPower.</summary>
+    public bool CanInfiniteJump => Offsets.HumanoidJump > 0 || Offsets.HumanoidJumpPower > 0;
+
+    /// <summary>
+    /// Hold the local Humanoid in a jumpable state while enabled: the Jump
+    /// byte reads 1 (a jump is requested again every tick) and JumpPower is
+    /// raised to at least <see cref="InfiniteJumpPowerFloor"/> when the game
+    /// left it lower or non-finite. Both originals are saved per Humanoid and
+    /// written back when switched off.
+    /// </summary>
+    public bool TrySetInfiniteJump(bool enabled)
+    {
+        if (!CanInfiniteJump)
+            return false;
+        if (enabled && !IsGameDataModel)
+            return false;
+
+        long humanoid = LocalHumanoid();
+        if (humanoid == 0)
+            return false;
+
+        long jumpOffset = Offsets.HumanoidJump;
+        long powerOffset = Offsets.HumanoidJumpPower;
+
+        if (!_infJumpCached || _infJumpCachedFor != humanoid)
+        {
+            if (jumpOffset > 0)
+            {
+                var buf = new byte[1];
+                if (!_reader.ReadBytes(humanoid + jumpOffset, buf, 1))
+                    return false;
+                _originalJumpByte = buf[0];
+            }
+
+            _infJumpOriginalPowerCached = false;
+            _infJumpMirrorOffset = 0;
+            if (powerOffset > 0)
+            {
+                float power = _reader.ReadFloat(humanoid + powerOffset);
+                if (float.IsFinite(power))
+                {
+                    _infJumpOriginalPower = power;
+                    _infJumpOriginalPowerCached = true;
+                    if (power > 0f)
+                        _infJumpMirrorOffset = FindUniqueMirror(humanoid, power, powerOffset);
+                }
+            }
+
+            _infJumpCached = true;
+            _infJumpCachedFor = humanoid;
+        }
+
+        bool ok = false;
+        long mirrorField = _infJumpMirrorOffset > 0 ? humanoid + _infJumpMirrorOffset : 0;
+
+        if (enabled)
+        {
+            if (jumpOffset > 0)
+                ok |= _reader.WriteBytes(humanoid + jumpOffset, [1]);
+
+            if (powerOffset > 0)
+            {
+                float current = _reader.ReadFloat(humanoid + powerOffset);
+                if (!float.IsFinite(current) || current < InfiniteJumpPowerFloor)
+                {
+                    ok |= ProcessGameReader.WriteFloat(_reader,
+                        humanoid + powerOffset, InfiniteJumpPowerFloor);
+                    if (mirrorField != 0)
+                        ok |= ProcessGameReader.WriteFloat(_reader,
+                            mirrorField, InfiniteJumpPowerFloor);
+                }
+            }
+
+            return ok;
+        }
+
+        // Off: restore both fields when they still hold our values (or the
+        // byte is 1), so a game script that changed them in the meantime is
+        // not clobbered.
+        if (jumpOffset > 0)
+        {
+            var buf = new byte[1];
+            if (_reader.ReadBytes(humanoid + jumpOffset, buf, 1) &&
+                (buf[0] == 1 || buf[0] == _originalJumpByte))
+            {
+                if (buf[0] != _originalJumpByte)
+                    ok |= _reader.WriteBytes(humanoid + jumpOffset, [_originalJumpByte]);
+                ok = true;
+            }
+        }
+
+        if (powerOffset > 0 && _infJumpOriginalPowerCached)
+        {
+            float current = _reader.ReadFloat(humanoid + powerOffset);
+            if (float.IsFinite(current) &&
+                (MathF.Abs(current - InfiniteJumpPowerFloor) < 0.01f ||
+                 MathF.Abs(current - _infJumpOriginalPower) < 0.01f))
+            {
+                if (MathF.Abs(current - _infJumpOriginalPower) >= 0.01f)
+                {
+                    ok |= ProcessGameReader.WriteFloat(_reader,
+                        humanoid + powerOffset, _infJumpOriginalPower);
+                    if (mirrorField != 0)
+                        ok |= ProcessGameReader.WriteFloat(_reader,
+                            mirrorField, _infJumpOriginalPower);
+                }
+                ok = true;
+            }
+        }
+
+        _infJumpCached = false;
+        _infJumpCachedFor = 0;
+        _infJumpOriginalPowerCached = false;
+        _infJumpMirrorOffset = 0;
+        return ok;
     }
 
     /// <summary>Put the camera's own FOV back before the feature is switched off.</summary>

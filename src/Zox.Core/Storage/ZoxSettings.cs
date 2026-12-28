@@ -539,6 +539,22 @@ public sealed class ZoxSettings
     /// <summary>Studs per second while flying. 10-200; 50 is a moderate hover.</summary>
     public float FlySpeed { get; set; } = 50f;
 
+    /// <summary>Brighten the world and remove fog and shadows by writing the
+    /// Lighting service's brightness, ambient colours, fog end and shadow flag.
+    /// The originals are put back when this is switched off.</summary>
+    public bool FullbrightEnabled { get; set; } = false;
+
+    /// <summary>Scale every other player's parts by <see cref="HitboxScale"/>.
+    /// Originals are saved per part and restored when this is switched off.</summary>
+    public bool HitboxExpanderEnabled { get; set; } = false;
+
+    /// <summary>1-500. The rival default is 4; 1 writes the game's own sizes.</summary>
+    public float HitboxScale { get; set; } = 4f;
+
+    /// <summary>Request the local Humanoid's jump every tick so the character
+    /// keeps jumping while in the air. Needs Humanoid.Jump in the loaded table.</summary>
+    public bool InfiniteJumpEnabled { get; set; } = false;
+
     // ---- network ---------------------------------------------------------
 
     /// <summary>ARMED, not "currently blocked": the switch blocks traffic for a
@@ -601,12 +617,15 @@ public sealed class ZoxSettings
             JumpPowerValue = 60f;
         if (!float.IsFinite(FlySpeed))
             FlySpeed = 50f;
+        if (!float.IsFinite(HitboxScale))
+            HitboxScale = 4f;
 
         // Ceilings exist for kick-risk, not for the engine: a value far from the
         // game's own is what server-side movement checks notice first.
         WalkSpeedValue = Math.Clamp(WalkSpeedValue, 8f, 64f);
         JumpPowerValue = Math.Clamp(JumpPowerValue, 40f, 120f);
         FlySpeed = Math.Clamp(FlySpeed, 10f, 200f);
+        HitboxScale = Math.Clamp(HitboxScale, 1f, 500f);
         if (LagSwitchHotkey < 0)
             LagSwitchHotkey = 0;
 
