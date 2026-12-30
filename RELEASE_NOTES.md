@@ -32,10 +32,11 @@ folder.
   installed version, so the scanner cannot pick a half-installed client.
 
 **VirusTotal scans on every release.** The release workflow sends `Zox.exe`,
-`Zox-standalone.exe` and `Zox-Setup.zip` to VirusTotal and appends the report
-links to the release notes, and the latest `Zox.exe` report is linked from the
-repository's Deployments section. Needs the `VT_API_KEY` repository secret;
-without it the scan is skipped.
+`Zox-standalone.exe`, `Zox-Setup.zip` and the `Zox-Setup.exe` installer inside
+the zip to VirusTotal and appends the report links to the release notes, and
+the latest `Zox-Setup.exe` report is linked from the repository's Deployments
+section. Needs the `VT_API_KEY` repository secret; without it the scan is
+skipped.
 
 ---
 

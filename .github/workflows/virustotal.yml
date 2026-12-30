@@ -27,8 +27,8 @@ jobs:
   scan:
     runs-on: ubuntu-latest
     # The scan also shows on the repository's front page, under "Deployments":
-    # an environment named VirusTotal whose link is the report of Zox.exe of the
-    # release that was scanned last.
+    # an environment named VirusTotal whose link is the report of the Windows
+    # installer of the release that was scanned last.
     environment:
       name: VirusTotal
       url: ${{ steps.report.outputs.url }}
@@ -39,7 +39,10 @@ jobs:
     steps:
       - name: Download the release files
         if: ${{ env.VT_API_KEY != '' }}
-        run: gh release download "$TAG" --repo "${{ github.repository }}" --dir vt --pattern 'Zox.exe' --pattern 'Zox-standalone.exe' --pattern 'Zox-Setup.zip'
+        run: |
+          gh release download "$TAG" --repo "${{ github.repository }}" --dir vt --pattern 'Zox.exe' --pattern 'Zox-standalone.exe' --pattern 'Zox-Setup.zip'
+          # Zox-Setup.exe is the installer inside Zox-Setup.zip: scan it as its own file too.
+          unzip -o -j vt/Zox-Setup.zip Zox-Setup.exe -d vt
       - name: Scan on VirusTotal
         id: vt
         if: ${{ env.VT_API_KEY != '' }}
@@ -99,7 +102,8 @@ jobs:
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import os
           items = dict(i.split("=", 1) for i in os.environ["ANALYSIS"].split(","))
-          pick = next((u for p, u in sorted(items.items()) if p.endswith("Zox.exe")), next(iter(items.values())))
+          pick = next((u for p, u in sorted(items.items()) if p.endswith("Zox-Setup.exe")),
+                      next((u for p, u in sorted(items.items()) if p.endswith("Zox.exe")), next(iter(items.values()))))
           print(f"url={pick}")
           PY
       - name: Add the links to the release notes
