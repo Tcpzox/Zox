@@ -117,6 +117,7 @@ public sealed class InjectionService : IDisposable
         _engine.DelayMs = s.ProxyDelayMs;
         _engine.VerifyWrites = s.VerifyWrites;
         _engine.UseVpex = s.VpexBypass;
+        _engine.Method = InjectionMethods.Parse(s.InjectionMethod);
         _engine.ReassertEnabled = s.ReassertEnabled;
         _engine.ReassertForever = s.ReassertForever;
         _engine.ReassertIntervalMs = s.ReassertIntervalMs;
@@ -211,9 +212,9 @@ public sealed class InjectionService : IDisposable
                 : Report(progress, "", FlagStatus.Pending, 0, 0, "Nothing pending");
         }
 
-        // Undo state is per-run: a new inject starts a fresh baseline.
-        _undo.Clear();
-
+        // Undo baselines persist across runs keyed by address: a fresh inject
+        // of one edited flag must not throw away the original bytes captured
+        // for the other 499. RememberUndo keeps the first baseline per address.
         int done = 0;
         var last = new InjectionProgress("", FlagStatus.Pending, 0, work.Count);
 
@@ -362,6 +363,303 @@ public sealed class InjectionService : IDisposable
     }
 
     /// <summary>
+    /// Read-only pre-inject diff: every flag is classified as Changed, Same,
+    /// Unsafe, NoOffset, Collision, Blacklisted, KnownBad or Unavailable, with
+    /// the current and proposed value/bytes. Runs the same resolve + probe +
+    /// ValueBuffer guard ladder as InjectAsync and writes nothing. A dry run
+    /// is simply reading this report without following it with InjectAsync.
+    /// </summary>
+    public InjectionDiffReport InspectDiff(IReadOnlyList<FlagEntry> flags, int boolSize = 4)
+    {
+        if (flags.Count == 0)
+            return new InjectionDiffReport(false, [], "Nothing selected");
+
+        bool anyCandidate = flags.Any(f => IsBlacklisted?.Invoke(f.Name) != true);
+        if (!anyCandidate)
+        {
+            var blocked = flags.Select(f => new InjectionDiffRow(
+                f.Name, f.Value, f.Type, InjectionDiffKind.Blacklisted,
+                null, null, "on the blacklist")).ToList();
+            return new InjectionDiffReport(false, blocked,
+                $"{blocked.Count} flag(s) blacklisted");
+        }
+
+        bool attached = IsAttached || Attach();
+        var rows = new List<InjectionDiffRow>(flags.Count);
+        var claimed = new Dictionary<nuint, (string Name, byte[] Data)>();
+
+        foreach (var flag in flags)
+        {
+            if (IsBlacklisted?.Invoke(flag.Name) == true)
+            {
+                rows.Add(new InjectionDiffRow(flag.Name, flag.Value, flag.Type,
+                    InjectionDiffKind.Blacklisted, null, null, "on the blacklist"));
+                continue;
+            }
+
+            if (!attached)
+            {
+                rows.Add(new InjectionDiffRow(flag.Name, flag.Value, flag.Type,
+                    InjectionDiffKind.Unavailable, null, null, "Roblox is not running"));
+                continue;
+            }
+
+            if (KnownBadWrites.TryGetValue(flag.Name, out string? badReason))
+            {
+                rows.Add(new InjectionDiffRow(flag.Name, flag.Value, flag.Type,
+                    InjectionDiffKind.KnownBad, null, null, badReason));
+                continue;
+            }
+
+            ulong? offset = _fuzzy
+                ? _offsets.ResolveFuzzy(flag.Name)
+                : _offsets.Resolve(flag.Name);
+
+            if (offset is null || offset.Value == 0)
+            {
+                rows.Add(new InjectionDiffRow(flag.Name, flag.Value, flag.Type,
+                    InjectionDiffKind.NoOffset, null, null,
+                    "no offset - try Update Offsets"));
+                continue;
+            }
+
+            if (_mem.ModuleSize > 0 && offset.Value >= _mem.ModuleSize)
+            {
+                rows.Add(new InjectionDiffRow(flag.Name, flag.Value, flag.Type,
+                    InjectionDiffKind.NoOffset, null, null,
+                    "offset is outside Roblox - the table looks stale",
+                    offset, null));
+                continue;
+            }
+
+            nuint address = _mem.BaseAddress + (nuint)offset.Value;
+            byte[]? probe = _mem.Read(address, 8);
+            var buffer = ValueBuffer.Build(probe, flag.Value, flag.Type, boolSize);
+            if (buffer is null)
+            {
+                string? currentBad = probe is null
+                    ? null
+                    : ValueBuffer.Describe(probe, flag.Type);
+                rows.Add(new InjectionDiffRow(flag.Name, flag.Value, flag.Type,
+                    InjectionDiffKind.Unsafe, currentBad, flag.Value,
+                    "address doesn't look like this type",
+                    offset, address, probe is null ? null : Hex(probe)));
+                continue;
+            }
+
+            if (_mem.ModuleSize > 0
+                && offset.Value + (ulong)buffer.Value.Data.Length > _mem.ModuleSize)
+            {
+                rows.Add(new InjectionDiffRow(flag.Name, flag.Value, flag.Type,
+                    InjectionDiffKind.NoOffset, null, null,
+                    "offset is outside Roblox - the table looks stale",
+                    offset, address));
+                continue;
+            }
+
+            byte[] data = buffer.Value.Data;
+            string proposed = ValueBuffer.Describe(data, flag.Type);
+            int len = data.Length;
+            byte[]? before = probe is { } p && p.Length >= len ? p[..len] : _mem.Read(address, len);
+            bool same;
+            if (flag.Type == "string")
+            {
+                byte[]? actual = _mem.Read(address, len + 1);
+                same = actual is not null && ValueBuffer.Matches(actual, data, "string");
+                if (actual is not null && actual.Length >= len)
+                    before = actual[..len];
+            }
+            else
+            {
+                same = before is not null && before.AsSpan().SequenceEqual(data);
+            }
+
+            string? current = before is null ? null : ValueBuffer.Describe(before, flag.Type);
+            string beforeHex = before is null ? "" : Hex(before);
+            string afterHex = Hex(data);
+
+            if (claimed.TryGetValue(address, out var owner))
+            {
+                if (owner.Data.AsSpan().SequenceEqual(data))
+                {
+                    rows.Add(new InjectionDiffRow(flag.Name, flag.Value, flag.Type,
+                        same ? InjectionDiffKind.Same : InjectionDiffKind.Changed,
+                        current, proposed,
+                        $"same address as {owner.Name} (identical bytes)",
+                        offset, address, beforeHex, afterHex));
+                }
+                else
+                {
+                    rows.Add(new InjectionDiffRow(flag.Name, flag.Value, flag.Type,
+                        InjectionDiffKind.Collision, current, proposed,
+                        $"same address as {owner.Name} - offset table collision",
+                        offset, address, beforeHex, afterHex));
+                }
+                continue;
+            }
+
+            claimed[address] = (flag.Name, data);
+            rows.Add(new InjectionDiffRow(flag.Name, flag.Value, flag.Type,
+                same ? InjectionDiffKind.Same : InjectionDiffKind.Changed,
+                current, proposed, same ? "already set" : null,
+                offset, address, beforeHex, afterHex));
+        }
+
+        return new InjectionDiffReport(attached, rows,
+            attached ? null : "Roblox is not running");
+    }
+
+    private static string Hex(byte[] bytes) => Convert.ToHexString(bytes);
+
+    /// <summary>
+    /// Full read-only diagnosis for one flag: address/RVA, module size, page
+    /// protection, table freshness, live vs proposed bytes, guard result,
+    /// configured method and syscall availability, and the last landed write
+    /// path. Writes nothing.
+    /// </summary>
+    public InjectionDiagnosis Diagnose(FlagEntry flag, int boolSize = 4,
+        string clientVersion = "")
+    {
+        bool attached = IsAttached || Attach();
+        string tableVersion = _offsets.TableClientVersion;
+        bool? tableMatches = tableVersion.Length > 0 && clientVersion.Length > 0
+            ? string.Equals(tableVersion, clientVersion, StringComparison.OrdinalIgnoreCase)
+            : null;
+
+        bool blacklisted = IsBlacklisted?.Invoke(flag.Name) == true;
+        bool knownBad = KnownBadWrites.TryGetValue(flag.Name, out string? badReason);
+
+        ulong? offset = null;
+        nuint? address = null;
+        ProcessMemory.PageProtectionInfo? page = null;
+        string? current = null;
+        string? proposed = null;
+        string? beforeHex = null;
+        string? afterHex = null;
+        string? guardIssue = null;
+        bool same = false;
+        bool undoHeld = false;
+
+        if (!attached)
+        {
+            guardIssue = "Roblox is not running";
+        }
+        else
+        {
+            offset = _fuzzy
+                ? _offsets.ResolveFuzzy(flag.Name)
+                : _offsets.Resolve(flag.Name);
+
+            if (offset is null || offset.Value == 0)
+            {
+                guardIssue = "no offset - try Update Offsets";
+            }
+            else if (_mem.ModuleSize > 0 && offset.Value >= _mem.ModuleSize)
+            {
+                guardIssue = "offset is outside Roblox - the table looks stale";
+            }
+            else
+            {
+                nuint resolvedAddress = _mem.BaseAddress + (nuint)offset.Value;
+                address = resolvedAddress;
+                page = _mem.QueryPage(resolvedAddress);
+                byte[]? probe = _mem.Read(resolvedAddress, 8);
+                var buffer = ValueBuffer.Build(probe, flag.Value, flag.Type, boolSize);
+                if (buffer is null)
+                {
+                    guardIssue = probe is null
+                        ? "address is not readable"
+                        : "address doesn't look like this type";
+                    if (probe is not null)
+                        current = ValueBuffer.Describe(probe, flag.Type);
+                }
+                else if (_mem.ModuleSize > 0
+                    && offset.Value + (ulong)buffer.Value.Data.Length > _mem.ModuleSize)
+                {
+                    guardIssue = "offset is outside Roblox - the table looks stale";
+                }
+                else
+                {
+                    byte[] data = buffer.Value.Data;
+                    proposed = ValueBuffer.Describe(data, flag.Type);
+                    int len = data.Length;
+                    byte[]? before = probe is { } p && p.Length >= len
+                        ? p[..len]
+                        : _mem.Read(resolvedAddress, len);
+                    if (flag.Type == "string")
+                    {
+                        byte[]? actual = _mem.Read(resolvedAddress, len + 1);
+                        same = actual is not null
+                            && ValueBuffer.Matches(actual, data, "string");
+                        if (actual is not null && actual.Length >= len)
+                            before = actual[..len];
+                    }
+                    else
+                    {
+                        same = before is not null && before.AsSpan().SequenceEqual(data);
+                    }
+
+                    current = before is null
+                        ? null
+                        : ValueBuffer.Describe(before, flag.Type);
+                    beforeHex = before is null ? null : Hex(before);
+                    afterHex = Hex(data);
+                }
+                undoHeld = _undo.Any(u => u.Address == resolvedAddress);
+            }
+        }
+
+        if (!attached)
+            guardIssue ??= "Roblox is not running";
+        else if (blacklisted)
+            guardIssue ??= "blacklisted - Zox will never write it";
+        else if (knownBad)
+            guardIssue ??= badReason ?? "known to break the client";
+        else if (guardIssue is null && same)
+            guardIssue = null; // ready, but the value is already set
+
+        bool wouldWrite = attached && !blacklisted && !knownBad
+            && guardIssue is null && !same;
+
+        InjectionMethod method = _mem.Method;
+        string lastPath = _mem.LastWritePath;
+        string text = InjectionDiagnosis.Format(
+            attached, flag.Name, flag.Value, flag.Type,
+            blacklisted, knownBad, badReason,
+            offset, address, _mem.BaseAddress, _mem.ModuleSize,
+            tableVersion, clientVersion, tableMatches, page,
+            current, proposed, beforeHex, afterHex, guardIssue,
+            undoHeld, wouldWrite, method,
+            DirectSyscall.IsAvailable, IndirectSyscall.IsAvailable, lastPath);
+
+        return new InjectionDiagnosis(
+            attached, flag.Name, flag.Value, flag.Type,
+            blacklisted, knownBad, badReason,
+            offset, address, _mem.BaseAddress, _mem.ModuleSize,
+            tableVersion, clientVersion, tableMatches, page,
+            current, proposed, beforeHex, afterHex, guardIssue,
+            undoHeld, wouldWrite, method,
+            DirectSyscall.IsAvailable, IndirectSyscall.IsAvailable,
+            lastPath, text);
+    }
+
+    /// <summary>
+    /// Panic path: stop re-asserting, drop queued writes and re-assert entries,
+    /// then restore every captured baseline. Re-assert stays off until the
+    /// engine is next configured from settings.
+    /// </summary>
+    public async Task<int> RestoreEverythingAsync(
+        IProgress<InjectionProgress>? progress = null,
+        CancellationToken ct = default)
+    {
+        _engine.ReassertEnabled = false;
+        _engine.Clear(keepReassert: false);
+        if (!IsAttached || _undo.Count == 0)
+            return 0;
+        return await UndoAsync(progress, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// The value currently at a flag's address, formatted for the row. Null
     /// when there is no client, no offset, or the address cannot be read.
     /// </summary>
@@ -383,29 +681,33 @@ public sealed class InjectionService : IDisposable
     public bool HasUndoFor(FlagEntry flag) =>
         AddressOf(flag) is { } address && _undo.Any(u => u.Address == address);
 
+    /// <summary>Record the original bytes for an address once; never replace
+    /// an existing baseline (the first value seen is the game's own).</summary>
+    private void RememberUndo(nuint address, byte[] previous, string name)
+    {
+        if (!_undo.Any(u => u.Address == address))
+            _undo.Add(new UndoEntry(address, (byte[])previous.Clone(), name));
+    }
+
     /// <summary>
     /// Restore ONE flag's original bytes. UndoAsync is the bulk operation;
     /// this is the same read-back-verified restore, scoped to one address, and
     /// it removes only that baseline so the rest of the undo set survives.
     /// </summary>
-    public Task<bool> UndoOneAsync(FlagEntry flag, CancellationToken ct = default)
+    public async Task<bool> UndoOneAsync(FlagEntry flag, CancellationToken ct = default)
     {
         if (!IsAttached || AddressOf(flag) is not { } address)
-            return Task.FromResult(false);
+            return false;
 
         var entry = _undo.LastOrDefault(u => u.Address == address);
         if (entry is null)
-            return Task.FromResult(false);
+            return false;
 
         ct.ThrowIfCancellationRequested();
-        _engine.ForgetReassert(address);
 
-        bool ok = _mem.Write(address, entry.Previous);
-        if (!ok && _engine.UseVpex)
-            ok = _mem.WriteWithProtection(address, entry.Previous);
-
-        ok = ok && _mem.Read(address, entry.Previous.Length) is { } back
-            && back.AsSpan().SequenceEqual(entry.Previous);
+        bool ok = await _engine
+            .RestoreAndWaitAsync(address, entry.Previous, TimeSpan.FromSeconds(10), ct)
+            .ConfigureAwait(false) == WriteStatus.Ok;
 
         flag.Status = ok ? FlagStatus.Pending : FlagStatus.Rejected;
         flag.Detail = ok
@@ -413,10 +715,11 @@ public sealed class InjectionService : IDisposable
             : "restore failed — Roblox re-applied the value";
 
         if (ok)
+        {
             _undo.Remove(entry);
-
-        _log?.Ok($"undo: restored {flag.Name} individually");
-        return Task.FromResult(ok);
+            _log?.Ok($"undo: restored {flag.Name} individually");
+        }
+        return ok;
     }
 
     /// <summary>The address this flag resolves to right now, or null.</summary>
@@ -542,9 +845,10 @@ public sealed class InjectionService : IDisposable
             // One baseline per address. Two flags sharing an offset would
             // otherwise queue two restores and put the second one back on
             // top — Undo would then restore the *injected* value, not the
-            // original.
-            if (!_undo.Any(u => u.Address == address))
-                _undo.Add(new UndoEntry(address, previous, flag.Name));
+            // original. The baseline also survives later inject runs: the
+            // first value seen is the game's own, and re-injecting an edited
+            // flag must not replace it with our previous injected value.
+            RememberUndo(address, previous, flag.Name);
         }
 
         // 4. write through the engine (verify + VPEX + retry happen inside).
@@ -596,21 +900,22 @@ public sealed class InjectionService : IDisposable
 
         int done = 0;
         var entries = _undo.ToList();
+        entries.Reverse();       // LIFO: newest baseline first
+
         foreach (var entry in entries)
         {
             ct.ThrowIfCancellationRequested();
-            _engine.ForgetReassert(entry.Address);
 
-            bool ok = _mem.Write(entry.Address, entry.Previous);
-            if (!ok && _engine.UseVpex)
-                ok = _mem.WriteWithProtection(entry.Address, entry.Previous);
+            // The restore goes through the engine's write queue: it clears the
+            // re-assert entry and the write is serialised with the worker and
+            // sweeper instead of racing them on the caller's thread.
+            bool ok = await _engine
+                .RestoreAndWaitAsync(entry.Address, entry.Previous,
+                    TimeSpan.FromSeconds(10), ct)
+                .ConfigureAwait(false) == WriteStatus.Ok;
 
-            // Confirm the restore actually landed, instead of trusting the
-            // write call. Roblox can re-clobber within microseconds; if it
-            // did, the flag is still injected and the status says so.
-            ok = ok && _mem.Read(entry.Address, entry.Previous.Length) is { } back
-                && back.AsSpan().SequenceEqual(entry.Previous);
-
+            if (ok)
+                _undo.Remove(entry);
             done++;
             progress?.Report(new InjectionProgress(entry.Name,
                 ok ? FlagStatus.Pending : FlagStatus.Rejected,
@@ -618,7 +923,6 @@ public sealed class InjectionService : IDisposable
                 ok ? "restored" : "restore failed — Roblox re-applied the value"));
         }
 
-        _undo.Clear();
         _log?.Ok($"undo: restored {done} value(s)");
         return done;
     }
@@ -657,7 +961,11 @@ public sealed class InjectionService : IDisposable
             if (expected is null)
                 continue;
 
-            byte[]? actual = _mem.Read(address, expected.Length);
+            // Strings: read one byte past our buffer so the semantic compare
+            // can prove the NUL lands at OUR value's end rather than inside a
+            // longer live string that merely shares the prefix.
+            int readLength = flag.Type == "string" ? expected.Length + 1 : expected.Length;
+            byte[]? actual = _mem.Read(address, readLength);
             if (actual is null)
             {
                 flag.Status = FlagStatus.Unsafe;
@@ -666,7 +974,7 @@ public sealed class InjectionService : IDisposable
                 continue;
             }
 
-            if (!actual.AsSpan().SequenceEqual(expected))
+            if (!ValueBuffer.Matches(actual, expected, flag.Type))
             {
                 flag.Status = FlagStatus.Reverted;
                 flag.Detail = $"value differs — currently " +

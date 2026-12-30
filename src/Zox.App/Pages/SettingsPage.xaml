@@ -47,6 +47,44 @@
           <Border Style="{StaticResource ZoxCard}" Margin="0,8,0,24">
             <StackPanel>
 
+              <!-- Write method -->
+              <Grid Margin="20,14">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                  <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Write method" />
+                  <TextBlock Style="{StaticResource ZoxRowDescription}"
+                             Text="How Zox writes into Roblox memory. Auto chains NtWrite -> indirect syscall -> NtProtect + NtWrite -> VirtualProtectEx; pick another to force one path." />
+                </StackPanel>
+                <ComboBox Grid.Column="1" x:Name="InjectionMethodCombo" Width="280"
+                          VerticalAlignment="Center"
+                          Style="{StaticResource ZoxComboBox}"
+                          SelectionChanged="OnInjectionMethodChanged"
+                          ToolTip="Memory write path used for injection and Unfair tools" />
+              </Grid>
+              <Border Style="{StaticResource ZoxDivider}" Margin="20,0" />
+
+              <!-- Panic key: global Restore Everything -->
+              <Grid Margin="20,14">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                  <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Panic key" />
+                  <TextBlock Style="{StaticResource ZoxRowDescription}"
+                             Text="Global key that restores every injected flag and switches off every Unfair feature. F10 by default; press Delete to disable. Focus the box and press a key to rebind." />
+                </StackPanel>
+                <ui:TextBox Grid.Column="1" x:Name="PanicHotkeyBox" Width="280"
+                            VerticalAlignment="Center" IsReadOnly="True"
+                            Style="{StaticResource ZoxTextBox}"
+                            PreviewKeyDown="OnPanicHotkeyKeyDown"
+                            ToolTip="Focus this box and press a key to bind the panic key" />
+              </Grid>
+              <Border Style="{StaticResource ZoxDivider}" Margin="20,0" />
+
               <!-- Verify writes -->
               <Grid Margin="20,14">
                 <Grid.ColumnDefinitions>
@@ -72,7 +110,7 @@
                 <StackPanel Grid.Column="0" Margin="0,0,18,0">
                   <TextBlock Style="{StaticResource ZoxRowTitle}" Text="VPEX bypass" />
                   <TextBlock Style="{StaticResource ZoxRowDescription}"
-                             Text="Fall back to VirtualProtectEx when a plain write fails. Leave this on unless a flag refuses to stick." />
+                             Text="Fall back to a page-protection write (VirtualProtectEx or NtProtect) when the selected method is refused. Leave this on unless a flag refuses to stick." />
                 </StackPanel>
                 <ui:ToggleSwitch Grid.Column="1" x:Name="VpexToggle"
                                  VerticalAlignment="Center" />
@@ -107,6 +145,22 @@
                              Text="Write your flags the moment Roblox appears, instead of waiting for you to press Inject." />
                 </StackPanel>
                 <ui:ToggleSwitch Grid.Column="1" x:Name="AutoInjectToggle"
+                                 VerticalAlignment="Center" />
+              </Grid>
+              <Border Style="{StaticResource ZoxDivider}" Margin="20,0" />
+
+              <!-- Preview before inject (dry-run diff) -->
+              <Grid Margin="20,14">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                  <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Preview before inject" />
+                  <TextBlock Style="{StaticResource ZoxRowDescription}"
+                             Text="Show the read-only diff preview before every Inject run. The Preview button on Flag Manager always opens it too." />
+                </StackPanel>
+                <ui:ToggleSwitch Grid.Column="1" x:Name="PreviewBeforeInjectToggle"
                                  VerticalAlignment="Center" />
               </Grid>
               <Border Style="{StaticResource ZoxDivider}" Margin="20,0" />

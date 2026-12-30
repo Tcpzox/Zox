@@ -4,6 +4,7 @@ using System.Reflection;
 using System.Windows.Navigation;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Threading;
 using Zox.Core.Storage;
 
 namespace Zox.App.Pages;
@@ -14,9 +15,26 @@ namespace Zox.App.Pages;
 /// </summary>
 public partial class AboutPage : UserControl
 {
+    private readonly SupportAdTracker _supportAd = new();
+    private readonly DispatcherTimer _supportAdTimer;
+
     public AboutPage()
     {
         InitializeComponent();
+
+        _supportAdTimer = new DispatcherTimer(DispatcherPriority.Background)
+        {
+            Interval = TimeSpan.FromSeconds(1),
+        };
+        _supportAdTimer.Tick += (_, _) => UpdateSupportAdTimer();
+        Loaded += (_, _) =>
+        {
+            // The hub's Donate button writes the same click file; reload on
+            // every visit so both surfaces always agree on the countdown.
+            _supportAd.Reload();
+            UpdateSupportAdTimer();
+        };
+        Unloaded += (_, _) => _supportAdTimer.Stop();
 
         VersionText.Text = AppVersion();
         RuntimeText.Text = Environment.Version.ToString();
@@ -48,6 +66,60 @@ public partial class AboutPage : UserControl
         // the SDK appends "+<commit sha>"; nobody wants to read that
         int plus = informational.IndexOf('+');
         return plus > 0 ? informational[..plus] : informational;
+    }
+
+    /// <summary>
+    /// "Support with ad": opens the one ad-support link at most once every
+    /// 24 hours and shows the remaining countdown below it after a click.
+    /// Clicking during the cooldown does nothing (no browser opened).
+    /// </summary>
+    private void OnSupportAdNavigate(object sender, RequestNavigateEventArgs e)
+    {
+        e.Handled = true;
+
+        _supportAd.Reload();
+        TimeSpan remaining = _supportAd.Remaining;
+        if (remaining > TimeSpan.Zero)
+        {
+            StatusText.Text =
+                $"Support link already clicked - next click available in {SupportAdTracker.FormatCountdown(remaining)}.";
+            UpdateSupportAdTimer();
+            return;
+        }
+
+        try
+        {
+            Process.Start(new ProcessStartInfo(SupportAd.Url) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            App.Log.Error($"about: could not open {SupportAd.Url} - {ex.Message}");
+            StatusText.Text = $"Could not open the support link: {ex.Message}";
+            return;
+        }
+
+        _supportAd.TryRecordClick(out _);
+        StatusText.Text = "Opened the support link - next click available in 24 hours.";
+        App.Log.Info("about: support ad link opened");
+        UpdateSupportAdTimer();
+    }
+
+    private void UpdateSupportAdTimer()
+    {
+        TimeSpan left = _supportAd.Remaining;
+        if (left <= TimeSpan.Zero)
+        {
+            _supportAdTimer.Stop();
+            SupportAdTimerText.Visibility = Visibility.Collapsed;
+            SupportAdTimerText.Text = "";
+            return;
+        }
+
+        SupportAdTimerText.Text =
+            $"Next click available in {SupportAdTracker.FormatCountdown(left)}";
+        SupportAdTimerText.Visibility = Visibility.Visible;
+        if (!_supportAdTimer.IsEnabled)
+            _supportAdTimer.Start();
     }
 
     private void OnOpenDataFolder(object sender, RoutedEventArgs e)

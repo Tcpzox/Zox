@@ -179,10 +179,10 @@ internal static class LagSwitchHost
             }
 
             // Fast polling only matters while a burst is running (the countdown
-            // is pushed every 250 ms). Idle, 40 wake-ups a second bought nothing
-            // and kept the process' pages hot, which is what pushes the memory
-            // number back up after a trim.
-            Thread.Sleep(Active ? 25 : 100);
+            // is pushed every 250 ms). While idle it parks at 300 ms if the
+            // switch is off (nothing to trigger) and 100 ms when armed.
+            int hotkeyNow = App.Settings.LagSwitchHotkey;
+            Thread.Sleep(Active ? 25 : hotkeyNow > 0 && Armed ? 100 : 300);
         }
     }
 

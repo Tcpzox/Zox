@@ -36,12 +36,10 @@ namespace Zox.App.Windows;
 public partial class LauncherWindow : FluentWindow
 {
     /// <summary>
-    /// Where the Donate link points. Left empty on purpose until there is a real
-    /// link — the handler says so on screen rather than opening an empty URL,
-    /// because a button that silently does nothing is worse than one that
-    /// admits it.
+    /// Where the Donate link points for now: the same "Support with ad" link
+    /// as About, sharing the once-per-24-hours timer.
     /// </summary>
-    private const string DonateUrl = "";
+    private const string DonateUrl = SupportAd.Url;
 
     private readonly SettingsStore _settingsStore = new();
     private readonly BootstrapperScanner _scanner = new();
@@ -546,14 +544,26 @@ public partial class LauncherWindow : FluentWindow
             return;
         }
 
+        var tracker = new SupportAdTracker();
+        TimeSpan remaining = tracker.Remaining;
+        if (remaining > TimeSpan.Zero)
+        {
+            string wait = SupportAdTracker.FormatCountdown(remaining);
+            SetStatus($"Support link already used - next click in {wait}", "24h timer");
+            ToastHost.Show($"Next support click available in {wait}.", ToastKind.Info);
+            return;
+        }
+
         try
         {
             Process.Start(new ProcessStartInfo(DonateUrl) { UseShellExecute = true });
-            SetStatus("Opened the donation page", "check your browser");
+            tracker.TryRecordClick(out _);
+            SetStatus("Opened the support link - next click in 24 hours.", "check your browser");
+            App.Log.Info("launcher: support ad link opened");
         }
         catch (Exception ex)
         {
-            App.Log.Error($"launcher: could not open {DonateUrl} — {ex.Message}");
+            App.Log.Error($"launcher: could not open {DonateUrl} - {ex.Message}");
             SetStatus("Could not open the link", ex.Message);
         }
     }

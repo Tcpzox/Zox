@@ -24,6 +24,10 @@ public static class CheatHost
 {
     private static readonly object Sync = new();
     private static readonly AimGate Gate = new();
+    // Wakes the worker immediately on a settings flip or Roblox start/stop.
+    // When every feature is off the loop parks here for a full second instead
+    // of waking ten times a second doing nothing.
+    private static readonly AutoResetEvent Wake = new(false);
 
     private static CheatOffsetTable _offsets = CheatOffsetTable.Defaults;
     private static GameSession? _session;
@@ -332,6 +336,7 @@ public static class CheatHost
 
         Teardown();
         CloseOverlay();
+        Wake.Set();
         _worker = null;
         App.Log.Info("cheats: worker stopped");
     }
@@ -341,7 +346,14 @@ public static class CheatHost
     {
         Teardown();
         _nextAttach = DateTime.MinValue;
+        Wake.Set();
     }
+
+    private static bool AnyMemoryFeature(ZoxSettings s) =>
+        s.AimbotEnabled || s.EspEnabled || s.FovEnabled ||
+        s.WalkSpeedEnabled || s.JumpPowerEnabled || s.NoclipEnabled ||
+        s.FlyEnabled || s.FullbrightEnabled || s.HitboxExpanderEnabled ||
+        s.InfiniteJumpEnabled;
 
     /// <summary>
     /// Load whatever cheat-offset table is cached.
@@ -643,13 +655,12 @@ public static class CheatHost
         if (!settings.EspEnabled)
             HideOverlay(close: false);
 
+        if (_session is { } session)
+            session.MemoryWriteMethod = InjectionMethods.Parse(settings.InjectionMethod);
+
         // Turning a feature on is the moment the offsets start mattering, so
-        // that is when the dump is fetched — not on every launch.
-        bool needsOffsets = settings.AimbotEnabled || settings.EspEnabled ||
-                            settings.FovEnabled || settings.WalkSpeedEnabled ||
-                            settings.JumpPowerEnabled || settings.NoclipEnabled ||
-                            settings.FlyEnabled || settings.FullbrightEnabled ||
-                            settings.HitboxExpanderEnabled || settings.InfiniteJumpEnabled;
+        // that is when the dump is fetched - not on every launch.
+        bool needsOffsets = AnyMemoryFeature(settings);
 
         // Switching a feature back on must not wait out the attach backoff, and
         // must not trust a session that died while everything was off. This is
@@ -669,10 +680,14 @@ public static class CheatHost
         {
             _ = Task.Run(FetchOffsetsAsync);
         }
+
+        Wake.Set();
     }
 
     private static void OnRobloxStatus(bool running, uint pid)
     {
+        Wake.Set();
+
         // The lag switch blocks a program, so it has to follow the client: a new
         // process needs the rule applied to it, and a dead one should not leave
         // a block behind.
@@ -715,16 +730,23 @@ public static class CheatHost
             {
                 // A dead client mid-read throws from all sorts of places; log
                 // once, wait, and let the next tick re-attach.
-                App.Log.Error($"cheats: tick failed — {ex.Message}");
+                App.Log.Error($"cheats: tick failed - {ex.Message}");
                 Teardown();
-                Thread.Sleep(1000);
+                Wake.WaitOne(1000);
+                continue;
             }
+
+            if (!_running)
+                break;
 
             // 4 ms only for a fast-tick feature, 15 ms while attached, and 100 ms
             // with nothing attached: in that state Tick can do nothing until the
-            // next PID scan (500 ms away), so 15 ms was 66 wake-ups a second for
-            // no work — CPU, and hot pages that push the memory number back up.
-            Thread.Sleep(_fastTick ? 4 : _session is null ? 100 : 15);
+            // next PID scan (500 ms away). With every memory feature off the
+            // loop parks on Wake for a full second and returns immediately when
+            // settings or the Roblox state change.
+            bool idle = _session is null && !AnyMemoryFeature(App.Settings);
+            int waitMs = idle ? 1000 : _fastTick ? 4 : _session is null ? 100 : 15;
+            Wake.WaitOne(waitMs);
         }
     }
 
@@ -734,11 +756,7 @@ public static class CheatHost
 
         _fastTick = settings.AimbotEnabled || (settings.EspEnabled && settings.EspFps > 90);
 
-        if (!settings.AimbotEnabled && !settings.EspEnabled && !settings.FovEnabled &&
-            !settings.WalkSpeedEnabled && !settings.JumpPowerEnabled &&
-            !settings.NoclipEnabled && !settings.FlyEnabled &&
-            !settings.FullbrightEnabled && !settings.HitboxExpanderEnabled &&
-            !settings.InfiniteJumpEnabled)
+        if (!AnyMemoryFeature(settings))
         {
             if (_session is not null)
                 Teardown();
@@ -839,7 +857,10 @@ public static class CheatHost
 
     private static void Attach(uint pid)
     {
-        var memory = new ProcessMemory(App.Log);
+        var memory = new ProcessMemory(App.Log)
+        {
+            Method = InjectionMethods.Parse(App.Settings.InjectionMethod),
+        };
         var session = new GameSession(memory, _offsets, App.Log);
 
         if (session.Attach(pid, retries: 1))
@@ -887,6 +908,8 @@ public static class CheatHost
         // for the rest of the session.
         try
         {
+            if (_fovApplied)
+                session?.RestoreFov();
             if (_speedApplied)
                 session?.RestoreWalkSpeed();
             if (_jumpApplied)
@@ -902,9 +925,10 @@ public static class CheatHost
         }
         catch (Exception ex)
         {
-            App.Log.Warn($"cheats: movement restore failed — {ex.Message}");
+            App.Log.Warn($"cheats: movement restore failed - {ex.Message}");
         }
 
+        _fovApplied = false;
         _speedApplied = false;
         _jumpApplied = false;
         _flyApplied = false;

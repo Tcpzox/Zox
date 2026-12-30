@@ -1,0 +1,22 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.10.0.schema.json
+
+PackageIdentifier: Tcpzox.Zox
+PackageVersion: 0.1.14
+PackageLocale: en-US
+Publisher: Zox
+PublisherUrl: https://github.com/Tcpzox/Zox
+PublisherSupportUrl: https://github.com/Tcpzox/Zox/issues
+PackageName: Zox
+PackageUrl: https://github.com/Tcpzox/Zox
+License: Source-available
+LicenseUrl: https://github.com/Tcpzox/Zox/blob/main/LICENSE
+ShortDescription: Roblox launcher and FastFlag manager for Windows.
+Description: Zox brings Roblox launching, FastFlag management, presets, offsets and client configuration together in one Windows application.
+Tags:
+  - roblox
+  - fastflags
+  - launcher
+  - fflags
+ReleaseNotesUrl: https://github.com/Tcpzox/Zox/releases/tag/v0.1.14
+ManifestType: defaultLocale
+ManifestVersion: 1.10.0

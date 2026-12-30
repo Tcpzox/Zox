@@ -197,8 +197,11 @@ public static class FlagProxyHost
     {
         lock (Sync)
         {
+            // 15 s, not 3 s: each pass resolves the install and reads the flag
+            // list, and nothing here needs three-second freshness for the two
+            // drift cases (client shutdown cache rewrite, edited flag list).
             _watchdog ??= new Timer(_ => Refresh(), null,
-                TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(3));
+                TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(15));
         }
     }
 

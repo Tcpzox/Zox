@@ -153,7 +153,13 @@ public static class PresenceHost
                 App.Log.Debug($"presence: {ex.Message}");
             }
 
-            if (ct.WaitHandle.WaitOne(TimeSpan.FromSeconds(15)))
+            // Discord presence is the only thing this thread drives. When it is
+            // switched off or has no application id there is nothing to push,
+            // so the clock stretches from 15 s to 60 s.
+            int waitMs;
+            lock (Sync)
+                waitMs = _enabled && _clientId.Length > 0 ? 15_000 : 60_000;
+            if (ct.WaitHandle.WaitOne(waitMs))
                 return;
         }
     }

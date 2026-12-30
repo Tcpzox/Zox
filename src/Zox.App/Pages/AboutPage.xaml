@@ -70,6 +70,36 @@
       <Border Style="{StaticResource ZoxCard}">
         <StackPanel>
 
+          <!-- Support with ad: opens the owner's YouTube through one ad link.
+               One click per 24 hours; the tiny countdown below appears after a
+               click so it is clear another click will not do anything yet. -->
+          <StackPanel Margin="20,12">
+            <Grid>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,18,0">
+                <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Support with ad" />
+                <TextBlock Style="{StaticResource ZoxRowDescription}"
+                           Text="Opens a link to the Zox YouTube. One click per 24 hours helps support Zox." />
+              </StackPanel>
+              <TextBlock Grid.Column="1" Style="{StaticResource ZoxBodySmall}"
+                         VerticalAlignment="Center">
+                <Hyperlink NavigateUri="https://shrinkme.click/zoxad"
+                           RequestNavigate="OnSupportAdNavigate"
+                           ToolTip="Opens the support link - available once every 24 hours">
+                  <Run Text="Support with ad"
+                       Foreground="{StaticResource ZoxAccentLightBrush}"
+                       TextDecorations="Underline" />
+                </Hyperlink>
+              </TextBlock>
+            </Grid>
+            <TextBlock x:Name="SupportAdTimerText" Style="{StaticResource ZoxCaption}"
+                       Margin="0,6,0,0" Visibility="Collapsed" Text="" />
+          </StackPanel>
+          <Border Style="{StaticResource ZoxDivider}" />
+
           <Grid Height="56" Margin="20,0">
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="*" />

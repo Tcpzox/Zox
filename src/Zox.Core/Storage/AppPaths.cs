@@ -27,6 +27,10 @@ public sealed class AppPaths
     public string BlacklistFile => Path.Combine(Root, "blacklist.json");
     public string ListFixFile => Path.Combine(Root, "listfix.json");
     public string OverridesFile => Path.Combine(Root, "overrides.json");
+
+    /// <summary>When the user last clicked the "Support with ad" link; used
+    /// for the 24-hour timer on About and the hub's Donate button.</summary>
+    public string SupportAdFile => Path.Combine(Root, "support-ad.json");
     public string PresetsDir => Path.Combine(Root, "presets");
     public string CacheDir => Path.Combine(Root, "cache");
     public string OffsetCacheFile => Path.Combine(CacheDir, "offset_cache.json");

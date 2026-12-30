@@ -1,0 +1,43 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gates:
+    name: Build, test, UI probes
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # Zox.slnx is the XML solution format, which needs the .NET 9.0.200+ /
+      # 10 SDK. global.json pins it, same as the release workflow.
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Build (warnings visible)
+        run: dotnet build Zox.slnx -c Release --nologo
+
+      - name: Tests
+        run: dotnet test Zox.slnx -c Release --no-build --nologo
+
+      # Loads the REAL windows off-screen: resource-key audit, subtitle/row
+      # clipping, contrast, caption buttons, page transitions, and the
+      # one-accent budget. Exits non-zero on any regression. A missing
+      # StaticResource kills the window at load with a green build — this is
+      # the gate that catches it.
+      - name: NavProbe (resource keys + real windows)
+        run: dotnet run --project tools/NavProbe -c Release
+
+      # Walks every navigation page in a real MainWindow, opens every ComboBox
+      # and verifies selection, and fails on WPF data-binding errors.
+      - name: UI smoke (pages + dropdowns + bindings)
+        run: dotnet run --project tools/UiSmoke -c Release

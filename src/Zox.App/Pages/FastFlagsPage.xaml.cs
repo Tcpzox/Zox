@@ -903,6 +903,32 @@ public partial class FastFlagsPage : UserControl
 
     // ------------------------------------------------------------ actions
 
+    /// <summary>
+    /// Read-only preview / dry run. Shows the diff report and only starts an
+    /// injection if the user presses "Inject selected" inside the dialog.
+    /// </summary>
+    private async void OnPreview(object sender, RoutedEventArgs e)
+    {
+        if (_busy)
+            return;
+
+        var targets = TargetFlags();
+        if (targets.Count == 0)
+        {
+            StatusLine.Text = "No flags are ticked - tick the flags to preview.";
+            return;
+        }
+
+        var report = await PreviewTargetsAsync(targets);
+        if (report is null)
+            return;
+
+        var dialog = new PreviewDialog { Owner = Window.GetWindow(this) };
+        dialog.SetReport(report);
+        if (dialog.ShowDialog() == true)
+            await InjectTargetsAsync(targets);
+    }
+
     private async void OnInject(object sender, RoutedEventArgs e)
     {
         if (_busy)
@@ -911,13 +937,49 @@ public partial class FastFlagsPage : UserControl
         var targets = TargetFlags();
         if (targets.Count == 0)
         {
-            StatusLine.Text = "No flags are ticked — tick the flags to inject, " +
+            StatusLine.Text = "No flags are ticked - tick the flags to inject, " +
                               "or use the header toggle to tick them all.";
             return;
         }
 
+        if (App.Settings.PreviewBeforeInject)
+        {
+            var report = await PreviewTargetsAsync(targets);
+            if (report is null)
+                return;
+
+            var dialog = new PreviewDialog { Owner = Window.GetWindow(this) };
+            dialog.SetReport(report);
+            if (dialog.ShowDialog() != true)
+            {
+                StatusLine.Text = "Injection cancelled from preview - nothing was written.";
+                return;
+            }
+        }
+
+        await InjectTargetsAsync(targets);
+    }
+
+    private async Task<InjectionDiffReport?> PreviewTargetsAsync(List<FlagEntry> targets)
+    {
+        try
+        {
+            var report = await InjectionHost.DiffAsync(targets);
+            StatusLine.Text = report.Summary;
+            return report;
+        }
+        catch (Exception ex)
+        {
+            StatusLine.Text = $"Preview failed: {ex.Message}";
+            App.Log.Error($"fastflags: preview failed - {ex.Message}");
+            return null;
+        }
+    }
+
+    private async Task InjectTargetsAsync(List<FlagEntry> targets)
+    {
         bool wrote = false;
-        string summary = await RunBusy("Injecting…", async progress =>
+        string summary = await RunBusy("Injecting.", async progress =>
         {
             var result = await InjectionHost.InjectAsync(targets, progress);
 

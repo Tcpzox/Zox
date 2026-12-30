@@ -26,8 +26,10 @@ namespace Zox.App;
 /// </summary>
 internal static class BackgroundMode
 {
-    /// <summary>How often the trimmed working set is pushed back down.</summary>
-    private const int TrimMs = 3_000;
+    /// <summary>How often the trimmed working set is pushed back down. Ten
+    /// seconds is frequent enough to keep task-manager numbers down without
+    /// forcing a page-fault loop every three seconds.</summary>
+    private const int TrimMs = 10_000;
 
     private static bool _on;
     private static Timer? _trim;
@@ -91,7 +93,7 @@ internal static class BackgroundMode
 
         Try(WorkingSet.TrimFast);
 
-        if (++_passes % 20 != 0)
+        if (++_passes % 6 != 0)          // one log line a minute at 10 s
             return;
 
         Try(() => App.Log.Info(

@@ -67,7 +67,10 @@
                    ToolTip="Save flags as JSON — full list, passed only or failed only, in either file shape" />
         <ui:Button Content="Launch file" Click="OnWriteLaunchFile" Height="36" Margin="8,0,0,0"
                    Style="{StaticResource ZoxButtonOutline}"
-                   ToolTip="Write ticked flags into ClientSettings\ClientAppSettings.json — the client reads them at startup" />
+                   ToolTip="Write ticked flags into ClientSettings\ClientAppSettings.json - the client reads them at startup" />
+        <ui:Button Content="Preview" Click="OnPreview" Height="36" Margin="8,0,0,0"
+                   Style="{StaticResource ZoxButtonOutline}"
+                   ToolTip="Dry run: read-only diff preview of current vs proposed values, guards and collisions - writes nothing" />
         <ui:Button Content="Import…" Click="OnImport" Height="36" Margin="8,0,0,0"
                    Style="{StaticResource ZoxButtonOutline}"
                    ToolTip="Replace the list with a file" />

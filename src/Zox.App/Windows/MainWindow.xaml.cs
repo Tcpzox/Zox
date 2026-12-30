@@ -234,14 +234,17 @@ public partial class MainWindow : FluentWindow
             new("Community", "Shared flag lists and struct offsets", "Community", Keywords: "board posts share"),
             new("Listfix", "Clean and repair a flag list", "ListFix", Keywords: "list fix repair clean"),
             new("Tweaks", "Windows tweaks, one toggle each", "Tweaks", Keywords: "windows performance privacy"),
-            new("Device", "Roblox installation and device details", "Device", Keywords: "roblox install"),
             new("Unfair", "Movement, aimbot, ESP, freeze, noclip and network tools", "Unfair", Keywords: "cheats aimbot esp noclip freeze snap tap"),
-            new("Logs", "What Zox has been doing; copy, clear or open the log", "Logs", Keywords: "errors diagnostics"),
+            new("Logs", "Logs, support bundle and the device report", "Logs", Keywords: "errors diagnostics device report bundle support"),
+            new("Test", "Health check, live write method test and injection doctor", "Test", Keywords: "health doctor diagnostics method test working"),
             new("Updates", "Check for and install Zox updates", "Updates", Keywords: "update version github"),
             new("Settings", "Engine, offsets, launch, appearance and community options", "Settings", Keywords: "options preferences"),
             new("About", "Version, links and credits", "About", Keywords: "info donate"),
 
             // Settings - Zox tab
+            new("Write method", "Memory write path: Auto, NtWrite, Win32, VPEX, NtProtect, direct or indirect syscall", "Settings", "Write method", Keywords: "engine injection syscall ntprotect vpex win32 indirect"),
+            new("Panic key", "Global Restore Everything key (F10 by default)", "Settings", "Panic key", Keywords: "panic restore emergency hotkey undo"),
+            new("Preview before inject", "Show the dry-run diff preview before every inject", "Settings", "Preview before inject", Keywords: "preview dry run diff"),
             new("Verify writes", "Re-read and repair every value after writing", "Settings", "Verify writes", Keywords: "engine retry"),
             new("VPEX bypass", "Write through protected memory when needed", "Settings", "VPEX bypass", Keywords: "engine protection"),
             new("Fuzzy offsets", "Allow partial flag-name matches", "Settings", "Fuzzy offsets", Keywords: "engine match"),
@@ -309,7 +312,7 @@ public partial class MainWindow : FluentWindow
             new("Dump locally", "Scan the running Roblox client for struct offsets", "Offsets", Keywords: "offsets dump struct"),
 
             // Logs page actions
-            new("Copy diagnostics", "Copy versions, offset tables and last log lines", "Logs", Keywords: "logs report bug copy"),
+            new("Copy diagnostics", "Copy device report, versions, offset tables and last log lines", "Logs", Keywords: "logs report bug copy device support bundle"),
             new("Clear log", "Clear the in-memory and today's log file", "Logs", Keywords: "logs clear"),
 
             // Updates
@@ -513,9 +516,14 @@ public partial class MainWindow : FluentWindow
             .OfType<NavigationViewItem>()
             .FirstOrDefault(i => i.TargetPageTag is not null);
 
-        if (_currentTag.Length == 0 && first?.TargetPageTag is { } landing)
+        // First run lands on Test so the health-check banner is the first thing
+        // seen; after that the landing page is the first sidebar entry.
+        string landingChoice = App.Settings.HealthCheckDone ? "Overview" : "Test";
+        var landingItem = Nav.MenuItems.OfType<NavigationViewItem>()
+            .FirstOrDefault(i => i.TargetPageTag == landingChoice) ?? first;
+        if (_currentTag.Length == 0 && landingItem?.TargetPageTag is { } landing)
         {
-            first.IsActive = true;
+            landingItem.IsActive = true;
             Navigate(landing);
         }
         // The channel picker is the real installs on this machine, not a
@@ -578,7 +586,7 @@ public partial class MainWindow : FluentWindow
             "FlagEditor" => PageUri("FlagEditorPage"),
             "Offsets" => PageUri("OffsetsPage"),
             "Logs" => PageUri("LogsPage"),
-            "Device" => PageUri("DevicePage"),
+            "Test" => PageUri("TestPage"),
             "Unfair" => PageUri("UnfairPage"),
             "Tweaks" => PageUri("TweaksPage"),
             _ => PageUri("PlaceholderPage"),

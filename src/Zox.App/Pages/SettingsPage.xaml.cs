@@ -7,7 +7,9 @@ using Microsoft.Win32;
 using Zox.App.Windows;
 using System.Net.Http;
 using Zox.Core.Deployment;
+using Zox.Core.Input;
 using Zox.Core.Launch;
+using Zox.Core.Memory;
 using Zox.Core.Nvidia;
 using Zox.Core.Offsets;
 using Zox.Core.Presence;
@@ -102,12 +104,23 @@ public partial class SettingsPage : UserControl
             .Select(c => new ComboBoxItem { Content = c.Label, Tag = c.Id })
             .ToList();
 
+        // Write paths come from Core's catalog so ids in settings.json and the
+        // labels in this combo can never drift apart.
+        InjectionMethodCombo.ItemsSource = InjectionMethods.Ids
+            .Select((id, index) => new ComboBoxItem
+            {
+                Content = InjectionMethods.Labels[index],
+                Tag = id,
+            })
+            .ToList();
+
         // Every toggle, wired once. Checked/Unchecked are routed events, so one
         // handler serves both directions and the state is read back off the
         // controls at commit time rather than captured here.
         foreach (var toggle in new[]
                  {
                      VerifyWritesToggle, VpexToggle, FuzzyToggle, AutoInjectToggle,
+                     PreviewBeforeInjectToggle,
                      ReassertToggle, ReassertForeverToggle, AnimationsToggle,
                      DisableBackgroundWindowToggle, DisableCrashHandlerToggle,
                      LaunchFlagsToggle, AutoMiniToggle, AutoCloseToggle, TrayIconToggle,
@@ -338,6 +351,9 @@ public partial class SettingsPage : UserControl
     {
         _loading = true;
 
+        SelectByContent(InjectionMethodCombo, s.InjectionMethod);
+        PanicHotkeyBox.Text = AutoClicker.KeyName(s.PanicHotkey);
+        PreviewBeforeInjectToggle.IsChecked = s.PreviewBeforeInject;
         VerifyWritesToggle.IsChecked = s.VerifyWrites;
         VpexToggle.IsChecked = s.VpexBypass;
         FuzzyToggle.IsChecked = s.FuzzyOffsets;
@@ -499,6 +515,38 @@ public partial class SettingsPage : UserControl
         MarkDirty();
     }
 
+    private void OnInjectionMethodChanged(object sender, SelectionChangedEventArgs e) =>
+        MarkDirty();
+
+    /// <summary>Capture the global panic key (Restore Everything).</summary>
+    private void OnPanicHotkeyKeyDown(object sender, KeyEventArgs e)
+    {
+        if (_loading)
+            return;
+
+        if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            PanicHotkeyBox.Text = AutoClicker.KeyName(App.Settings.PanicHotkey);
+            return;
+        }
+
+        int virtualKey = KeyInterop.VirtualKeyFromKey(
+            e.Key == Key.System ? e.SystemKey : e.Key);
+        if (virtualKey <= 0)
+            return;
+
+        e.Handled = true;
+
+        // Delete / Backspace clears the binding instead of binding that key.
+        if (e.Key is Key.Delete or Key.Back)
+            virtualKey = 0;
+
+        App.Settings.PanicHotkey = virtualKey;
+        PanicHotkeyBox.Text = AutoClicker.KeyName(virtualKey);
+        MarkDirty();
+    }
+
     // ---------------------------------------------------------- cleaner
 
     /// <summary>
@@ -586,10 +634,12 @@ public partial class SettingsPage : UserControl
 
         var s = App.Settings;
 
+        s.InjectionMethod = SelectedLabel(InjectionMethodCombo);
         s.VerifyWrites = VerifyWritesToggle.IsChecked == true;
         s.VpexBypass = VpexToggle.IsChecked == true;
         s.FuzzyOffsets = FuzzyToggle.IsChecked == true;
         s.AutoInject = AutoInjectToggle.IsChecked == true;
+        s.PreviewBeforeInject = PreviewBeforeInjectToggle.IsChecked == true;
         s.ReassertEnabled = ReassertToggle.IsChecked == true;
         s.ReassertForever = ReassertForeverToggle.IsChecked == true;
         s.AnimationsEnabled = AnimationsToggle.IsChecked == true;

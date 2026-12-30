@@ -9,6 +9,36 @@ Not affiliated with Roblox Corporation.
 ---
 
 
+## 0.1.14 - Device tab folded into diagnostics, lighter background use
+
+**Device tab removed.** The device report (Windows, CPU, RAM, GPU, Roblox
+client) was already carried by the support bundle, so the sidebar no longer
+has a separate Device page. It is copied from **Logs -> Copy diagnostics** or
+**Test -> Copy bundle**; the bundle keeps its existing privacy rule (no
+usernames, paths, serials or network identifiers).
+
+**Background work trimmed.**
+
+- One shared Roblox process snapshot for every poller (watcher, cheat worker,
+  flag proxy, pages) with a 450 ms cache instead of each caller enumerating
+  afresh.
+- The cheat worker parks on a wake event when every memory feature is off
+  (one wake a second instead of ten, instant on settings or Roblox changes).
+- Freeze, lag-switch and panic hotkey pollers idle slower when disabled or
+  unbound; panic no longer runs at Highest thread priority.
+- Presence stretches to a 60 s clock while Discord presence is off, the flag
+  proxy watchdog runs every 15 s instead of 3 s, and background-mode trimming
+  runs every 10 s instead of 3 s.
+- Losing focus to another Zox window (or when background mode is already
+  trimming) no longer triggers a redundant working-set trim.
+
+**Also in this build:** the 0.1.14 tree includes the new Test tab (health
+check, live write-method test, injection doctor), panic Restore Everything key,
+indirect syscall + adaptive Auto chain, pre-inject diff preview, and the
+"Support with ad" link with its 24-hour timer.
+
+---
+
 ## 0.1.13 - Roblox client reinstall fixed, VirusTotal scans on releases
 
 **Reinstalling or installing a Roblox build now produces a client that starts,

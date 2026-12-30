@@ -1,0 +1,29 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.10.0.schema.json
+
+PackageIdentifier: Tcpzox.Zox
+PackageVersion: 0.1.14
+InstallerType: zip
+NestedInstallerType: exe
+NestedInstallerFiles:
+  - RelativeFilePath: Zox-Setup.exe
+Scope: user
+InstallModes:
+  - silent
+  - silentWithProgress
+InstallerSwitches:
+  # Zox-Setup.exe runs headless with --install (per-user install into
+  # %LOCALAPPDATA%\Zox\app plus shortcuts and the Apps & Features entry).
+  Silent: --install
+  SilentWithProgress: --install
+UpgradeBehavior: install
+AppsAndFeaturesEntries:
+  - DisplayName: Zox
+    Publisher: Zox
+    DisplayVersion: 0.1.14
+    InstallerType: exe
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/Tcpzox/Zox/releases/download/v0.1.14/Zox-Setup.zip
+    InstallerSha256: 84a9cc5e5bb9374f7ddea40ffe2e0d1d972a307c8331bdd75303d9b4dbacba7e
+ManifestType: installer
+ManifestVersion: 1.10.0

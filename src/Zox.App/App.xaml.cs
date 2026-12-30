@@ -59,6 +59,16 @@ public partial class App : Application
         if (_closingForGood)
             return;
 
+        // Background mode already trims on its timer; a second trim here just
+        // faults pages back in. Moving between Zox's own windows also lands
+        // here while another Zox window is active, and that is not the user
+        // leaving for the game.
+        if (BackgroundMode.IsOn)
+            return;
+        if (Current is { } app &&
+            app.Windows.OfType<Window>().Any(w => w.IsActive))
+            return;
+
         WorkingSet.TrimFast();
     }
 
@@ -89,6 +99,7 @@ public partial class App : Application
         // otherwise refuse to close and keep the dispatcher alive.
         TrayIcon.Stop();
         FreezeHost.Stop();
+        PanicHost.Stop();
         CheatHost.Stop();
         app.Shutdown();
     }
@@ -112,6 +123,7 @@ public partial class App : Application
 
         TrayIcon.Stop();
         FreezeHost.Stop();
+        PanicHost.Stop();
         CheatHost.Stop();
         LagSwitch.Remove();
         app.Shutdown();
@@ -280,6 +292,10 @@ public partial class App : Application
 
             // Freeze polls its own hotkey, like the lag switch.
             FreezeHost.Start();
+
+            // The global panic key (Restore Everything) polls its own key too,
+            // so it works with every memory feature off and Roblox focused.
+            PanicHost.Start();
 
             // Discord presence + play time ride on the same watcher, but on
             // their own thread.

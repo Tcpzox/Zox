@@ -434,6 +434,122 @@ public static class InjectionHost
         }
     }
 
+    /// <summary>Read-only pre-inject diff preview through the gate; writes nothing.</summary>
+    public static async Task<InjectionDiffReport> DiffAsync(IReadOnlyList<FlagEntry> flags)
+    {
+        await Gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            ApplySettings(App.Settings);
+            return Service.InspectDiff(flags, App.Settings.BoolSize);
+        }
+        finally
+        {
+            Gate.Release();
+        }
+    }
+
+    /// <summary>Read-only diagnosis for one flag through the gate.</summary>
+    public static async Task<InjectionDiagnosis> DiagnoseAsync(FlagEntry flag)
+    {
+        await Gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            ApplySettings(App.Settings);
+            return Service.Diagnose(flag, App.Settings.BoolSize, ClientVersion);
+        }
+        finally
+        {
+            Gate.Release();
+        }
+    }
+
+    /// <summary>Attach through the gate and report the result for health checks.</summary>
+    public static async Task<(bool Ok, string Message)> TryAttachAsync()
+    {
+        await Gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            ApplySettings(App.Settings);
+            return Service.Attach()
+                ? (true, $"Attached to Roblox (pid {Service.Pid}, base 0x{Service.ModuleBase:X})")
+                : (false, "Roblox is not running.");
+        }
+        finally
+        {
+            Gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Panic restore: stop re-asserting, drop queued writes, and put every
+    /// captured flag baseline back. Runs under the same gate as Inject/Undo.
+    /// </summary>
+    public static async Task<int> RestoreEverythingAsync()
+    {
+        await Gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            int restored = await Service.RestoreEverythingAsync().ConfigureAwait(false);
+            App.Log.Ok($"panic: restored {restored} flag value(s), re-assert paused");
+            return restored;
+        }
+        finally
+        {
+            Gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Test every selectable write method against one flag address with a
+    /// separate handle. Writes the exact bytes already present back, so the
+    /// value never changes; returns rows plus a target description.
+    /// </summary>
+    public static async Task<(IReadOnlyList<MethodTestRow> Rows, string Message)>
+        TestWriteMethodsAsync(FlagEntry flag)
+    {
+        await Gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            uint pid = ProcessLocator.FindPid();
+            if (pid == 0)
+                return ([], "Roblox is not running - start the client to test live writes.");
+
+            ulong? offset = App.Settings.FuzzyOffsets
+                ? Offsets.ResolveFuzzy(flag.Name)
+                : Offsets.Resolve(flag.Name);
+            if (offset is null || offset.Value == 0)
+                return ([], $"No offset for {flag.Name} - update the flag offsets first.");
+
+            using var mem = new ProcessMemory(App.Log)
+            {
+                Method = InjectionMethod.Auto,
+            };
+            if (!mem.Attach(pid, retries: 2))
+                return ([], $"Could not attach to Roblox (pid {pid}).");
+
+            if (offset.Value >= mem.ModuleSize)
+                return ([], $"Offset 0x{offset.Value:x} for {flag.Name} is outside Roblox - the table looks stale.");
+
+            nuint address = mem.BaseAddress + (nuint)offset.Value;
+            byte[]? original = mem.Read(address, 4);
+            if (original is null)
+                return ([], $"Address 0x{address:X} is not readable.");
+
+            var rows = LiveMethodTester.Test(mem, address, original);
+            App.Log.Ok($"method test: {flag.Name} @ 0x{address:X}, " +
+                       $"{rows.Count(r => r.DirectOk)}/{rows.Count} direct ok, " +
+                       $"{rows.Count(r => r.WithFallbackOk)}/{rows.Count} with fallback ok");
+            return (rows,
+                $"Tested {rows.Count} methods on {flag.Name} at 0x{address:X}. " +
+                "The same 4 bytes were written back each time, so the value never changed.");
+        }
+        finally
+        {
+            Gate.Release();
+        }
+    }
+
     /// <summary>Read one flag's live value through the gate.</summary>
     public static async Task<string?> ReadCurrentAsync(FlagEntry flag)
     {

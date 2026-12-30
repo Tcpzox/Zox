@@ -16,8 +16,21 @@ internal sealed class ScriptedMemory : ProcessMemory
     /// <summary>When set, every successful write is undone on the next read.</summary>
     public bool AutoRevert { get; set; }
 
+    /// <summary>When set, reads of any address that has been written return
+    /// null (simulates a verification read failing on an unmapped page).</summary>
+    public bool NullReadsAfterWrite { get; set; }
+
+    private readonly HashSet<nuint> _written = [];
+
     /// <summary>Fail the first N plain writes (simulates protection).</summary>
     public int FailNextPlainWrites { get; set; }
+
+    /// <summary>How often the engine called the NtProtect fallback, and whether it lands.</summary>
+    public int NtProtectCalls { get; private set; }
+    public bool NtProtectSucceeds { get; set; }
+
+    /// <summary>How often the engine called the VirtualProtectEx fallback.</summary>
+    public int VpexCalls { get; private set; }
 
     public ScriptedMemory SetCell(nuint address, byte[] data) { Cells[address] = data; return this; }
 
@@ -25,6 +38,8 @@ internal sealed class ScriptedMemory : ProcessMemory
 
     public override byte[]? Read(nuint address, int size)
     {
+        if (NullReadsAfterWrite && _written.Contains(address))
+            return null;
         if (!Cells.TryGetValue(address, out byte[]? cell))
             return null;
         var outBuf = new byte[size];
@@ -40,6 +55,7 @@ internal sealed class ScriptedMemory : ProcessMemory
             return false;
         }
         Writes.Add((address, data.ToArray()));
+        _written.Add(address);
         if (!AutoRevert)
             Cells[address] = data.ToArray();
         return true;
@@ -48,6 +64,18 @@ internal sealed class ScriptedMemory : ProcessMemory
     public override bool WriteWithProtection(nuint address, ReadOnlySpan<byte> data)
     {
         // VPEX path always succeeds in the fake and records distinctly
+        VpexCalls++;
+        Writes.Add((address, data.ToArray()));
+        if (!AutoRevert)
+            Cells[address] = data.ToArray();
+        return true;
+    }
+
+    public override bool WriteWithNtProtect(nuint address, ReadOnlySpan<byte> data)
+    {
+        NtProtectCalls++;
+        if (!NtProtectSucceeds)
+            return false;
         Writes.Add((address, data.ToArray()));
         if (!AutoRevert)
             Cells[address] = data.ToArray();
@@ -104,6 +132,42 @@ public class WriteEngineTests : IDisposable
         Assert.Equal(WriteStatus.Ok, job.Status);
         Assert.Equal([9], _mem.Cells[0x1000]);
         Assert.Contains(_mem.Writes, w => w.Data[0] == 9);
+        Assert.Equal(1, _mem.NtProtectCalls);     // Auto tries NtProtect before VPEX
+        Assert.Equal(1, _mem.VpexCalls);
+    }
+
+    [Fact]
+    public async Task Auto_uses_ntprotect_plus_ntwrite_before_vpex_when_it_lands()
+    {
+        _mem.SetCell(0x1000, [0, 0, 0, 0]);
+        _mem.FailNextPlainWrites = 1;
+        _mem.NtProtectSucceeds = true;
+        _engine.Method = InjectionMethod.Auto;
+        _engine.UseVpex = true;
+
+        var job = await _engine.SubmitAndWaitAsync(0x1000, [9, 0, 0, 0]);
+
+        Assert.Equal(WriteStatus.Ok, job.Status);
+        Assert.Equal([9, 0, 0, 0], _mem.Cells[0x1000]);
+        Assert.Equal(1, _mem.NtProtectCalls);
+        Assert.Equal(0, _mem.VpexCalls);
+    }
+
+    [Fact]
+    public async Task Auto_with_vpex_off_does_not_use_protection_fallbacks()
+    {
+        _mem.SetCell(0x1000, [0, 0, 0, 0]);
+        _mem.FailNextPlainWrites = 100;
+        _mem.NtProtectSucceeds = true;
+        _engine.Method = InjectionMethod.Auto;
+        _engine.UseVpex = false;
+        _engine.MaxAttempts = 1;
+
+        var job = await _engine.SubmitAndWaitAsync(0x1000, [9, 0, 0, 0]);
+
+        Assert.Equal(WriteStatus.Rejected, job.Status);
+        Assert.Equal(0, _mem.NtProtectCalls);
+        Assert.Equal(0, _mem.VpexCalls);
     }
 
     [Fact]
@@ -139,6 +203,93 @@ public class WriteEngineTests : IDisposable
         Assert.True(successfulWrites[0].Data.SequenceEqual(original));
         // and the cell holds the original bytes again
         Assert.True(_mem.Cells[0x1000].SequenceEqual(original));
+    }
+
+    [Fact]
+    public async Task Failed_verification_read_is_ok_not_reverted()
+    {
+        _mem.SetCell(0x1000, [0, 0, 0, 0]);
+        _mem.NullReadsAfterWrite = true;
+
+        var job = await _engine.SubmitAndWaitAsync(0x1000, [1, 0, 0, 0]);
+
+        Assert.Equal(WriteStatus.Ok, job.Status);
+        // The successful write was not rolled back and the read failure was
+        // not reported as "Roblox changed it back".
+        Assert.Equal([1, 0, 0, 0], _mem.Cells[0x1000]);
+        Assert.Single(_mem.Writes);
+    }
+
+    [Fact]
+    public async Task Restore_job_clears_reassert_and_is_not_reapplied()
+    {
+        var sweeper = new WriteEngine(_mem, _log)
+        {
+            DelayMs = 0,
+            ReassertEnabled = true,
+            ReassertForever = true,
+            ReassertIntervalMs = 200,
+        };
+        _mem.SetCell(0x3000, [0, 0, 0, 0]);
+        sweeper.Start();
+        try
+        {
+            var job = await sweeper.SubmitAndWaitAsync(0x3000, [1, 0, 0, 0]);
+            Assert.Equal(WriteStatus.Ok, job.Status);
+
+            var status = await sweeper.RestoreAndWaitAsync(0x3000, [0, 0, 0, 0]);
+            Assert.Equal(WriteStatus.Ok, status);
+            Assert.Equal([0, 0, 0, 0], _mem.Cells[0x3000]);
+
+            // Give the sweeper several intervals. Before the restore job went
+            // through the queue and cleared its own entry, the next tick put
+            // the injected value straight back.
+            await Task.Delay(700);
+            Assert.Equal([0, 0, 0, 0], _mem.Cells[0x3000]);
+        }
+        finally
+        {
+            sweeper.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task Restore_job_reports_reverted_when_read_back_differs()
+    {
+        _mem.SetCell(0x4000, [0, 0, 0, 0]);
+        _mem.AutoRevert = true;              // the restore write itself won't stick
+
+        var status = await _engine.RestoreAndWaitAsync(0x4000, [7, 7, 7, 7]);
+
+        Assert.Equal(WriteStatus.Reverted, status);
+    }
+
+    [Fact]
+    public void Method_setting_is_mirrored_onto_the_process_handle()
+    {
+        _engine.Method = InjectionMethod.WriteProcessMemory;
+        Assert.Equal(InjectionMethod.WriteProcessMemory, _mem.Method);
+        Assert.False(_mem.UsesProtectionFirst);
+
+        _engine.Method = InjectionMethod.VirtualProtectEx;
+        Assert.Equal(InjectionMethod.VirtualProtectEx, _mem.Method);
+        Assert.True(_mem.UsesProtectionFirst);
+    }
+
+    [Fact]
+    public async Task Protection_first_method_skips_redundant_vpex_fallback()
+    {
+        _mem.SetCell(0x1000, [0, 0, 0, 0]);
+        _mem.FailNextPlainWrites = 10;
+
+        _engine.Method = InjectionMethod.VirtualProtectEx;
+        _engine.UseVpex = true;
+        var job = await _engine.SubmitAndWaitAsync(0x1000, [1, 0, 0, 0]);
+
+        Assert.Equal(WriteStatus.Rejected, job.Status);
+        // ScriptedMemory.WriteWithProtection records a write; skipping the
+        // fallback for a protection-first method leaves the list empty.
+        Assert.Empty(_mem.Writes);
     }
 
     [Fact]

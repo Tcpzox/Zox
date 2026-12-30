@@ -20,6 +20,7 @@ namespace Zox.App;
 public static class FreezeHost
 {
     private const int PollMs = 40;
+    private const int IdlePollMs = 300;
 
     [DllImport("user32.dll")]
     private static extern short GetAsyncKeyState(int virtualKey);
@@ -170,7 +171,10 @@ public static class FreezeHost
                 if (!settings.FreezeEnabled && Frozen)
                     Unfreeze();
 
-                Thread.Sleep(PollMs);
+                // When the switch is off there is no hotkey to catch, so wake
+                // four times less often; turning the switch on is picked up in
+                // 300 ms and the armed poll stays at 40 ms for hold-to-freeze.
+                Thread.Sleep(armed || Frozen ? PollMs : IdlePollMs);
             }
             catch (Exception ex)
             {

@@ -29,6 +29,10 @@ public class SettingsStoreTests : IDisposable
         Assert.Equal(4, s.BoolSize);
         Assert.False(s.VerifyWrites);
         Assert.True(s.VpexBypass);
+        Assert.Equal("auto", s.InjectionMethod);
+        Assert.False(s.PreviewBeforeInject);
+        Assert.Equal(ZoxSettings.DefaultPanicHotkey, s.PanicHotkey);
+        Assert.False(s.HealthCheckDone);
         Assert.Equal(3, s.ProxyDelayMs);
         Assert.Equal(20, s.WriteDelayMs);
         Assert.Equal(50, s.BatchSize);
@@ -49,6 +53,7 @@ public class SettingsStoreTests : IDisposable
             BoolSize = 4,
             VerifyWrites = true,
             VpexBypass = false,
+            InjectionMethod = "syscall",
             ProxyDelayMs = 7,
             WriteDelayMs = 40,
             BatchSize = 10,
@@ -68,6 +73,7 @@ public class SettingsStoreTests : IDisposable
         Assert.Equal(4, loaded.BoolSize);
         Assert.True(loaded.VerifyWrites);
         Assert.False(loaded.VpexBypass);
+        Assert.Equal("syscall", loaded.InjectionMethod);
         Assert.Equal(7, loaded.ProxyDelayMs);
         Assert.Equal(40, loaded.WriteDelayMs);
         Assert.Equal(10, loaded.BatchSize);
@@ -132,6 +138,45 @@ public class SettingsStoreTests : IDisposable
         Assert.Equal(4, s.BoolSize);
         Assert.True(s.AnimationsEnabled);
         Assert.InRange(s.AnimationDurationMs, 80, 3000);
+    }
+
+    [Fact]
+    public void Injection_method_is_normalized_to_a_known_id()
+    {
+        var store = new SettingsStore(_path);
+
+        Assert.True(store.Save(new ZoxSettings { InjectionMethod = "not-a-method" }));
+        Assert.Equal("auto", store.Load().InjectionMethod);
+
+        Assert.True(store.Save(new ZoxSettings { InjectionMethod = " SYSCALL " }));
+        Assert.Equal("syscall", store.Load().InjectionMethod);
+
+        Assert.True(store.Save(new ZoxSettings { InjectionMethod = " INDIRECT " }));
+        Assert.Equal("indirect", store.Load().InjectionMethod);
+    }
+
+    [Fact]
+    public void New_panic_preview_and_health_settings_round_trip_and_normalize()
+    {
+        var store = new SettingsStore(_path);
+        Assert.True(store.Save(new ZoxSettings
+        {
+            PanicHotkey = 0x7B,          // F12
+            PreviewBeforeInject = true,
+            HealthCheckDone = true,
+        }));
+
+        var loaded = store.Load();
+        Assert.Equal(0x7B, loaded.PanicHotkey);
+        Assert.True(loaded.PreviewBeforeInject);
+        Assert.True(loaded.HealthCheckDone);
+
+        // Out-of-range panic keys snap back to F10 so a corrupt file cannot
+        // leave the global restore key unbound.
+        Assert.True(store.Save(new ZoxSettings { PanicHotkey = 9999 }));
+        Assert.Equal(ZoxSettings.DefaultPanicHotkey, store.Load().PanicHotkey);
+        Assert.True(store.Save(new ZoxSettings { PanicHotkey = -3 }));
+        Assert.Equal(ZoxSettings.DefaultPanicHotkey, store.Load().PanicHotkey);
     }
 
     [Fact]

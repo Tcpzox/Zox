@@ -105,7 +105,7 @@
               </StackPanel>
             </ui:Button>
             <ui:Button Style="{StaticResource ZoxButtonGhost}" Click="OnDonate"
-                       ToolTip="Support Zox" Padding="10,0" MinWidth="0" Height="28">
+                       ToolTip="Support Zox with an ad click - once every 24 hours" Padding="10,0" MinWidth="0" Height="28">
               <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <ui:SymbolIcon Symbol="Heart16" FontSize="14" VerticalAlignment="Center" />
                 <TextBlock Text="Donate" FontSize="12" VerticalAlignment="Center" Margin="6,0,0,0" />

@@ -19,14 +19,19 @@ public sealed class WriteJob
     private volatile bool _abandoned;
     private readonly TaskCompletionSource _tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    internal WriteJob(nuint address, byte[] data)
+    internal WriteJob(nuint address, byte[] data, bool restore = false)
     {
         Address = address;
         Data = data;
+        IsRestore = restore;
     }
 
     public nuint Address { get; }
     public byte[] Data { get; }
+
+    /// <summary>Restore jobs put the original bytes back and clear the
+    /// address's re-assert entry; they never register one.</summary>
+    internal bool IsRestore { get; }
     public WriteStatus Status { get => _status; internal set => _status = value; }
     public Task Completion => _tcs.Task;
 
@@ -68,26 +73,55 @@ public sealed class WriteEngine : IDisposable
     private readonly ProcessMemory _mem;
     private readonly EventSink? _log;
     private readonly object _gate = new();
+    // Serialises every memory read/write in the engine (worker, sweeper and
+    // restore/undo jobs). Three threads used to write the same address with no
+    // coordination at all: undo wrote `previous` on the caller's thread while
+    // the sweeper re-applied `data` mid-verify. Lock order: _ioGate -> _gate.
+    private readonly object _ioGate = new();
     private readonly Queue<WriteJob> _queue = new();
     private readonly List<ReassertEntry> _reassert = [];
     private readonly CancellationTokenSource _cts = new();
     private volatile bool _disposed;
+    private int _disposeOnce;
     private int _deadProbes;
 
-    // live-tunable settings (mirror ZoxSettings; UI updates these directly)
-    public int DelayMs { get; set; } = 3;
-    public bool VerifyWrites { get; set; }
-    public bool UseVpex { get; set; } = true;
-    public bool ReassertEnabled { get; set; } = true;
-    public bool ReassertForever { get; set; }
-    public int ReassertIntervalMs { get; set; } = 1200;
+    // Live-tunable settings (mirror ZoxSettings; UI updates these directly).
+    // Volatile-backed: written from the UI thread and read from the worker and
+    // sweeper threads with no other synchronisation.
+    private volatile int _delayMs = 3;
+    private volatile bool _verifyWrites;
+    private volatile bool _useVpex = true;
+    private volatile InjectionMethod _method = InjectionMethod.Auto;
+    private volatile bool _reassertEnabled = true;
+    private volatile bool _reassertForever;
+    private volatile int _reassertIntervalMs = 1200;
+    private volatile int _maxAttempts = 4;
+
+    public int DelayMs { get => _delayMs; set => _delayMs = value; }
+    public bool VerifyWrites { get => _verifyWrites; set => _verifyWrites = value; }
+    public bool UseVpex { get => _useVpex; set => _useVpex = value; }
+
+    /// <summary>Selected memory-write method; mirrored onto the handle so
+    /// every worker, sweeper, restore and cheat write uses the same path.</summary>
+    public InjectionMethod Method
+    {
+        get => _method;
+        set
+        {
+            _method = value;
+            _mem.Method = value;
+        }
+    }
+    public bool ReassertEnabled { get => _reassertEnabled; set => _reassertEnabled = value; }
+    public bool ReassertForever { get => _reassertForever; set => _reassertForever = value; }
+    public int ReassertIntervalMs { get => _reassertIntervalMs; set => _reassertIntervalMs = value; }
 
     /// <summary>
     /// Write attempts before the job is declared failed and the original bytes
     /// are restored. Four matches the proven v3.1 cadence; the property exists
     /// so a slow client can be given more tries without a rebuild.
     /// </summary>
-    public int MaxAttempts { get; set; } = 4;
+    public int MaxAttempts { get => _maxAttempts; set => _maxAttempts = value; }
 
     private sealed class ReassertEntry
     {
@@ -111,9 +145,11 @@ public sealed class WriteEngine : IDisposable
 
     /// <summary>Queue a write without waiting; observe via job.Completion.
     /// Jobs submitted after Dispose are rejected immediately (never pend forever).</summary>
-    public WriteJob Submit(nuint address, byte[] data)
+    public WriteJob Submit(nuint address, byte[] data) =>
+        Enqueue(new WriteJob(address, (byte[])data.Clone()));
+
+    private WriteJob Enqueue(WriteJob job)
     {
-        var job = new WriteJob(address, (byte[])data.Clone());
         lock (_gate)
         {
             if (_disposed)
@@ -153,6 +189,35 @@ public sealed class WriteEngine : IDisposable
             throw;
         }
         return job;
+    }
+
+    /// <summary>
+    /// Restore bytes through the SAME queue as writes. Undo used to write on
+    /// the caller's thread while the worker and sweeper wrote on theirs, so an
+    /// undo and a re-assert could interleave and leave the injected value in
+    /// memory after "restored" was reported. The restore job atomically clears
+    /// the address's re-assert entry before touching memory.
+    /// </summary>
+    public async Task<WriteStatus> RestoreAndWaitAsync(nuint address, byte[] data,
+        TimeSpan? timeout = null, CancellationToken ct = default)
+    {
+        var job = Enqueue(new WriteJob(address, (byte[])data.Clone(), restore: true));
+        try
+        {
+            await job.Completion.WaitAsync(timeout ?? TimeSpan.FromSeconds(10), ct)
+                .ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            job.Abandon();
+            return WriteStatus.Rejected;
+        }
+        catch (OperationCanceledException)
+        {
+            job.Abandon();
+            throw;
+        }
+        return job.Status;
     }
 
     /// <summary>Drop queued-but-unstarted jobs (marked Rejected); keeps re-assert entries
@@ -197,6 +262,44 @@ public sealed class WriteEngine : IDisposable
 
     private void ProcessJob(WriteJob job)
     {
+        lock (_ioGate)
+        {
+            if (job.IsAbandoned)
+                return;
+            if (job.IsRestore)
+                ProcessRestoreLocked(job);
+            else
+                ProcessWriteLocked(job);
+        }
+    }
+
+    /// <summary>Caller holds _ioGate. Writes the original bytes back, clears
+    /// the re-assert entry first, and reports the read-back honestly.</summary>
+    private void ProcessRestoreLocked(WriteJob job)
+    {
+        ForgetReassert(job.Address);
+        if (!_mem.IsAlive())
+        {
+            job.Status = WriteStatus.Rejected;
+            return;
+        }
+
+        bool ok = WriteWithFallback(job.Address, job.Data);
+        if (!ok)
+        {
+            job.Status = WriteStatus.Rejected;
+            return;
+        }
+
+        byte[]? back = _mem.Read(job.Address, job.Data.Length);
+        job.Status = back is not null && back.AsSpan().SequenceEqual(job.Data)
+            ? WriteStatus.Ok
+            : WriteStatus.Reverted;
+    }
+
+    /// <summary>Caller holds _ioGate.</summary>
+    private void ProcessWriteLocked(WriteJob job)
+    {
         if (!_mem.IsAlive())
         {
             job.Status = WriteStatus.Rejected;
@@ -226,9 +329,7 @@ public sealed class WriteEngine : IDisposable
                 break;
             }
 
-            bool ok = _mem.Write(job.Address, job.Data);
-            if (!ok && UseVpex)
-                ok = _mem.WriteWithProtection(job.Address, job.Data);
+            bool ok = WriteWithFallback(job.Address, job.Data);
 
             if (ok)
             {
@@ -255,7 +356,7 @@ public sealed class WriteEngine : IDisposable
                 // Final attempt: restore and stop. Sleeping after the restore
                 // only delays the caller for nobody's benefit.
                 if (previous is not null && !job.IsAbandoned)
-                    _mem.Write(job.Address, previous);   // restore on total fail
+                    WriteWithFallback(job.Address, previous);   // restore on total fail
             }
             else
             {
@@ -277,6 +378,29 @@ public sealed class WriteEngine : IDisposable
             job.Status = wroteOk ? WriteStatus.Reverted : WriteStatus.Rejected;
         else if (ReassertEnabled && previous is not null && !previous.AsSpan().SequenceEqual(job.Data))
             RegisterReassert(job.Address, job.Data);
+    }
+
+    /// <summary>One write attempt through the selected method, plus the
+    /// optional protection fallback unless that method already protects pages
+    /// itself (repeating it would just burn an attempt).
+    ///
+    /// Auto's chain is NtWrite -> Indirect -> NtProtect + NtWrite ->
+    /// VirtualProtectEx: the first two live in ProcessMemory.Write, and the
+    /// two protection steps are tried here in that order when VPEX is on.</summary>
+    private bool WriteWithFallback(nuint address, byte[] data)
+    {
+        bool ok = _mem.Write(address, data);
+        if (ok || !UseVpex || _mem.UsesProtectionFirst)
+            return ok;
+
+        if (_mem.Method == InjectionMethod.Auto)
+        {
+            ok = _mem.WriteWithNtProtect(address, data);
+            if (ok)
+                return true;
+        }
+
+        return _mem.WriteWithProtection(address, data);
     }
 
     private void RegisterReassert(nuint address, byte[] data)
@@ -340,34 +464,44 @@ public sealed class WriteEngine : IDisposable
         var now = DateTimeOffset.UtcNow;
         foreach (var e in entries)
         {
-            byte[] data;
-            lock (_gate)
+            // Re-validate and write under the I/O gate: a restore/undo job or a
+            // fresh write may have removed or replaced this entry since the
+            // snapshot above. Writing the stale value here is the interleaving
+            // that used to undo an undo.
+            bool written = false;
+            lock (_ioGate)
             {
-                if (_reassert.IndexOf(e) < 0)
-                    continue;                       // already removed
-                if (e.ExpiresAt is not null && (now > e.ExpiresAt || e.Count >= 5))
-                {
-                    _reassert.Remove(e);
-                    continue;
-                }
-                // Snapshot under the lock: RegisterReassert can swap the
-                // array while this loop is outside it.
-                data = e.Data;
-            }
-
-            byte[]? cur = _mem.Read(e.Address, data.Length);
-            if (cur is null || cur.AsSpan().SequenceEqual(data))
-                continue;
-
-            bool ok = _mem.Write(e.Address, data);
-            if (!ok && UseVpex)
-                ok = _mem.WriteWithProtection(e.Address, data);
-            if (ok)
-            {
+                byte[] data;
                 lock (_gate)
-                    e.Count++;                      // read-modify-write, so locked
-                _log?.Info($"re-assert @ {e.Address:X}");
+                {
+                    if (!_reassert.Contains(e))
+                        continue;                   // already removed
+                    if (!ReassertEnabled)
+                        continue;
+                    if (e.ExpiresAt is not null && (now > e.ExpiresAt || e.Count >= 5))
+                    {
+                        _reassert.Remove(e);
+                        continue;
+                    }
+                    data = e.Data;
+                }
+
+                byte[]? cur = _mem.Read(e.Address, data.Length);
+                if (cur is null || cur.AsSpan().SequenceEqual(data))
+                    continue;
+
+                bool ok = WriteWithFallback(e.Address, data);
+                if (ok)
+                {
+                    lock (_gate)
+                    {
+                        e.Count++;
+                        written = true;
+                    }
+                }
             }
+            if (written)
+                _log?.Info($"re-assert @ {e.Address:X}");
         }
     }
 
@@ -413,20 +547,29 @@ public sealed class WriteEngine : IDisposable
 
             try
             {
-                ProcessJob(job);
+                try
+                {
+                    ProcessJob(job);
+                }
+                catch (Exception ex)
+                {
+                    job.Status = WriteStatus.Rejected;
+                    _log?.Error($"write engine: {ex.Message}");
+                }
+                if (job.Status != WriteStatus.Ok && job.Status != WriteStatus.Abandoned
+                    && !job.IsAbandoned)
+                {
+                    int err = _mem.LastWin32Error;
+                    _log?.Warn($"write failed @ {job.Address:X}"
+                               + (err != 0 ? $" (Win32 error {err})" : ""));
+                }
             }
-            catch (Exception ex)
+            finally
             {
-                job.Status = WriteStatus.Rejected;
-                _log?.Error($"write engine: {ex.Message}");
+                // Outside the try, a throwing logger or LastWin32Error getter
+                // left the awaiting caller waiting for the full 10 s timeout.
+                job.Complete();
             }
-            if (job.Status != WriteStatus.Ok && !job.IsAbandoned)
-            {
-                int err = _mem.LastWin32Error;
-                _log?.Warn($"write failed @ {job.Address:X}"
-                           + (err != 0 ? $" (Win32 error {err})" : ""));
-            }
-            job.Complete();
             Thread.Sleep(Math.Max(0, DelayMs));
         }
     }
@@ -453,7 +596,7 @@ public sealed class WriteEngine : IDisposable
 
     public void Dispose()
     {
-        if (_disposed)
+        if (Interlocked.Exchange(ref _disposeOnce, 1) != 0)
             return;
         _disposed = true;
         _cts.Cancel();

@@ -356,6 +356,199 @@ public class InjectionStatusLadderTests
     }
 
     /// <summary>
+    /// Re-injecting an edited flag must not replace the original baseline.
+    /// Undo has to put back the game's own value, not the value our previous
+    /// run wrote — the old code cleared _undo at the top of every InjectAsync,
+    /// so the second run captured the injected bytes as the "original".
+    /// </summary>
+    [Fact]
+    public async Task Reinjecting_an_edited_flag_keeps_the_original_undo_baseline()
+    {
+        using var offsets = new Core.Offsets.OffsetManager(
+            cachePath: Path.Combine(Path.GetTempPath(),
+                "zox-undo-merge-" + Guid.NewGuid() + ".json"));
+        Assert.True(offsets.ImportText("""
+            uintptr_t FFlagOne = 0x1;
+            uintptr_t FFlagTwo = 0x2;
+            """, out _));
+
+        var mem = new FakeMemory(@base: (nuint)0x140000000, size: 0x10000)
+            .With(0x1, new byte[8])
+            .With(0x2, new byte[8]);
+        using var svc = new InjectionService(offsets, mem, null, () => 4242);
+        var flags = FlagsImporter.Parse("""{"FFlagOne":"true","FFlagTwo":"true"}""");
+
+        await svc.InjectAsync(flags);
+        Assert.Equal(FlagStatus.Ok, flags[0].Status);
+        Assert.Equal(FlagStatus.Ok, flags[1].Status);
+
+        // Edit FFlagOne and inject just it again.
+        flags[0].Value = "false";
+        flags[0].Status = FlagStatus.Pending;
+        var second = await svc.InjectAsync(flags);
+        Assert.Equal(1, second.Completed);
+        Assert.Equal(FlagStatus.Ok, flags[0].Status);
+        Assert.Equal("false", svc.ReadCurrent(flags[0]));
+
+        // Both baselines survive and both restore to the original 0 bytes.
+        int restored = await svc.UndoAsync();
+        Assert.Equal(2, restored);
+        Assert.Equal("false", svc.ReadCurrent(flags[0]));
+        Assert.Equal("false", svc.ReadCurrent(flags[1]));
+        Assert.False(svc.HasUndoFor(flags[0]));
+        Assert.False(svc.HasUndoFor(flags[1]));
+    }
+
+    /// <summary>
+    /// VerifyAll on a string flag must reject a live string whose bytes start
+    /// with our data+NUL but continue afterwards. Reading only our buffer
+    /// length made that look like an exact match.
+    /// </summary>
+    [Fact]
+    public async Task VerifyAll_rejects_a_longer_string_containing_our_terminated_prefix()
+    {
+        using var offsets = new Core.Offsets.OffsetManager(
+            cachePath: Path.Combine(Path.GetTempPath(),
+                "zox-str-verify-" + Guid.NewGuid() + ".json"));
+        Assert.True(offsets.ImportText("uintptr_t FFlagStr = 0x1;", out _));
+
+        var mem = new FakeMemory(@base: (nuint)0x140000000, size: 0x10000)
+            .With(0x1, new byte[8]);
+        using var svc = new InjectionService(offsets, mem, null, () => 4242);
+        var flags = FlagsImporter.Parse(
+            """[{"name":"FFlagStr","value":"true","type":"string"}]""");
+
+        await svc.InjectAsync(flags);
+        Assert.Equal(FlagStatus.Ok, flags[0].Status);
+
+        // A longer live string that happens to start with "true\0".
+        mem.WriteRaw(0x1, [(byte)'t', (byte)'r', (byte)'u', (byte)'e', 0, (byte)'Z']);
+
+        int changed = svc.VerifyAll(flags);
+
+        Assert.Equal(1, changed);
+        Assert.Equal(FlagStatus.Reverted, flags[0].Status);
+    }
+
+    [Fact]
+    public void InspectDiff_classifies_every_outcome_and_writes_nothing()
+    {
+        using var offsets = new Core.Offsets.OffsetManager(
+            cachePath: Path.Combine(Path.GetTempPath(),
+                "zox-diff-" + Guid.NewGuid() + ".json"));
+        Assert.True(offsets.ImportText("""
+            uintptr_t FFlagChanged = 0x1;
+            uintptr_t FFlagSame = 0x2;
+            uintptr_t FFlagUnsafe = 0x3;
+            uintptr_t FFlagCollide = 0x1;
+            uintptr_t FIntTaskSchedulerMaxNumOfJobs = 0x4;
+            """, out _));
+
+        var mem = new FakeMemory(@base: (nuint)0x140000000, size: 0x10000)
+            .With(0x1, new byte[8])
+            .With(0x2, new byte[] { 1, 0, 0, 0, 0, 0, 0, 0 })
+            .With(0x3, new byte[] { 0x7F, 0, 0, 0, 0, 0, 0, 0 })
+            .With(0x4, new byte[8]);
+
+        using var svc = new InjectionService(offsets, mem, null, () => 4242)
+        {
+            IsBlacklisted = name => name == "FFlagBlack",
+        };
+
+        var flags = FlagsImporter.Parse("""
+            [{"name":"FFlagChanged","value":"true","type":"bool"},
+             {"name":"FFlagSame","value":"true","type":"bool"},
+             {"name":"FFlagUnsafe","value":"true","type":"bool"},
+             {"name":"FFlagCollide","value":"false","type":"bool"},
+             {"name":"FFlagMissing","value":"true","type":"bool"},
+             {"name":"FFlagBlack","value":"true","type":"bool"},
+             {"name":"FIntTaskSchedulerMaxNumOfJobs","value":"86","type":"int"}]
+            """);
+
+        var report = svc.InspectDiff(flags);
+
+        Assert.True(report.Attached);
+        Assert.Equal(7, report.Total);
+        Assert.Equal(2, report.Ready);          // Changed + Same
+        Assert.Equal(5, report.Blocked);
+
+        Assert.Equal(InjectionDiffKind.Changed, report.Rows[0].Kind);
+        Assert.Equal("false", report.Rows[0].Current);
+        Assert.Equal("true", report.Rows[0].Proposed);
+
+        Assert.Equal(InjectionDiffKind.Same, report.Rows[1].Kind);
+        Assert.Equal("true", report.Rows[1].Current);
+
+        Assert.Equal(InjectionDiffKind.Unsafe, report.Rows[2].Kind);
+        Assert.Equal(InjectionDiffKind.Collision, report.Rows[3].Kind);
+        Assert.Equal(InjectionDiffKind.NoOffset, report.Rows[4].Kind);
+        Assert.Equal(InjectionDiffKind.Blacklisted, report.Rows[5].Kind);
+        Assert.Equal(InjectionDiffKind.KnownBad, report.Rows[6].Kind);
+
+        Assert.Empty(mem.Wrote);                // preview/dry run is read-only
+        Assert.All(flags, f => Assert.Equal(FlagStatus.Pending, f.Status));
+    }
+
+    [Fact]
+    public void Diagnose_reports_address_bytes_guard_and_method_without_writing()
+    {
+        using var offsets = new Core.Offsets.OffsetManager(
+            cachePath: Path.Combine(Path.GetTempPath(),
+                "zox-diag-" + Guid.NewGuid() + ".json"));
+        Assert.True(offsets.ImportText("uintptr_t FFlagDiag = 0x1;", out _));
+
+        var mem = new FakeMemory(@base: (nuint)0x140000000, size: 0x10000)
+            .With(0x1, new byte[8]);
+        using var svc = new InjectionService(offsets, mem, null, () => 4242);
+        svc.ApplySettings(new Core.Storage.ZoxSettings { InjectionMethod = "indirect" });
+
+        var flags = FlagsImporter.Parse("""{"FFlagDiag":"true"}""");
+        var d = svc.Diagnose(flags[0], clientVersion: "build-123");
+
+        Assert.True(d.Attached);
+        Assert.Equal(0x1UL, d.Offset);
+        Assert.Equal((nuint)(0x140000000UL + 1), d.Address);
+        Assert.Equal("false", d.CurrentValue);
+        Assert.Equal("true", d.ProposedValue);
+        Assert.Null(d.GuardIssue);
+        Assert.True(d.WouldWrite);
+        Assert.False(d.UndoBaselineHeld);
+        Assert.Equal(Core.Memory.InjectionMethod.IndirectSyscall, d.Method);
+        Assert.Contains("Injection doctor", d.Text);
+        Assert.Contains("FFlagDiag", d.Text);
+        Assert.Contains("indirect", d.Text.ToLowerInvariant());
+        Assert.Empty(mem.Wrote);
+    }
+
+    [Fact]
+    public async Task RestoreEverythingAsync_restores_all_baselines_and_clears_undo()
+    {
+        using var offsets = new Core.Offsets.OffsetManager(
+            cachePath: Path.Combine(Path.GetTempPath(),
+                "zox-restore-all-" + Guid.NewGuid() + ".json"));
+        Assert.True(offsets.ImportText("""
+            uintptr_t FFlagOne = 0x1;
+            uintptr_t FFlagTwo = 0x2;
+            """, out _));
+
+        var mem = new FakeMemory(@base: (nuint)0x140000000, size: 0x10000)
+            .With(0x1, new byte[8])
+            .With(0x2, new byte[8]);
+        using var svc = new InjectionService(offsets, mem, null, () => 4242);
+        var flags = FlagsImporter.Parse("""{"FFlagOne":"true","FFlagTwo":"true"}""");
+
+        await svc.InjectAsync(flags);
+        Assert.True(svc.HasUndo);
+
+        int restored = await svc.RestoreEverythingAsync();
+
+        Assert.Equal(2, restored);
+        Assert.Equal("false", svc.ReadCurrent(flags[0]));
+        Assert.Equal("false", svc.ReadCurrent(flags[1]));
+        Assert.False(svc.HasUndo);
+    }
+
+    /// <summary>
     /// A fake ProcessMemory so the service's attach/guard/write ladder runs
     /// without a real Roblox under test.
     /// </summary>

@@ -3,6 +3,7 @@ using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using Zox.App.Windows;
+using Zox.Core.Diagnostics;
 using Zox.Core.Logging;
 using Zox.Core.Storage;
 
@@ -292,33 +293,44 @@ public partial class LogsPage : UserControl
     }
 
     /// <summary>
-    /// One paste for a bug report: app and client build, both offset table
-    /// versions, and the last 200 shown log lines.
+    /// One paste for a bug report: app and client build, both offset tables
+    /// with struct-offset freshness, the privacy-conscious device report
+    /// (Windows, CPU, RAM, GPU, Roblox client), and the last 200 shown log
+    /// lines. Built by Core's SupportBundle so the format is tested without
+    /// WPF. The old Device tab's content lives here now.
     /// </summary>
     private void OnCopyDiagnostics(object sender, RoutedEventArgs e)
     {
         try
         {
-            var sb = new StringBuilder();
-            sb.AppendLine("Zox diagnostics");
-            sb.AppendLine($"Time: {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
-            sb.AppendLine($"App: {System.Reflection.Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "?"}");
-            sb.AppendLine($"Roblox: {(InjectionHost.IsRunning ? "running" : "not running")} · client {InjectionHost.ClientVersion}");
-            sb.AppendLine($"Flag offsets: {InjectionHost.Offsets.Count} entries · source {InjectionHost.Offsets.Metadata.Source} · table for {InjectionHost.Offsets.TableClientVersion}");
-            sb.AppendLine($"Struct offsets: {CheatHost.OffsetCount} keys · table for {CheatHost.OffsetVersion}");
-            sb.AppendLine("--- log tail (last 200 lines) ---");
+            string appVersion = System.Reflection.Assembly.GetExecutingAssembly()
+                .GetName().Version?.ToString(3) ?? "?";
+            string device = DeviceReportReader.Read(
+                appVersion, App.Settings.LaunchSource, App.Settings.CustomRobloxPath).Text;
 
-            string[] lines = (LogText.Text ?? "").Split('\n');
-            int start = Math.Max(0, lines.Length - 200);
-            for (int i = start; i < lines.Length; i++)
-                sb.AppendLine(lines[i].TrimEnd('\r'));
+            string bundle = SupportBundle.Build(new SupportBundleInput
+            {
+                AppVersion = appVersion,
+                Now = DateTimeOffset.Now,
+                RobloxRunning = InjectionHost.IsRunning,
+                ClientVersion = InjectionHost.ClientVersion,
+                FlagOffsetCount = InjectionHost.Offsets.Count,
+                FlagOffsetSource = InjectionHost.Offsets.Metadata.Source,
+                FlagOffsetTableVersion = InjectionHost.Offsets.TableClientVersion,
+                StructOffsetCount = CheatHost.OffsetCount,
+                StructOffsetVersion = CheatHost.OffsetVersion,
+                StructOffsetsFreshness = CheatHost.OffsetsFreshnessNote,
+                DeviceReport = device,
+                LogLines = (LogText.Text ?? "").Split('\n'),
+                MaxLogLines = SupportBundle.DefaultMaxLogLines,
+            });
 
-            Clipboard.SetText(sb.ToString());
-            Summary.Text = "Copied diagnostics and the last log lines.";
+            Clipboard.SetText(bundle);
+            Summary.Text = "Copied support bundle (build, offsets, device, log tail).";
         }
         catch (Exception ex)
         {
-            Summary.Text = $"Could not copy diagnostics: {ex.Message}";
+            Summary.Text = $"Could not copy support bundle: {ex.Message}";
         }
     }
 

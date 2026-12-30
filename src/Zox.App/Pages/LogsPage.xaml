@@ -34,7 +34,7 @@
                  ToolTip="Copy the shown lines to the clipboard" Height="36" MinWidth="90" Margin="12,0,0,0" />
       <ui:Button Content="Copy diagnostics" Click="OnCopyDiagnostics"
                  Style="{StaticResource ZoxButtonSecondary}"
-                 ToolTip="Copy app version, client build, offset table versions and the last log lines" Height="36" MinWidth="140" Margin="8,0,0,0" />
+                 ToolTip="Copy app and client build, both offset tables with freshness, the device report (Windows, CPU, RAM, GPU, Roblox client) and the last log lines - one paste for a bug report" Height="36" MinWidth="160" Margin="8,0,0,0" />
       <ui:Button Content="Clear log" Click="OnClearLog"
                  Style="{StaticResource ZoxButtonGhost}"
                  ToolTip="Clear the in-memory history and today's log file"

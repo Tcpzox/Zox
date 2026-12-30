@@ -20,7 +20,12 @@ internal static class NativeMethods
     public const uint TH32CS_SNAPMODULE = 0x08;
     public const uint TH32CS_SNAPPROCESS = 0x02;
     public const uint PAGE_EXECUTE_READWRITE = 0x40;
+    public const uint PAGE_EXECUTE_READ = 0x20;
+    public const uint PAGE_READWRITE = 0x04;
     public const uint STILL_ACTIVE = 259;
+    public const uint MEM_COMMIT = 0x1000;
+    public const uint MEM_RESERVE = 0x2000;
+    public const uint MEM_RELEASE = 0x8000;
 
     // CharSet.Unicode is REQUIRED, not cosmetic. Without it the ByValTStr
     // fields marshal as ANSI (1 byte/char) and the struct comes out 304 bytes
@@ -106,10 +111,32 @@ internal static class NativeMethods
     public static extern int NtWriteVirtualMemory(
         IntPtr process, nuint address, byte[] buffer, nint size, out nint written);
 
+    /// <summary>Native page-protection change; the ntdll twin of
+    /// VirtualProtectEx, used by the NtProtect write method.</summary>
+    [DllImport("ntdll.dll")]
+    public static extern int NtProtectVirtualMemory(
+        IntPtr process, ref nuint baseAddress, ref nuint regionSize,
+        uint newProtect, out uint oldProtect);
+
     [DllImport("kernel32.dll", SetLastError = true)]
     public static extern bool CloseHandle(IntPtr h);
 
-    public const uint MEM_COMMIT = 0x1000;
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    public static extern IntPtr GetModuleHandleW(string? moduleName);
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Ansi)]
+    public static extern IntPtr GetProcAddress(IntPtr module, string procName);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    public static extern IntPtr VirtualAlloc(
+        IntPtr address, nuint size, uint allocationType, uint protect);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    public static extern bool VirtualFree(IntPtr address, nuint size, uint freeType);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    public static extern bool VirtualProtect(
+        IntPtr address, nuint size, uint newProtect, out uint oldProtect);
 
     [StructLayout(LayoutKind.Sequential)]
     public struct MEMORY_BASIC_INFORMATION

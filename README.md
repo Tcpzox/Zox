@@ -11,7 +11,7 @@ A Windows launcher and FastFlag manager for Roblox.
 [![Platform: Windows x64](https://img.shields.io/badge/platform-Windows%20x64-555?style=flat-square)](https://github.com/Tcpzox/Zox/releases/latest)
 [![License: Source-available](https://img.shields.io/badge/license-source--available-555?style=flat-square)](LICENSE)
 
-**[Download ZOX](https://github.com/Tcpzox/Zox/releases/latest)** &nbsp;·&nbsp; [What's new](RELEASE_NOTES.md) &nbsp;·&nbsp; [YouTube](https://www.youtube.com/@tcpzox)
+**[Download ZOX (Zox-Setup.zip)](https://github.com/Tcpzox/Zox/releases/latest/download/Zox-Setup.zip)** &nbsp;·&nbsp; [Standalone — no .NET needed](https://github.com/Tcpzox/Zox/releases/latest/download/Zox-standalone.exe) &nbsp;·&nbsp; [All releases](https://github.com/Tcpzox/Zox/releases/latest) &nbsp;·&nbsp; [What's new](RELEASE_NOTES.md) &nbsp;·&nbsp; [YouTube](https://www.youtube.com/@tcpzox)
 
 <br>
 
@@ -30,14 +30,17 @@ Use the launcher to start Roblox, the full manager to configure and verify your 
 | Feature | Description |
 | :--- | :--- |
 | **Launcher Hub** | Detect existing Roblox installations, remember your preferred client and launch the newest version of that installation. |
-| **Flag Manager** | Edit, enable, apply, undo and verify FastFlags with live, per-flag status. Blacklist flags you never want applied. |
+| **Flag Manager** | Edit, enable, apply, undo and verify FastFlags with live, per-flag status. Preview / dry-run diff before writing, with changed, same, unsafe, missing-offset, collision and blacklisted states. Blacklist flags you never want applied. |
+| **Write methods** | Selectable memory write path: Auto, NtWriteVirtualMemory, WriteProcessMemory, VirtualProtectEx, NtProtectVirtualMemory, direct syscall, or indirect syscall through ntdll's own `syscall; ret` gadget. Auto tries NtWrite, then indirect syscall, then NtProtect + NtWrite, then VirtualProtectEx. |
+| **Panic restore** | Global panic key (F10 by default, rebindable) restores every injected flag, pauses re-assert, switches off every Unfair feature, and unfreezes the client in one press. |
 | **FastFlag Library** | Explore 23,000+ flags from the community tracker or define your own flag names and values. |
 | **Presets** | Save and organize configurations. Load presets by replacing or merging your current flag list. Includes one-time import from a Python injector. |
 | **Offsets** | Import or fetch offset tables, with fuzzy resolution designed to improve resilience across Roblox client updates. |
 | **Auto-inject** | Automatically apply configured flags when Roblox starts, with background re-assertion to keep them applied. |
 | **Windows Tweaks** | Apply a selection of reversible system adjustments, each with its own undo action. |
 | **Mini Mode** | Keep ZOX running in a compact background window while you play. |
-| **Diagnostics** | View live logs and generate a privacy-conscious device report for support. |
+| **Diagnostics** | View live logs and copy a support bundle containing the privacy-conscious device report (Windows, CPU, RAM, GPU, Roblox client), offsets and log tail. The **Test** page adds a first-run health check, a harmless live write-method test (writes the same bytes back), an injection doctor showing address, page protection, guards, table freshness and the last write path, and its own bundle copy. |
+| **Support with ad** | Optional support link in About and Donate that can be used once every 24 hours, with a countdown timer after each click. |
 | **Built-in Updates** | Check for new releases on startup and update directly from the application. |
 
 ## Screenshots
@@ -59,13 +62,15 @@ Use the launcher to start Roblox, the full manager to configure and verify your 
 
 ## Download
 
-Download the latest version from [**GitHub Releases**](https://github.com/Tcpzox/Zox/releases/latest). All three distributions contain the same application.
+**Recommended:** download [`Zox-Setup.zip`](https://github.com/Tcpzox/Zox/releases/latest/download/Zox-Setup.zip), extract it, and run `Zox-Setup.exe`. It installs ZOX with shortcuts and an uninstall entry. All three distributions contain the same application; pick another only if you have a reason to.
 
-| Distribution | Approx. size | Runtime | Recommended for |
+| Distribution | Approx. size | Runtime | Use it when |
 | :--- | ---: | :--- | :--- |
-| `Zox-Setup.zip` | 6.3 MB | Installer checks for .NET 8 Desktop Runtime | **Most users.** Extract the zip and run `Zox-Setup.exe`. Installs ZOX with shortcuts and an uninstall entry. |
-| `Zox.exe` | 8.8 MB | .NET 8 Desktop Runtime | Portable use on a PC with the required runtime. |
-| `Zox-standalone.exe` | 75.7 MB | Self-contained | Portable use without installing .NET. |
+| **`Zox-Setup.zip`** | 6.3 MB | Installer checks for .NET 8 Desktop Runtime | **Default.** Extract the zip and run `Zox-Setup.exe` — installs ZOX with shortcuts and an uninstall entry. |
+| `Zox-standalone.exe` | 75.7 MB | Self-contained (no .NET install needed) | You don't have (or don't want to install) the .NET 8 Desktop Runtime, or you want a single portable exe. |
+| `Zox.exe` | 8.8 MB | .NET 8 Desktop Runtime | Portable use on a PC that already has the required runtime. |
+
+[All releases and their SHA-256 checksums](https://github.com/Tcpzox/Zox/releases/latest) live on GitHub. A winget manifest for `Tcpzox.Zox` is kept in [`packaging/winget`](packaging/winget) for `winget install Tcpzox.Zox` once accepted into the community repository.
 
 **Requirements:** Windows x64 and administrator privileges. ZOX requests elevation because it writes FastFlags into the Roblox process's memory.
 
@@ -137,6 +142,15 @@ pwsh scripts/release.ps1 -SelfContained -SkipSetup
 ```
 
 Build artifacts are written to `dist/`.
+
+Run the UI probes before opening a pull request (CI runs both on every push and PR):
+
+```powershell
+dotnet run --project tools/NavProbe   # resource keys, real windows, contrast, transitions
+dotnet run --project tools/UiSmoke    # every page loads, every dropdown opens/selects, no binding errors
+```
+
+`docs/manual-test.md` is the short human checklist for things a test machine without Roblox cannot cover.
 
 The installer deliberately targets .NET Framework 4.8 so it can run on systems that do not already have .NET 8 installed. It ships in `Zox-Setup.zip` beside `Zox.exe` and its own DLLs: it never embeds or downloads the app, and when the runtime is missing it opens Microsoft's official download page.
 

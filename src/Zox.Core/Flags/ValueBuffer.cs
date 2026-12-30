@@ -171,6 +171,30 @@ public static class ValueBuffer
     }
 
     /// <summary>
+    /// Semantic verify: do the bytes read back from the process mean the same
+    /// value as what we wrote? Strings are NUL-terminated payloads, so reading
+    /// only the written length would call a longer live string that shares our
+    /// prefix a match. Require the terminator at the written position and, when
+    /// an extra byte was read, that the string actually ends there.
+    /// Scalars compare byte-for-byte.
+    /// </summary>
+    public static bool Matches(ReadOnlySpan<byte> actual, ReadOnlySpan<byte> expected,
+        string? kind)
+    {
+        if (kind == "string")
+        {
+            if (actual.Length < expected.Length)
+                return false;
+            if (!actual[..expected.Length].SequenceEqual(expected))
+                return false;
+            return actual.Length == expected.Length
+                || expected.Length == 0
+                || actual[expected.Length] == 0;
+        }
+        return actual.SequenceEqual(expected);
+    }
+
+    /// <summary>
     /// Human-readable form of the bytes currently at a flag address, for the
     /// "value differs" detail Verify shows. Read-only: this never builds a
     /// write buffer and never runs the write guards.
