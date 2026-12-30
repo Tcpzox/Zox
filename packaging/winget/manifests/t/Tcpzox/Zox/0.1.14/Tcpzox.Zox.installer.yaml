@@ -24,6 +24,6 @@ AppsAndFeaturesEntries:
 Installers:
   - Architecture: x64
     InstallerUrl: https://github.com/Tcpzox/Zox/releases/download/v0.1.14/Zox-Setup.zip
-    InstallerSha256: 84a9cc5e5bb9374f7ddea40ffe2e0d1d972a307c8331bdd75303d9b4dbacba7e
+    InstallerSha256: 4566cf9d165afd84e4892726640317fce04a0d75413dac0c0e19005b414b9468
 ManifestType: installer
 ManifestVersion: 1.10.0
