@@ -58,7 +58,13 @@ public sealed class LiveInstallTests : IDisposable
             Timeout = TimeSpan.FromMinutes(10),      // 135 MB package on a cold link
         };
         var versions = new VersionCheck(http);
-        var installer = new RobloxInstaller(cdn, versions, log) { RobloxRoot = _root };
+        var registration = new RecordingRegistration();
+        var installer = new RobloxInstaller(cdn, versions, log)
+        {
+            RobloxRoot = _root,
+            // never point the live machine's protocol handlers at a temp tree
+            Registration = registration,
+        };
 
         var latest = await installer.LatestVersionAsync();
         _out.WriteLine($"latest version = {latest.VersionGuid}");
@@ -94,6 +100,7 @@ public sealed class LiveInstallTests : IDisposable
         [
             "RobloxPlayerBeta.exe",
             "RobloxPlayerBeta.dll",
+            "AppSettings.xml",
             "RobloxCrashHandler.exe",
             "WebView2Loader.dll",
             "content/avatar",
@@ -144,7 +151,21 @@ public sealed class LiveInstallTests : IDisposable
         Assert.Equal(PackageMap.DirectoryFor("content-textures2.zip"),
                      PackageMap.DirectoryFor("content-textures3.zip"));
 
+        Assert.Equal(RobloxInstaller.AppSettingsXml,
+            await File.ReadAllTextAsync(installer.AppSettingsPath(latest.VersionGuid)));
+        var call = Assert.Single(registration.Calls);
+        Assert.Equal(latest.VersionGuid, call.Guid);
+        Assert.Equal(versionDir, call.Directory);
+
         _out.WriteLine($"OK — {expected.Length} expected paths present, tree matches PackageMap");
+    }
+
+    private sealed class RecordingRegistration : IRobloxRegistration
+    {
+        public List<(string Guid, string Directory)> Calls { get; } = [];
+
+        public void Register(string versionGuid, string versionDirectory) =>
+            Calls.Add((versionGuid, versionDirectory));
     }
 
     [LiveFact]

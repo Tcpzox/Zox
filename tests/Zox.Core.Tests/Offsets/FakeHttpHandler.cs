@@ -11,9 +11,13 @@ internal sealed class FakeHttpHandler : HttpMessageHandler
 {
     /// <summary>One canned outcome for one request.</summary>
     public sealed record Reply(HttpStatusCode Status, string Body,
-        Exception? Error = null, DateTimeOffset? LastModified = null)
+        Exception? Error = null, DateTimeOffset? LastModified = null,
+        byte[]? RawBody = null)
     {
         public static Reply Ok(string body) => new(HttpStatusCode.OK, body);
+
+        /// <summary>A 200 whose body is exact bytes (zip payloads, binaries).</summary>
+        public static Reply Bytes(byte[] body) => new(HttpStatusCode.OK, "", RawBody: body);
 
         /// <summary>A 200 that also carries a Last-Modified stamp, so tests can
         /// control how FRESH a source looks (that is what the merge orders by).</summary>
@@ -90,7 +94,9 @@ internal sealed class FakeHttpHandler : HttpMessageHandler
 
         var response = new HttpResponseMessage(reply.Status)
         {
-            Content = new StringContent(reply.Body),
+            Content = reply.RawBody is not null
+                ? new ByteArrayContent(reply.RawBody)
+                : new StringContent(reply.Body),
         };
         if (reply.LastModified is { } lm)
             response.Content.Headers.LastModified = lm;

@@ -43,7 +43,7 @@
          Without one the SDK generates a generic manifest with no identity. -->
     <ApplicationManifest>app.manifest</ApplicationManifest>
 
-    <Version>0.1.12</Version>
+    <Version>0.1.13</Version>
     <Product>Zox</Product>
     <Description>Zox installer and uninstaller</Description>
     <AssemblyTitle>Zox Setup</AssemblyTitle>

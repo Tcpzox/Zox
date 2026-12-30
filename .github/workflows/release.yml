@@ -214,3 +214,16 @@ jobs:
               --generate-notes
           }
           if ($LASTEXITCODE -ne 0) { throw "gh release failed (exit $LASTEXITCODE)" }
+
+  virustotal:
+    # The release files go to VirusTotal and the report links are appended to
+    # the release notes: see virustotal.yml (needs the VT_API_KEY secret;
+    # without it the scan is skipped). Runs only for tags, after the release
+    # has been published.
+    name: VirusTotal
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/')
+    uses: ./.github/workflows/virustotal.yml
+    with:
+      tag: ${{ github.ref_name }}
+    secrets: inherit

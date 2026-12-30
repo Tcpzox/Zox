@@ -334,6 +334,67 @@ public class RobloxInstallerTests : IDisposable
         string dir = Path.Combine(_dir, "Versions", guid);
         Directory.CreateDirectory(dir);
         File.WriteAllText(Path.Combine(dir, "RobloxPlayerBeta.exe"), "MZ");
+        File.WriteAllText(Path.Combine(dir, RobloxInstaller.AppSettingsFileName),
+            RobloxInstaller.AppSettingsXml);
+    }
+
+    private sealed class RecordingRegistration : IRobloxRegistration
+    {
+        public List<(string Guid, string Directory)> Calls { get; } = [];
+
+        public void Register(string versionGuid, string versionDirectory) =>
+            Calls.Add((versionGuid, versionDirectory));
+    }
+
+    private static byte[] BuildZipBytes(params (string Name, string Content)[] entries)
+    {
+        using var ms = new MemoryStream();
+        using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            foreach (var (name, content) in entries)
+            {
+                var entry = zip.CreateEntry(name);
+                using var writer = new StreamWriter(entry.Open());
+                writer.Write(content);
+            }
+        }
+        return ms.ToArray();
+    }
+
+    private static string ManifestFor(params (string Name, byte[] Bytes)[] packages)
+    {
+        var sb = new StringBuilder("v0\n");
+        foreach (var (name, bytes) in packages)
+        {
+            string md5 = Convert.ToHexString(MD5.HashData(bytes)).ToLowerInvariant();
+            sb.Append(name).Append('\n')
+              .Append(md5).Append('\n')
+              .Append(bytes.Length).Append('\n')
+              .Append(bytes.Length).Append('\n');
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>InstallAsync against a fake CDN serving one RobloxApp.zip.</summary>
+    private (RobloxInstaller Installer, RecordingRegistration Registration) WireInstaller(
+        string guid, byte[] robloxAppZip)
+    {
+        const string cdn = "https://setup.rbxcdn.com/";
+        var handler = new FakeHttpHandler()
+            .When(CdnClient.ManifestUrl(cdn, guid),
+                FakeHttpHandler.Reply.Ok(ManifestFor(("RobloxApp.zip", robloxAppZip))))
+            .When(CdnClient.PackageUrl(cdn, guid, "RobloxApp.zip"),
+                FakeHttpHandler.Reply.Bytes(robloxAppZip));
+        var http = new HttpClient(handler);
+        var registration = new RecordingRegistration();
+        var installer = new RobloxInstaller(
+            new CdnClient(http, (_, _) => Task.CompletedTask),
+            new VersionCheck(http))
+        {
+            RobloxRoot = _dir,
+            Registration = registration,
+        };
+        return (installer, registration);
     }
 
     // ------------------------------------------------------------- discovery
@@ -398,6 +459,92 @@ public class RobloxInstallerTests : IDisposable
     {
         Assert.Throws<FileNotFoundException>(
             () => Installer().Launch("version-missing"));
+    }
+
+    [Fact]
+    public void IsInstalled_requires_AppSettings_next_to_the_executable()
+    {
+        // the 0.1.12 reinstall bug: exe present, AppSettings.xml absent, and
+        // RobloxPlayerBeta.exe exits with code 1 without writing a single log line
+        string dir = Path.Combine(_dir, "Versions", "version-half");
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(Path.Combine(dir, "RobloxPlayerBeta.exe"), "MZ");
+        var installer = Installer();
+
+        Assert.False(installer.IsInstalled("version-half"));
+        Assert.Empty(installer.InstalledVersions());
+
+        File.WriteAllText(installer.AppSettingsPath("version-half"),
+            RobloxInstaller.AppSettingsXml);
+
+        Assert.True(installer.IsInstalled("version-half"));
+        Assert.Equal(["version-half"], installer.InstalledVersions());
+    }
+
+    // ---------------------------------------------------------------- install
+
+    [Fact]
+    public async Task InstallAsync_writes_app_settings_registers_and_then_removes_old_versions()
+    {
+        FakeInstalledVersion("version-old");
+        const string guid = "version-new";
+        byte[] zip = BuildZipBytes(
+            ("RobloxPlayerBeta.exe", "MZ"),
+            ("RobloxPlayerBeta.dll", "dll"));
+        var (installer, registration) = WireInstaller(guid, zip);
+
+        var result = await installer.InstallAsync(guid, cleanOldVersions: true);
+
+        Assert.Equal(1, result.PackagesInstalled);
+        Assert.True(File.Exists(installer.ExecutablePath(guid)));
+        Assert.Equal(RobloxInstaller.AppSettingsXml,
+            await File.ReadAllTextAsync(installer.AppSettingsPath(guid)));
+        Assert.True(installer.IsInstalled(guid));
+
+        var call = Assert.Single(registration.Calls);
+        Assert.Equal(guid, call.Guid);
+        Assert.Equal(installer.VersionDirectory(guid), call.Directory);
+
+        Assert.False(Directory.Exists(Path.Combine(_dir, "Versions", "version-old")));
+        Assert.Equal([guid], installer.InstalledVersions());
+        Assert.Empty(Directory.GetDirectories(Path.Combine(_dir, "Downloads"), "staging-*"));
+    }
+
+    [Fact]
+    public async Task InstallAsync_without_the_executable_fails_before_removing_old_versions()
+    {
+        FakeInstalledVersion("version-old");
+        const string guid = "version-broken";
+        byte[] zip = BuildZipBytes(("WebView2Loader.dll", "dll"));
+        var (installer, registration) = WireInstaller(guid, zip);
+
+        await Assert.ThrowsAsync<InvalidDataException>(
+            () => installer.InstallAsync(guid, cleanOldVersions: true));
+
+        Assert.True(Directory.Exists(Path.Combine(_dir, "Versions", "version-old")));
+        Assert.False(Directory.Exists(installer.VersionDirectory(guid)));
+        Assert.Empty(registration.Calls);
+        Assert.Empty(Directory.GetDirectories(Path.Combine(_dir, "Downloads"), "staging-*"));
+    }
+
+    [Fact]
+    public async Task InstallAsync_repairs_a_same_guid_folder_that_lacked_app_settings()
+    {
+        string dir = Path.Combine(_dir, "Versions", "version-same");
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(Path.Combine(dir, "RobloxPlayerBeta.exe"), "stale");
+        Assert.False(Installer().IsInstalled("version-same"));
+
+        byte[] zip = BuildZipBytes(("RobloxPlayerBeta.exe", "MZ"));
+        var (installer, registration) = WireInstaller("version-same", zip);
+
+        await installer.InstallAsync("version-same", cleanOldVersions: true);
+
+        Assert.True(installer.IsInstalled("version-same"));
+        Assert.Equal("MZ", await File.ReadAllTextAsync(installer.ExecutablePath("version-same")));
+        Assert.Equal(RobloxInstaller.AppSettingsXml,
+            await File.ReadAllTextAsync(installer.AppSettingsPath("version-same")));
+        Assert.Single(registration.Calls);
     }
 
     // ------------------------------------------------------------- extraction

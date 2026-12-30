@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO.Compression;
+using System.Text;
 using Microsoft.Win32;
 using Zox.Core.Logging;
 
@@ -62,6 +63,31 @@ public sealed class RobloxInstaller
     public string ExecutablePath(string guid) =>
         Path.Combine(VersionDirectory(guid), ExecutableName);
 
+    /// <summary>
+    /// The bootstrapper-written config the client resolves its content folder
+    /// from. WITHOUT THIS FILE RobloxPlayerBeta.exe exits with code 1 before
+    /// writing a log line or an event-log entry — it looks like Roblox is not
+    /// installed at all. The official installer writes it next to the client;
+    /// its exact bytes were captured from a real install on 2026-12-28.
+    /// </summary>
+    public const string AppSettingsFileName = "AppSettings.xml";
+
+    public const string AppSettingsXml =
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" +
+        "<Settings>\n" +
+        "\t<ContentFolder>content</ContentFolder>\n" +
+        "\t<BaseUrl>http://www.roblox.com</BaseUrl>\n" +
+        "</Settings>\n";
+
+    public string AppSettingsPath(string guid) =>
+        Path.Combine(VersionDirectory(guid), AppSettingsFileName);
+
+    /// <summary>
+    /// Writes the per-user Windows registration that points roblox:// and the
+    /// shell at the installed version. Overridable so tests use a fake.
+    /// </summary>
+    public IRobloxRegistration Registration { get; init; } = new WindowsRobloxRegistration();
+
     // ------------------------------------------------------------ discovery
 
     /// <summary>Version GUIDs already on disk, newest folder name first-ish.</summary>
@@ -73,15 +99,21 @@ public sealed class RobloxInstaller
         foreach (string dir in Directory.EnumerateDirectories(VersionsDir))
         {
             string name = Path.GetFileName(dir);
-            if (File.Exists(ExecutablePath(name)))
+            if (IsInstalled(name))
                 found.Add(name);
         }
         found.Sort(StringComparer.OrdinalIgnoreCase);
         return found;
     }
 
-    /// <summary>True when this exact version is fully installed.</summary>
-    public bool IsInstalled(string guid) => File.Exists(ExecutablePath(guid));
+    /// <summary>
+    /// True when this exact version is launchable: the executable AND the
+    /// bootstrapper-written AppSettings.xml both exist. A folder with only
+    /// the executable cannot start (the client exits with code 1), so it is
+    /// not an install.
+    /// </summary>
+    public bool IsInstalled(string guid) =>
+        File.Exists(ExecutablePath(guid)) && File.Exists(AppSettingsPath(guid));
 
     /// <summary>The newest installed version GUID, or null when there is none.</summary>
     public string? LatestInstalledVersion() =>
@@ -99,8 +131,14 @@ public sealed class RobloxInstaller
 
     /// <summary>
     /// Install (or reinstall) a specific version: fetch the manifest, download
-    /// the packages that belong in an install, verify + extract them, then
-    /// clean up other versions and handle WebView2.
+    /// the packages that belong in an install, verify + extract them into a
+    /// staging folder, finish the client (AppSettings.xml + executable check),
+    /// promote it, register it, then clean up other versions.
+    ///
+    /// Staging matters: the download/extract runs outside Versions, so a
+    /// failed or cancelled install never leaves a half-version folder that the
+    /// scanner would pick as the newest install. Old versions are deleted only
+    /// after the new one is verified launch-ready and registered.
     /// </summary>
     public async Task<InstallResult> InstallAsync(
         string versionGuid,
@@ -116,64 +154,133 @@ public sealed class RobloxInstaller
 
         Directory.CreateDirectory(DownloadsDir);
         string versionDir = VersionDirectory(versionGuid);
-        Directory.CreateDirectory(versionDir);
+        string stagingDir = Path.Combine(DownloadsDir,
+            $"staging-{versionGuid}-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(stagingDir);
 
-        int installed = 0, skipped = 0;
-        long bytes = 0;
-
-        foreach (var package in manifest)
+        try
         {
-            ct.ThrowIfCancellationRequested();
+            int installed = 0, skipped = 0;
+            long bytes = 0;
 
-            // WebView2 is conditional and handled after the main loop.
-            if (package.Name == "WebView2RuntimeInstaller.zip")
+            try
             {
-                skipped++;
-                continue;
-            }
+                foreach (var package in manifest)
+                {
+                    ct.ThrowIfCancellationRequested();
 
-            // Not in the package map => skipped. See PackageMap.
-            if (!PackageMap.ShouldExtract(package.Name))
+                    // WebView2 is conditional and handled after the main loop.
+                    if (package.Name == "WebView2RuntimeInstaller.zip")
+                    {
+                        skipped++;
+                        continue;
+                    }
+
+                    // Not in the package map => skipped. See PackageMap.
+                    if (!PackageMap.ShouldExtract(package.Name))
+                    {
+                        string why = PackageMap.SkipReason(package.Name) ?? "not in package map";
+                        _log?.Debug($"roblox: skipping {package.Name} ({why})");
+                        skipped++;
+                        continue;
+                    }
+
+                    string cachePath = Path.Combine(DownloadsDir, package.CacheFileName);
+                    var perPackage = new Progress<CdnProgress>(p =>
+                        progress?.Report(new CdnProgress(p.PackageName, p.BytesRead, p.TotalBytes)));
+
+                    await _cdn.DownloadPackageAsync(package, versionGuid, cachePath, perPackage,
+                        stealFromDir: DownloadsDir, ct: ct).ConfigureAwait(false);
+
+                    bytes += package.PackedSize;
+
+                    string target = Path.Combine(stagingDir,
+                        PackageMap.DirectoryFor(package.Name) ?? "");
+                    ExtractVerified(cachePath, target, package.Name);
+
+                    installed++;
+                    _log?.Info($"roblox: extracted {package.Name}");
+                }
+
+                // The client exits with code 1 and no log when AppSettings.xml
+                // is missing — the official bootstrapper writes it, Zox did not.
+                File.WriteAllText(Path.Combine(stagingDir, AppSettingsFileName),
+                    AppSettingsXml, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+
+                if (!File.Exists(Path.Combine(stagingDir, ExecutableName)))
+                    throw new InvalidDataException(
+                        $"roblox: {versionGuid} has no {ExecutableName} after extraction; " +
+                        "existing versions were left untouched");
+
+                bool webview = await EnsureWebView2Async(manifest, versionGuid, ct)
+                    .ConfigureAwait(false);
+
+                // Promote only after the staged tree is complete. If the same
+                // GUID is already on disk (repairing an older broken install),
+                // keep it as a backup until the new folder is in place.
+                Promote(stagingDir, versionDir);
+
+                Registration.Register(versionGuid, versionDir);
+
+                if (cleanOldVersions)
+                {
+                    foreach (string dir in Directory.EnumerateDirectories(VersionsDir))
+                    {
+                        string old = Path.GetFileName(dir);
+                        if (string.Equals(old, versionGuid, StringComparison.OrdinalIgnoreCase))
+                            continue;
+                        if (TryDeleteDirectory(dir))
+                            _log?.Info($"roblox: removed old version {old}");
+                        else
+                            _log?.Warn($"roblox: could not remove old version {old}");
+                    }
+                }
+
+                var result = new InstallResult(versionGuid, installed, skipped, bytes, webview);
+                _log?.Ok($"roblox: installed {versionGuid} ({installed} package(s), {bytes} bytes)");
+                return result;
+            }
+            finally
             {
-                string why = PackageMap.SkipReason(package.Name) ?? "not in package map";
-                _log?.Debug($"roblox: skipping {package.Name} ({why})");
-                skipped++;
-                continue;
+                if (Directory.Exists(stagingDir))
+                    TryDeleteDirectory(stagingDir);
             }
+        }
+        catch (Exception ex)
+        {
+            _log?.Error($"roblox: install {versionGuid} failed — {ex.Message}");
+            throw;
+        }
+    }
 
-            string cachePath = Path.Combine(DownloadsDir, package.CacheFileName);
-            var perPackage = new Progress<CdnProgress>(p =>
-                progress?.Report(new CdnProgress(p.PackageName, p.BytesRead, p.TotalBytes)));
-
-            await _cdn.DownloadPackageAsync(package, versionGuid, cachePath, perPackage,
-                stealFromDir: DownloadsDir, ct: ct).ConfigureAwait(false);
-
-            bytes += package.PackedSize;
-
-            string target = Path.Combine(versionDir,
-                PackageMap.DirectoryFor(package.Name) ?? "");
-            ExtractVerified(cachePath, target, package.Name);
-
-            installed++;
-            _log?.Info($"roblox: extracted {package.Name}");
+    /// <summary>
+    /// Move the verified staging tree into Versions\&lt;guid&gt;. An existing
+    /// folder for the same GUID is moved aside first and restored if the
+    /// promotion fails, so a repair never destroys the previous tree on a
+    /// failed move.
+    /// </summary>
+    private void Promote(string stagingDir, string versionDir)
+    {
+        string? backup = null;
+        if (Directory.Exists(versionDir))
+        {
+            backup = Path.Combine(DownloadsDir, $"old-{Path.GetFileName(versionDir)}-{Guid.NewGuid():N}");
+            Directory.Move(versionDir, backup);
         }
 
-        bool webview = await EnsureWebView2Async(manifest, versionGuid, ct).ConfigureAwait(false);
-
-        if (cleanOldVersions)
+        try
         {
-            foreach (string old in InstalledVersions())
-            {
-                if (string.Equals(old, versionGuid, StringComparison.OrdinalIgnoreCase))
-                    continue;
-                TryDeleteDirectory(VersionDirectory(old));
-                _log?.Info($"roblox: removed old version {old}");
-            }
+            Directory.Move(stagingDir, versionDir);
+        }
+        catch
+        {
+            if (backup is not null && !Directory.Exists(versionDir))
+                Directory.Move(backup, versionDir);
+            throw;
         }
 
-        var result = new InstallResult(versionGuid, installed, skipped, bytes, webview);
-        _log?.Ok($"roblox: installed {versionGuid} ({installed} package(s), {bytes} bytes)");
-        return result;
+        if (backup is not null)
+            TryDeleteDirectory(backup);
     }
 
     /// <summary>Install whatever the CDN currently points at.</summary>
@@ -340,18 +447,21 @@ public sealed class RobloxInstaller
         return true;
     }
 
-    private static void TryDeleteDirectory(string path)
+    private static bool TryDeleteDirectory(string path)
     {
         try
         {
             if (Directory.Exists(path))
                 Directory.Delete(path, recursive: true);
+            return true;
         }
         catch (IOException)
         {
+            return false;
         }
         catch (UnauthorizedAccessException)
         {
+            return false;
         }
     }
 }

@@ -9,6 +9,36 @@ Not affiliated with Roblox Corporation.
 ---
 
 
+## 0.1.13 - Roblox client reinstall fixed, VirusTotal scans on releases
+
+**Reinstalling or installing a Roblox build now produces a client that starts,
+and Windows knows about it.** The 0.1.12 downloader left out two things the
+official installer writes, so the client exited with code 1 and no log line —
+Roblox looked "not installed" — and roblox.com links still pointed at the old
+folder.
+
+- Zox now writes `AppSettings.xml` beside `RobloxPlayerBeta.exe`, the file the
+  client resolves its content folder from. Without it the client refuses to
+  launch.
+- Files download into a staging folder under `Downloads` and are moved into
+  `Versions\<guid>` only after `RobloxPlayerBeta.exe` is present. Repairing the
+  same version moves the old folder aside and restores it if the move fails;
+  old versions are deleted only after the new one is complete.
+- Installing registers the client per user the way the official bootstrapper
+  does: the `roblox-player` and `roblox` protocol handlers, the Environments
+  entry, the Capabilities block and the Apps & Features entry now point at the
+  installed version.
+- A folder with the executable but no `AppSettings.xml` no longer counts as an
+  installed version, so the scanner cannot pick a half-installed client.
+
+**VirusTotal scans on every release.** The release workflow sends `Zox.exe`,
+`Zox-standalone.exe` and `Zox-Setup.zip` to VirusTotal and appends the report
+links to the release notes, and the latest `Zox.exe` report is linked from the
+repository's Deployments section. Needs the `VT_API_KEY` repository secret;
+without it the scan is skipped.
+
+---
+
 ## 0.1.12 - Installer uninstall fixed, client repair and downgrade picker, fresh offsets
 
 **Uninstalling removes the app again, and reinstalling works from the installed
