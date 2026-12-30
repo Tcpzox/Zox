@@ -50,8 +50,11 @@ jobs:
         # (sent by the release run, or the same bytes as before) gets its existing
         # report, and only unknown files are uploaded. Uploading a file again while
         # its first analysis was pending answered 409 and stopped the whole step,
-        # so a second run never reached the other files. The links go out as
-        # `analysis` ("path=url,path=url"). The free API allows 4 requests a minute.
+        # so a second run never reached the other files. A known file with no
+        # engine results yet (VirusTotal indexes files inside a scanned zip, like
+        # Zox-Setup.exe inside Zox-Setup.zip, without analysing them) is sent for
+        # analysis. The links go out as `analysis` ("path=url,path=url"). The free
+        # API allows 4 requests a minute.
         run: |
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import glob, hashlib, json, os, sys, time, urllib.error, urllib.request, uuid
@@ -80,9 +83,19 @@ jobs:
           links = []
           for path in sorted(glob.glob("vt/*")):
               sha = hashlib.sha256(open(path, "rb").read()).hexdigest()
-              code, _ = call(f"{API}/files/{sha}")
-              if code == 200:
-                  links.append(f"{path}=https://www.virustotal.com/gui/file/{sha}/detection")
+              code, j = call(f"{API}/files/{sha}")
+              if code == 200 and j:
+                  stats = (j.get("data", {}).get("attributes", {}).get("last_analysis_stats") or {})
+                  if sum(stats.values()) > 0:
+                      links.append(f"{path}=https://www.virustotal.com/gui/file/{sha}/detection")
+                      continue
+                  # Known to VirusTotal (e.g. extracted from a scanned zip) but no
+                  # engine has looked at it yet: ask for an analysis.
+                  code, j = call(f"{API}/files/{sha}/analyse", b"")
+                  if code == 200 and j:
+                      links.append(f"{path}=https://www.virustotal.com/gui/file-analysis/{j['data']['id']}/detection")
+                  else:
+                      links.append(f"{path}=https://www.virustotal.com/gui/file/{sha}/detection")
                   continue
               code, j = upload(path)
               if code == 200 and j:
