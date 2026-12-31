@@ -1,5 +1,6 @@
 using System.Windows;
 using Zox.Core.Cheats;
+using Zox.Core.Input;
 using Zox.Core.Logging;
 using Zox.Core.Memory;
 using Zox.Core.Storage;
@@ -24,6 +25,7 @@ public static class CheatHost
 {
     private static readonly object Sync = new();
     private static readonly AimGate Gate = new();
+    private static readonly AimGate TriggerGate = new();
     // Wakes the worker immediately on a settings flip or Roblox start/stop.
     // When every feature is off the loop parks here for a full second instead
     // of waking ten times a second doing nothing.
@@ -34,7 +36,12 @@ public static class CheatHost
     private static Thread? _worker;
     private static volatile bool _running;
     private static EspOverlayWindow? _overlay;
+    private static PlayerListWindow? _playerList;
     private static AimTarget? _target;
+    private static DateTime _nextTriggerAt = DateTime.MinValue;
+    private static long _priorityTarget;
+    private static string _ignoreFilterKey = "";
+    private static IReadOnlyList<string> _ignoreTokens = [];
     private static uint _attachedPid;
     private static DateTime _nextAttach = DateTime.MinValue;
     private static DateTime _nextRootRefresh = DateTime.MinValue;
@@ -336,6 +343,7 @@ public static class CheatHost
 
         Teardown();
         CloseOverlay();
+        ClosePlayerList();
         Wake.Set();
         _worker = null;
         App.Log.Info("cheats: worker stopped");
@@ -349,8 +357,25 @@ public static class CheatHost
         Wake.Set();
     }
 
+    /// <summary>
+    /// The player list's click-to-target selection: the aimbot and triggerbot
+    /// prefer this Player address while it is visible, and the normal nearest
+    /// rule resumes when it is selected again (cleared) or leaves.
+    /// </summary>
+    public static long PriorityTarget => Volatile.Read(ref _priorityTarget);
+
+    public static void SetPriorityTarget(long address, string name)
+    {
+        long next = Interlocked.Read(ref _priorityTarget) == address ? 0 : address;
+        Volatile.Write(ref _priorityTarget, next);
+        App.Log.Info(next == 0
+            ? "esp: priority target cleared"
+            : $"esp: priority target -> {name}");
+        Wake.Set();
+    }
+
     private static bool AnyMemoryFeature(ZoxSettings s) =>
-        s.AimbotEnabled || s.EspEnabled || s.FovEnabled ||
+        s.AimbotEnabled || s.TriggerbotEnabled || s.EspEnabled || s.FovEnabled ||
         s.WalkSpeedEnabled || s.JumpPowerEnabled || s.NoclipEnabled ||
         s.FlyEnabled || s.FullbrightEnabled || s.HitboxExpanderEnabled ||
         s.InfiniteJumpEnabled;
@@ -395,12 +420,7 @@ public static class CheatHost
     {
         // Nothing needs the table while every memory feature is off, so a
         // launch with the tab untouched makes no network request.
-        var settings = App.Settings;
-        if (!settings.AimbotEnabled && !settings.EspEnabled && !settings.FovEnabled &&
-            !settings.WalkSpeedEnabled && !settings.JumpPowerEnabled &&
-            !settings.NoclipEnabled && !settings.FlyEnabled &&
-            !settings.FullbrightEnabled && !settings.HitboxExpanderEnabled &&
-            !settings.InfiniteJumpEnabled)
+        if (!AnyMemoryFeature(App.Settings))
             return;
 
         string version = InjectionHost.ClientVersion;
@@ -650,10 +670,17 @@ public static class CheatHost
     private static void OnSettingsChanged(ZoxSettings settings)
     {
         // The worker reads settings itself; the one thing worth reacting to now
-        // is the ESP being switched off, so the overlay disappears immediately
-        // instead of on the next redraw.
+        // is the ESP being switched off, so the overlay and player list
+        // disappear immediately instead of on the next redraw.
         if (!settings.EspEnabled)
+        {
             HideOverlay(close: false);
+            HidePlayerList();
+        }
+        else if (!settings.EspPlayerList)
+        {
+            HidePlayerList();
+        }
 
         if (_session is { } session)
             session.MemoryWriteMethod = InjectionMethods.Parse(settings.InjectionMethod);
@@ -754,7 +781,8 @@ public static class CheatHost
     {
         var settings = App.Settings;
 
-        _fastTick = settings.AimbotEnabled || (settings.EspEnabled && settings.EspFps > 90);
+        _fastTick = settings.AimbotEnabled || settings.TriggerbotEnabled ||
+                    (settings.EspEnabled && settings.EspFps > 90);
 
         if (!AnyMemoryFeature(settings))
         {
@@ -853,6 +881,7 @@ public static class CheatHost
         ApplyInfiniteJump(settings, session);
         UpdateEsp(settings, session);
         UpdateAim(settings, session);
+        UpdateTriggerbot(settings, session);
     }
 
     private static void Attach(uint pid)
@@ -894,6 +923,9 @@ public static class CheatHost
         _session = null;
         _attachedPid = 0;
         Gate.Reset();
+        TriggerGate.Reset();
+        _nextTriggerAt = DateTime.MinValue;
+        Volatile.Write(ref _priorityTarget, 0);
         _target = null;
         _aimActive = false;
         _probeInFlight = false;
@@ -1386,12 +1418,15 @@ public static class CheatHost
         if (cursorX < 0)
             return;                              // cursor is off the client
 
+        IReadOnlyList<string> ignore = IgnoreTokensFor(settings.TargetIgnoreNames);
         var options = new AimOptions(
             settings.AimbotTargetPart,
             settings.AimbotFov,
             settings.AimbotUseFov,
             settings.AimbotPrediction,
-            settings.AimbotPredictionFactor);
+            settings.AimbotPredictionFactor,
+            ignore,
+            settings.TargetMaxDistance);
 
         var cursor = new Vec2(cursorX, cursorY);
 
@@ -1404,14 +1439,19 @@ public static class CheatHost
         // "Switch to the closest" makes the lock yield to whoever is nearest
         // the cursor: every tick re-picks, so a player who walks into the circle
         // closer than the locked one is taken over instead of waited out.
+        if (_target is not null && ignore.Count > 0 &&
+            TargetFilters.Matches(_target.PlayerName, ignore))
+            _target = null;
+
+        long preferred = Volatile.Read(ref _priorityTarget);
         bool keep = settings.AimbotHardLock && !settings.AimbotAutoSwitch &&
-                    _target is not null && !gate.Pressed;
+                    preferred == 0 && _target is not null && !gate.Pressed;
 
         if (keep && _target is not null)
             _target = session.RefreshTarget(_target, options, cursor);
 
         if (!keep || _target is null)
-            _target = session.PickTarget(options, cursor);
+            _target = session.PickTarget(options, cursor, preferred);
 
         var target = _target;
         if (target is null)
@@ -1523,6 +1563,7 @@ public static class CheatHost
         if (!settings.EspEnabled)
         {
             HideOverlay(close: false);
+            HidePlayerList();
             return;
         }
 
@@ -1537,6 +1578,7 @@ public static class CheatHost
         {
             Diagnose("ESP: the Roblox window was not found (title \"Roblox\")");
             HideOverlay(close: false);
+            HidePlayerList();
             return;
         }
 
@@ -1551,9 +1593,18 @@ public static class CheatHost
             Chams = settings.EspChams,
             MaxDistance = settings.EspMaxDistance,
 
-            // The overlay draws the FOV circle itself — same pixels, same place.
+            // The overlay draws the FOV circle itself - same pixels, same place.
             ShowAimFov = settings.AimbotEnabled && settings.AimbotUseFov,
             AimFovRadius = settings.AimbotFov,
+
+            // ESP extras: colour rule, radar, tracer origin, object labels.
+            ColorRule = settings.EspColorRule,
+            TracersFromCenter = settings.EspTracersFromCenter,
+            Radar = settings.EspRadar,
+            RadarRange = settings.EspRadarRange,
+            Objects = settings.EspObjects,
+            ObjectFilter = settings.EspObjectFilter ?? "",
+            ObjectMaxDistance = settings.EspObjectMaxDistance,
         };
 
         // Client-relative projection: the overlay window sits exactly on the
@@ -1608,7 +1659,95 @@ public static class CheatHost
         var (cursorX, cursorY) = RobloxWindow.CursorInClient();
         var cursor = cursorX < 0 ? new Vec2(0, 0) : new Vec2(cursorX, cursorY);
 
-        PostFrame(frame, cursor, new Rect(rx, ry, rw, rh));
+        PostFrame(frame, cursor, new Rect(rx, ry, rw, rh), settings.EspPlayerList);
+    }
+
+    // ---------------------------------------------------------- triggerbot
+
+    /// <summary>
+    /// Triggerbot: while its hotkey is active (hold or toggle), click the left
+    /// mouse button when another player is inside the small circle around the
+    /// cursor. Uses the same player read and projection as the aimbot; the
+    /// cooldown keeps one target to one click per interval instead of a spray.
+    /// </summary>
+    private static void UpdateTriggerbot(ZoxSettings settings, GameSession session)
+    {
+        if (!settings.TriggerbotEnabled)
+        {
+            TriggerGate.Reset();
+            _nextTriggerAt = DateTime.MinValue;
+            return;
+        }
+
+        int triggerKey = settings.TriggerbotHotkey;
+        if (triggerKey is < 1 or > 0xFF)
+        {
+            TriggerGate.Reset();
+            _nextTriggerAt = DateTime.MinValue;
+            return;
+        }
+
+        bool foreground = RobloxWindow.IsForeground;
+        bool toggle = !HotkeyModes.IsHold(settings.TriggerbotMode);
+        bool active = TriggerGate.Update(
+            foreground && RobloxWindow.IsKeyDown(triggerKey), toggle).Active;
+        if (!active || !foreground)
+            return;
+
+        var now = DateTime.UtcNow;
+        if (now < _nextTriggerAt)
+            return;
+
+        var (cursorX, cursorY) = RobloxWindow.CursorInClient();
+        if (cursorX < 0)
+            return;
+
+        var options = new AimOptions(
+            settings.TriggerbotPart,
+            Triggerbot.ClampRadius(settings.TriggerbotRadius),
+            UseFov: true,
+            Prediction: false,
+            PredictionFactor: 1f,
+            IgnoreTokensFor(settings.TargetIgnoreNames),
+            settings.TargetMaxDistance);
+
+        var cursor = new Vec2(cursorX, cursorY);
+        var target = session.PickTarget(options, cursor, Volatile.Read(ref _priorityTarget));
+        if (target is null)
+        {
+            // Running the player read at 250 Hz just to find nobody under the
+            // cursor is wasted CPU; 50 Hz is already faster than a human can
+            // move onto a target.
+            _nextTriggerAt = now.AddMilliseconds(20);
+            return;
+        }
+
+        if (MouseInput.LeftClick())
+        {
+            _nextTriggerAt = now.AddMilliseconds(Triggerbot.ClampCooldownMs(settings.TriggerbotCooldownMs));
+            Diagnose(() =>
+                $"triggerbot: clicked on '{target.PlayerName}' ({target.ScreenDistance:0} px from the cursor)",
+                "trigger");
+        }
+        else
+        {
+            Diagnose("triggerbot: SendInput did not accept the click", "triggerfail");
+        }
+    }
+
+    /// <summary>
+    /// Parsed target-filter names, cached by the raw setting so the 4 ms aim
+    /// loop does not re-split the string on every tick.
+    /// </summary>
+    private static IReadOnlyList<string> IgnoreTokensFor(string? filter)
+    {
+        string key = filter ?? "";
+        if (!string.Equals(key, _ignoreFilterKey, StringComparison.Ordinal))
+        {
+            _ignoreFilterKey = key;
+            _ignoreTokens = TargetFilters.Parse(key);
+        }
+        return _ignoreTokens;
     }
 
     /// <summary>
@@ -1665,18 +1804,18 @@ public static class CheatHost
     // UI thread may still be reading the previous paint's arguments, and a Rect
     // is 32 bytes, so separate fields would let a half-updated rectangle
     // through. A reference swap is atomic.
-    private sealed record PendingFrame(EspFrame Frame, Vec2 Cursor, Rect Rect);
+    private sealed record PendingFrame(EspFrame Frame, Vec2 Cursor, Rect Rect, bool ShowPlayerList);
 
     private static PendingFrame? _pendingFrame;
     private static int _postQueued;
 
-    private static void PostFrame(EspFrame frame, Vec2 cursor, Rect rect)
+    private static void PostFrame(EspFrame frame, Vec2 cursor, Rect rect, bool showPlayerList)
     {
         var dispatcher = Application.Current?.Dispatcher;
         if (dispatcher is null)
             return;
 
-        _pendingFrame = new PendingFrame(frame, cursor, rect);
+        _pendingFrame = new PendingFrame(frame, cursor, rect, showPlayerList);
 
         if (Interlocked.Exchange(ref _postQueued, 1) == 1)
             return;                      // a paint is already on its way
@@ -1697,9 +1836,71 @@ public static class CheatHost
             }
             catch (Exception ex)
             {
-                App.Log.Warn($"esp: overlay update failed — {ex.Message}");
+                App.Log.Warn($"esp: overlay update failed - {ex.Message}");
+            }
+
+            try
+            {
+                if (pending.ShowPlayerList && pending.Frame.Players.Count > 0)
+                {
+                    _playerList ??= new PlayerListWindow();
+                    _playerList.UpdateFrame(pending.Frame, pending.Rect, PriorityTarget);
+                }
+                else if (_playerList is { IsVisible: true })
+                {
+                    _playerList.Hide();
+                }
+            }
+            catch (Exception ex)
+            {
+                App.Log.Warn($"esp: player list update failed - {ex.Message}");
             }
         });
+    }
+
+    private static void HidePlayerList()
+    {
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher is null)
+            return;
+
+        dispatcher.BeginInvoke(() =>
+        {
+            try
+            {
+                if (_playerList is { IsVisible: true })
+                    _playerList.Hide();
+            }
+            catch (Exception ex)
+            {
+                App.Log.Warn($"esp: could not hide the player list - {ex.Message}");
+            }
+        });
+    }
+
+    private static void ClosePlayerList()
+    {
+        var list = _playerList;
+        _playerList = null;
+        if (list is null)
+            return;
+
+        void Close()
+        {
+            try
+            {
+                list.CloseForGood();
+            }
+            catch (Exception ex)
+            {
+                App.Log.Warn($"esp: could not close the player list - {ex.Message}");
+            }
+        }
+
+        if (list.Dispatcher.CheckAccess())
+            Close();
+        else
+            list.Dispatcher.BeginInvoke(Close);
     }
 
     /// <summary>

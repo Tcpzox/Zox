@@ -131,6 +131,11 @@ public static class AutoClicker
 
         return virtualKey switch
         {
+            0x01 => "LMB",
+            0x02 => "RMB",
+            0x04 => "MMB",
+            0x05 => "M4",
+            0x06 => "M5",
             0x08 => "Backspace",
             0x09 => "Tab",
             0x0D => "Enter",

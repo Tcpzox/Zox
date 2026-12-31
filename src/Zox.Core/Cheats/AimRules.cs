@@ -84,9 +84,12 @@ public static class AimRules
         AimOptions options,
         Vec2 cursor,
         Func<Vec3, Vec2?> project,
-        long localPlayer = 0)
+        long localPlayer = 0,
+        long preferPlayer = 0,
+        Vec3 origin = default)
     {
         AimTarget? best = null;
+        AimTarget? preferred = null;
         float bestDistance = float.MaxValue;
 
         foreach (var player in players)
@@ -95,26 +98,87 @@ public static class AimRules
                 continue;
             if (player.Root.IsZero || !player.Root.IsFinite)
                 continue;
+            if (options.IgnoreNames is { Count: > 0 } &&
+                TargetFilters.Matches(player.Name, options.IgnoreNames))
+                continue;
 
             var aimPoint = AimPoint(player, options);
             if (aimPoint is null)
                 continue;
 
             var (world, primitive) = aimPoint.Value;
+            if (options.MaxDistance > 0f && float.IsFinite(options.MaxDistance) &&
+                origin.IsFinite && world.DistanceTo(origin) > options.MaxDistance)
+                continue;
+
             if (project(world) is not { } screen)
                 continue;
 
             float distance = (screen - cursor).Length;
             if (!InFov(screen, cursor, options.FovRadius, options.UseFov))
                 continue;
+
+            var target = new AimTarget(player.Name, primitive, world, screen, distance,
+                player.Address);
+
+            // The player list's picked target wins as long as it is actually
+            // visible inside the circle; otherwise the normal nearest rule runs.
+            if (preferPlayer != 0 && player.Address == preferPlayer)
+                preferred = target;
+
             if (distance >= bestDistance)
                 continue;
 
             bestDistance = distance;
-            best = new AimTarget(player.Name, primitive, world, screen, distance,
-                player.Address);
+            best = target;
         }
 
-        return best;
+        return preferred ?? best;
+    }
+}
+
+/// <summary>
+/// Target-filter name fragments: comma or semicolon separated, trimmed,
+/// case-insensitive substring match, bounded in count and length so a hand-
+/// edited settings file cannot grow the per-tick scan without limit.
+/// </summary>
+public static class TargetFilters
+{
+    public const int MaxTokens = 24;
+    public const int MaxTokenLength = 48;
+
+    private static readonly string[] Empty = [];
+
+    public static string[] Parse(string? filter)
+    {
+        if (string.IsNullOrWhiteSpace(filter))
+            return Empty;
+
+        var tokens = new List<string>();
+        foreach (string raw in filter.Split([',', ';'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            string token = raw.Trim();
+            if (token.Length == 0)
+                continue;
+            if (token.Length > MaxTokenLength)
+                token = token[..MaxTokenLength];
+            tokens.Add(token);
+            if (tokens.Count >= MaxTokens)
+                break;
+        }
+        return tokens.Count == 0 ? Empty : [.. tokens];
+    }
+
+    public static bool Matches(string? name, IReadOnlyList<string> tokens)
+    {
+        if (tokens.Count == 0 || string.IsNullOrEmpty(name))
+            return false;
+
+        foreach (string token in tokens)
+        {
+            if (name.Contains(token, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
     }
 }

@@ -1,8 +1,11 @@
+using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using Zox.Core.Cheats;
 using Zox.Core.Input;
+using Zox.Core.Multi;
 using Zox.Core.Storage;
 
 namespace Zox.App.Pages;
@@ -20,16 +23,25 @@ public partial class UnfairPage : UserControl
 {
     private bool _loading;
 
-    // The lag switch is toggled by a hotkey as well as by the page, so the
-    // bound key is kept here and copied into settings on every save — reading it
-    // back from the box would turn "F8" into nothing.
+    // Hotkeys toggled by a key as well as by the page are kept here and copied
+    // into settings on every save - reading them back from the box would turn
+    // "F8" into nothing.
     private int _lagHotkey;
+    private int _triggerbotHotkey;
+    private int _characterDesyncHotkey;
+    private int _fakeLagHotkey;
+
+    private readonly Dictionary<string, Wpf.Ui.Controls.TextBox> _hotkeyBoxes = new(StringComparer.Ordinal);
+    private readonly UnfairPresetStore _presetStore = new();
+    private readonly List<UnfairPreset> _presets = [];
+    private bool _remoteSyncQueued;
+    private bool _eventsHooked;
 
     public UnfairPage()
     {
         InitializeComponent();
 
-        // Both lists come from Core, so this page cannot offer a value that
+        // Lists come from Core, so this page cannot offer a value that
         // Normalize would reject on the next save.
         SnapTapPriorityCombo.ItemsSource = SnapTapPriorityMode.Labels.ToList();
         ModeCombo.ItemsSource = AutoClickerModes.Labels.ToList();
@@ -38,29 +50,37 @@ public partial class UnfairPage : UserControl
         FreezeModeCombo.ItemsSource = FreezeModes.Labels.ToList();
         AimbotModeCombo.ItemsSource = AimModes.Labels.ToList();
         AimbotPartCombo.ItemsSource = AimParts.Labels.ToList();
+        TriggerbotModeCombo.ItemsSource = HotkeyModes.Labels.ToList();
+        TriggerbotPartCombo.ItemsSource = AimParts.Labels.ToList();
+        CharacterDesyncModeCombo.ItemsSource = HotkeyModes.Labels.ToList();
+        FakeLagModeCombo.ItemsSource = HotkeyModes.Labels.ToList();
+        EspColorRuleCombo.ItemsSource = EspColorRules.Labels.ToList();
+
+        BuildHotkeyRows();
 
         _loading = true;
         LoadFrom(App.Settings);
+        ApplyFeatureLayout();
         _loading = false;
 
-        AutoClickerService.Changed += OnClickerStateChanged;
-        KeyMacroService.Changed += OnMacroStateChanged;
-        CheatHost.Changed += OnCheatStateChanged;
-        FlagProxyHost.Changed += OnProxyStateChanged;
-        LagSwitchHost.Changed += OnLagSwitchChanged;
-        FreezeHost.Changed += OnFreezeStateChanged;
-        Unloaded += (_, _) =>
+        HookEvents();
+        Loaded += (_, _) =>
         {
-            AutoClickerService.Changed -= OnClickerStateChanged;
-            KeyMacroService.Changed -= OnMacroStateChanged;
-            CheatHost.Changed -= OnCheatStateChanged;
-            FlagProxyHost.Changed -= OnProxyStateChanged;
-            LagSwitchHost.Changed -= OnLagSwitchChanged;
-            FreezeHost.Changed -= OnFreezeStateChanged;
+            HookEvents();
+            ReloadFromSettings();
         };
+        Unloaded += (_, _) => UnhookEvents();
 
+        ReloadUnfairPresets();
         RenderClickerState();
         RenderMacroState();
+        RenderItemDesyncState();
+        RenderCharacterDesyncState();
+        RenderFakeLagState();
+        RenderTriggerbotState();
+        RenderAutoAfkState();
+        RenderPresetStatus();
+        RenderHotkeyConflicts();
         RenderCheatState();
         RenderOffsetsBanner();
         RenderNoClipState();
@@ -90,6 +110,11 @@ public partial class UnfairPage : UserControl
         MacroHoldBox.Value = s.KeyMacroHoldMs;
         MacroIntervalBox.Value = s.KeyMacroIntervalMs;
 
+        ItemDesyncToggle.IsChecked = s.ItemDesyncEnabled;
+        ItemDesyncHotkeyBox.Text = AutoClicker.KeyName(s.ItemDesyncHotkey);
+        ItemDesyncSlotBox.Value = s.ItemDesyncSlot;
+        ItemDesyncStatusText.Text = ItemDesyncService.Describe();
+
         AimbotToggle.IsChecked = s.AimbotEnabled;
         AimbotHotkeyBox.Text = AutoClicker.KeyName(s.AimbotHotkey);
         AimbotModeCombo.SelectedItem = s.AimbotMode;
@@ -101,6 +126,17 @@ public partial class UnfairPage : UserControl
         PredictionFactorBox.Value = s.AimbotPredictionFactor;
         HardLockToggle.IsChecked = s.AimbotHardLock;
         AutoSwitchToggle.IsChecked = s.AimbotAutoSwitch;
+        TargetIgnoreBox.Text = s.TargetIgnoreNames;
+        TargetMaxDistanceBox.Value = s.TargetMaxDistance;
+
+        _triggerbotHotkey = s.TriggerbotHotkey;
+        TriggerbotToggle.IsChecked = s.TriggerbotEnabled;
+        TriggerbotHotkeyBox.Text = AutoClicker.KeyName(s.TriggerbotHotkey);
+        TriggerbotModeCombo.SelectedItem = s.TriggerbotMode;
+        TriggerbotPartCombo.SelectedItem = s.TriggerbotPart;
+        TriggerbotRadiusBox.Value = s.TriggerbotRadius;
+        TriggerbotCooldownBox.Value = s.TriggerbotCooldownMs;
+        TriggerbotStatusText.Text = TriggerbotStatus(s);
 
         EspToggle.IsChecked = s.EspEnabled;
         EspBoxToggle.IsChecked = s.EspBox;
@@ -112,6 +148,14 @@ public partial class UnfairPage : UserControl
         EspChamsToggle.IsChecked = s.EspChams;
         EspDistanceBox.Value = s.EspMaxDistance;
         EspFpsBox.Value = s.EspFps;
+        EspTracersFromCenterToggle.IsChecked = s.EspTracersFromCenter;
+        EspRadarToggle.IsChecked = s.EspRadar;
+        EspRadarRangeBox.Value = s.EspRadarRange;
+        EspColorRuleCombo.SelectedItem = s.EspColorRule;
+        EspObjectsToggle.IsChecked = s.EspObjects;
+        EspObjectFilterBox.Text = s.EspObjectFilter;
+        EspObjectMaxDistanceBox.Value = s.EspObjectMaxDistance;
+        EspPlayerListToggle.IsChecked = s.EspPlayerList;
 
         FovToggle.IsChecked = s.FovEnabled;
         FovDegreesBox.Value = s.FovDegrees;
@@ -140,6 +184,68 @@ public partial class UnfairPage : UserControl
         LagSwitchText.Text = LagSwitchHost.Describe();
 
         ProxyToggle.IsChecked = s.FlagProxyEnabled;
+        _characterDesyncHotkey = s.CharacterDesyncHotkey;
+        CharacterDesyncToggle.IsChecked = s.CharacterDesyncEnabled;
+        CharacterDesyncHotkeyBox.Text = AutoClicker.KeyName(s.CharacterDesyncHotkey);
+        CharacterDesyncModeCombo.SelectedItem = s.CharacterDesyncMode;
+        CharacterDesyncStatusText.Text = CharacterDesyncHost.Describe();
+        _fakeLagHotkey = s.FakeLagHotkey;
+        FakeLagToggle.IsChecked = s.FakeLagEnabled;
+        FakeLagHotkeyBox.Text = AutoClicker.KeyName(s.FakeLagHotkey);
+        FakeLagModeCombo.SelectedItem = s.FakeLagMode;
+        FakeLagDelayMsBox.Value = s.FakeLagDelayMs;
+        FakeLagStatusText.Text = CharacterDesyncHost.DescribeFakeLag();
+
+        AutoAfkToggle.IsChecked = s.AutoAfkEnabled;
+        AutoAfkIntervalBox.Value = s.AutoAfkIntervalSeconds;
+        AutoAfkStatusText.Text = AutoAfkService.Describe();
+
+        UnfairPresetAutoToggle.IsChecked = s.UnfairPresetAutoApply;
+
+        RefreshHotkeyBoxes();
+    }
+
+    /// <summary>
+    /// A feature that is off shows only its switch row; its settings appear
+    /// the moment the switch is on. Keeps the page short and puts the next
+    /// control exactly where it is needed instead of behind a wall of fields.
+    /// </summary>
+    private void ApplyFeatureLayout()
+    {
+        SnapTapOptions.Visibility = SnapTapToggle.IsChecked == true
+            ? Visibility.Visible : Visibility.Collapsed;
+        ClickerOptions.Visibility = ClickerToggle.IsChecked == true
+            ? Visibility.Visible : Visibility.Collapsed;
+        MacroOptions.Visibility = KeyMacroToggle.IsChecked == true
+            ? Visibility.Visible : Visibility.Collapsed;
+        ItemDesyncOptions.Visibility = ItemDesyncToggle.IsChecked == true
+            ? Visibility.Visible : Visibility.Collapsed;
+        FreezeOptions.Visibility = FreezeToggle.IsChecked == true
+            ? Visibility.Visible : Visibility.Collapsed;
+        AimbotOptions.Visibility = AimbotToggle.IsChecked == true
+            ? Visibility.Visible : Visibility.Collapsed;
+        TriggerbotOptions.Visibility = TriggerbotToggle.IsChecked == true
+            ? Visibility.Visible : Visibility.Collapsed;
+        EspOptions.Visibility = EspToggle.IsChecked == true
+            ? Visibility.Visible : Visibility.Collapsed;
+        FovOptions.Visibility = FovToggle.IsChecked == true
+            ? Visibility.Visible : Visibility.Collapsed;
+        HitboxOptions.Visibility = HitboxToggle.IsChecked == true
+            ? Visibility.Visible : Visibility.Collapsed;
+        FlyOptions.Visibility = FlyToggle.IsChecked == true
+            ? Visibility.Visible : Visibility.Collapsed;
+        WalkSpeedOptions.Visibility = WalkSpeedToggle.IsChecked == true
+            ? Visibility.Visible : Visibility.Collapsed;
+        JumpPowerOptions.Visibility = JumpPowerToggle.IsChecked == true
+            ? Visibility.Visible : Visibility.Collapsed;
+        LagSwitchOptions.Visibility = LagSwitchToggle.IsChecked == true
+            ? Visibility.Visible : Visibility.Collapsed;
+        CharacterDesyncOptions.Visibility = CharacterDesyncToggle.IsChecked == true
+            ? Visibility.Visible : Visibility.Collapsed;
+        FakeLagOptions.Visibility = FakeLagToggle.IsChecked == true
+            ? Visibility.Visible : Visibility.Collapsed;
+        AutoAfkOptions.Visibility = AutoAfkToggle.IsChecked == true
+            ? Visibility.Visible : Visibility.Collapsed;
     }
 
     // ------------------------------------------------------------- snap tap
@@ -316,6 +422,633 @@ public partial class UnfairPage : UserControl
             : $"Idle — press {key} to start.";
     }
 
+    // ------------------------------------------------------------- item desync
+
+    private void OnItemDesyncChanged() => Dispatcher.BeginInvoke(RenderItemDesyncState);
+
+    private void RenderItemDesyncState()
+    {
+        ItemDesyncStatusText.Text = ItemDesyncService.Describe();
+    }
+
+    private void OnItemDesyncHotkeyKeyDown(object sender, KeyEventArgs e)
+    {
+        if (_loading)
+            return;
+
+        if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            ItemDesyncHotkeyBox.Text = AutoClicker.KeyName(App.Settings.ItemDesyncHotkey);
+            return;
+        }
+
+        int virtualKey = KeyInterop.VirtualKeyFromKey(
+            e.Key == Key.System ? e.SystemKey : e.Key);
+        if (virtualKey <= 0)
+            return;
+
+        e.Handled = true;
+        App.Settings.ItemDesyncHotkey = virtualKey;
+        ItemDesyncHotkeyBox.Text = AutoClicker.KeyName(virtualKey);
+        Commit();
+    }
+
+    // ------------------------------------------------------------- character desync
+
+    private void OnCharacterDesyncChanged() => Dispatcher.BeginInvoke(() =>
+    {
+        RenderCharacterDesyncState();
+        RenderFakeLagState();
+    });
+
+    private void RenderCharacterDesyncState()
+    {
+        CharacterDesyncStatusText.Text = CharacterDesyncHost.Describe();
+    }
+
+    private void RenderFakeLagState()
+    {
+        FakeLagStatusText.Text = CharacterDesyncHost.DescribeFakeLag();
+    }
+
+    private void OnCharacterDesyncHotkeyKeyDown(object sender, KeyEventArgs e)
+    {
+        if (_loading)
+            return;
+
+        if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            CharacterDesyncHotkeyBox.Text = AutoClicker.KeyName(_characterDesyncHotkey);
+            return;
+        }
+
+        if (e.Key == Key.Back)
+        {
+            e.Handled = true;
+            _characterDesyncHotkey = 0;
+            CharacterDesyncHotkeyBox.Text = AutoClicker.KeyName(0);
+            Commit();
+            return;
+        }
+
+        int virtualKey = KeyInterop.VirtualKeyFromKey(
+            e.Key == Key.System ? e.SystemKey : e.Key);
+        if (virtualKey <= 0)
+            return;
+
+        e.Handled = true;
+        _characterDesyncHotkey = virtualKey;
+        CharacterDesyncHotkeyBox.Text = AutoClicker.KeyName(virtualKey);
+        Commit();
+    }
+
+    private void OnFakeLagHotkeyKeyDown(object sender, KeyEventArgs e)
+    {
+        if (_loading)
+            return;
+
+        if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            FakeLagHotkeyBox.Text = AutoClicker.KeyName(_fakeLagHotkey);
+            return;
+        }
+
+        if (e.Key == Key.Back)
+        {
+            e.Handled = true;
+            _fakeLagHotkey = 0;
+            FakeLagHotkeyBox.Text = AutoClicker.KeyName(0);
+            Commit();
+            return;
+        }
+
+        int virtualKey = KeyInterop.VirtualKeyFromKey(
+            e.Key == Key.System ? e.SystemKey : e.Key);
+        if (virtualKey <= 0)
+            return;
+
+        e.Handled = true;
+        _fakeLagHotkey = virtualKey;
+        FakeLagHotkeyBox.Text = AutoClicker.KeyName(virtualKey);
+        Commit();
+    }
+
+    // ------------------------------------------------------------- triggerbot
+
+    private void OnTriggerbotHotkeyKeyDown(object sender, KeyEventArgs e)
+    {
+        if (_loading)
+            return;
+
+        if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            TriggerbotHotkeyBox.Text = AutoClicker.KeyName(_triggerbotHotkey);
+            return;
+        }
+
+        if (e.Key == Key.Back)
+        {
+            e.Handled = true;
+            _triggerbotHotkey = 0;
+            TriggerbotHotkeyBox.Text = AutoClicker.KeyName(0);
+            Commit();
+            return;
+        }
+
+        int virtualKey = KeyInterop.VirtualKeyFromKey(
+            e.Key == Key.System ? e.SystemKey : e.Key);
+        if (virtualKey <= 0)
+            return;
+
+        e.Handled = true;
+        _triggerbotHotkey = virtualKey;
+        TriggerbotHotkeyBox.Text = AutoClicker.KeyName(virtualKey);
+        Commit();
+    }
+
+    private void RenderTriggerbotState()
+    {
+        TriggerbotStatusText.Text = TriggerbotStatus(App.Settings);
+    }
+
+    private static string TriggerbotStatus(ZoxSettings s)
+    {
+        if (!s.TriggerbotEnabled)
+            return "Off.";
+
+        if (s.TriggerbotHotkey is < 1 or > 0xFF)
+            return "Armed, but no hotkey is bound - nothing will fire.";
+
+        string key = AutoClicker.KeyName(s.TriggerbotHotkey);
+        string how = HotkeyModes.IsHold(s.TriggerbotMode)
+            ? $"hold {key} while Roblox is focused"
+            : $"press {key} while Roblox is focused to toggle";
+        return $"Armed - {how}. Clicks on a player within " +
+               $"{Triggerbot.ClampRadius(s.TriggerbotRadius):0} px of the cursor, " +
+               $"at most once every {Triggerbot.ClampCooldownMs(s.TriggerbotCooldownMs)} ms.";
+    }
+
+    // ------------------------------------------------------------- auto-afk
+
+    private void OnAutoAfkChanged() => Dispatcher.BeginInvoke(RenderAutoAfkState);
+
+    private void RenderAutoAfkState()
+    {
+        AutoAfkStatusText.Text = AutoAfkService.Describe();
+    }
+
+    // ------------------------------------------------------------- presets
+
+    private void OnSessionChanged() => Dispatcher.BeginInvoke(RenderPresetStatus);
+
+    private void RenderPresetStatus()
+    {
+        UnfairPresetAutoStatusText.Text = LaunchSessionHost.PresetStatus;
+    }
+
+    // WPF Frame keeps page instances in its journal and raises Unloaded when
+    // navigating away, so static-service events are hooked on Loaded and
+    // released on Unloaded instead of only in the constructor.
+    private void HookEvents()
+    {
+        if (_eventsHooked)
+            return;
+        _eventsHooked = true;
+        AutoClickerService.Changed += OnClickerStateChanged;
+        KeyMacroService.Changed += OnMacroStateChanged;
+        CheatHost.Changed += OnCheatStateChanged;
+        FlagProxyHost.Changed += OnProxyStateChanged;
+        LagSwitchHost.Changed += OnLagSwitchChanged;
+        FreezeHost.Changed += OnFreezeStateChanged;
+        ItemDesyncService.Changed += OnItemDesyncChanged;
+        CharacterDesyncHost.Changed += OnCharacterDesyncChanged;
+        AutoAfkService.Changed += OnAutoAfkChanged;
+        LaunchSessionHost.Changed += OnSessionChanged;
+        App.SettingsChanged += OnSettingsChanged;
+    }
+
+    private void UnhookEvents()
+    {
+        if (!_eventsHooked)
+            return;
+        _eventsHooked = false;
+        AutoClickerService.Changed -= OnClickerStateChanged;
+        KeyMacroService.Changed -= OnMacroStateChanged;
+        CheatHost.Changed -= OnCheatStateChanged;
+        FlagProxyHost.Changed -= OnProxyStateChanged;
+        LagSwitchHost.Changed -= OnLagSwitchChanged;
+        FreezeHost.Changed -= OnFreezeStateChanged;
+        ItemDesyncService.Changed -= OnItemDesyncChanged;
+        CharacterDesyncHost.Changed -= OnCharacterDesyncChanged;
+        AutoAfkService.Changed -= OnAutoAfkChanged;
+        LaunchSessionHost.Changed -= OnSessionChanged;
+        App.SettingsChanged -= OnSettingsChanged;
+    }
+
+    private void ReloadUnfairPresets()
+    {
+        _presets.Clear();
+        _presets.AddRange(_presetStore.Load());
+        RenderUnfairPresets();
+    }
+
+    private void RenderUnfairPresets()
+    {
+        UnfairPresetListPanel.Children.Clear();
+        bool any = _presets.Count > 0;
+        UnfairPresetEmptyText.Visibility = any ? Visibility.Collapsed : Visibility.Visible;
+        foreach (var preset in _presets)
+            UnfairPresetListPanel.Children.Add(BuildPresetRow(preset));
+    }
+
+    private Border BuildPresetRow(UnfairPreset preset)
+    {
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        text.Children.Add(new TextBlock
+        {
+            Text = preset.Name,
+            FontSize = 13.5,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = (Brush)FindResource("TextPrimary"),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        });
+        text.Children.Add(new TextBlock
+        {
+            Text = $"{preset.Count} settings - {preset.DescribePlace()}",
+            FontSize = 11.5,
+            Margin = new Thickness(0, 2, 0, 0),
+            Foreground = (Brush)FindResource("TextTertiary"),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        });
+        Grid.SetColumn(text, 0);
+        grid.Children.Add(text);
+
+        var load = new Wpf.Ui.Controls.Button
+        {
+            Content = "Load",
+            Style = (Style)FindResource("ZoxButtonSecondary"),
+            Height = 32,
+            MinWidth = 72,
+            Margin = new Thickness(10, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Tag = preset,
+        };
+        load.Click += OnLoadUnfairPreset;
+        Grid.SetColumn(load, 1);
+        grid.Children.Add(load);
+
+        var bind = new Wpf.Ui.Controls.Button
+        {
+            Content = "Bind current",
+            Style = (Style)FindResource("ZoxButtonGhost"),
+            Height = 32,
+            MinWidth = 96,
+            Margin = new Thickness(6, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Tag = preset,
+            ToolTip = "Bind this preset to the place the current Roblox session is in",
+        };
+        bind.Click += OnBindUnfairPresetToCurrent;
+        Grid.SetColumn(bind, 2);
+        grid.Children.Add(bind);
+
+        var delete = new Wpf.Ui.Controls.Button
+        {
+            Content = "Delete",
+            Style = (Style)FindResource("ZoxButtonGhost"),
+            Height = 32,
+            MinWidth = 72,
+            Margin = new Thickness(6, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Tag = preset,
+        };
+        delete.Click += OnDeleteUnfairPreset;
+        Grid.SetColumn(delete, 3);
+        grid.Children.Add(delete);
+
+        return new Border
+        {
+            Padding = new Thickness(12, 8, 12, 8),
+            Child = grid,
+            SnapsToDevicePixels = true,
+        };
+    }
+
+    private void OnSaveUnfairPreset(object sender, RoutedEventArgs e)
+    {
+        string name = (UnfairPresetNameBox.Text ?? "").Trim();
+        if (name.Length == 0)
+        {
+            UnfairPresetStatusText.Text = "Enter a preset name first.";
+            return;
+        }
+        if (name.Length > 60)
+            name = name[..60].Trim();
+
+        long? placeId = null;
+        string placeText = (UnfairPresetPlaceBox.Text ?? "").Trim();
+        if (placeText.Length > 0)
+        {
+            if (!LaunchLink.TryParseTarget(placeText, out JoinTarget target, out string parseError))
+            {
+                UnfairPresetStatusText.Text = parseError;
+                return;
+            }
+            placeId = target.PlaceId;
+        }
+
+        var preset = new UnfairPreset
+        {
+            Name = name,
+            PlaceId = placeId,
+            Values = UnfairSettingsScope.Capture(App.Settings),
+        };
+
+        int existing = _presets.FindIndex(p =>
+            string.Equals(p.Name, preset.Name, StringComparison.OrdinalIgnoreCase));
+        if (existing >= 0)
+            _presets[existing] = preset;
+        else
+            _presets.Insert(0, preset);
+
+        if (!_presetStore.Save(_presets))
+        {
+            UnfairPresetStatusText.Text =
+                "Could not write unfair-presets.json - check permissions on the Zox data folder.";
+            ReloadUnfairPresets();
+            return;
+        }
+
+        UnfairPresetNameBox.Text = "";
+        UnfairPresetPlaceBox.Text = "";
+        UnfairPresetStatusText.Text = $"Saved '{preset.Name}' ({preset.Count} settings).";
+        RenderUnfairPresets();
+    }
+
+    private void OnLoadUnfairPreset(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.Tag is not UnfairPreset preset)
+            return;
+
+        int applied = UnfairSettingsScope.Apply(App.Settings, preset);
+        bool saved = SaveSettingsQuiet();
+        ApplyLiveServices(App.Settings);
+        App.RaiseSettingsChanged(App.Settings);
+        ReloadFromSettings();
+        UnfairPresetStatusText.Text = saved
+            ? $"Loaded '{preset.Name}' ({applied} settings)."
+            : $"Loaded '{preset.Name}', but settings.json could not be written.";
+    }
+
+    private void OnDeleteUnfairPreset(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.Tag is not UnfairPreset preset)
+            return;
+
+        _presets.Remove(preset);
+        bool saved = _presetStore.Save(_presets);
+        UnfairPresetStatusText.Text = saved
+            ? $"Removed '{preset.Name}'."
+            : "Removed here, but unfair-presets.json could not be written.";
+        RenderUnfairPresets();
+    }
+
+    private void OnBindUnfairPresetToCurrent(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.Tag is not UnfairPreset preset)
+            return;
+
+        long place = LaunchSessionHost.CurrentPlaceId;
+        if (place <= 0)
+        {
+            UnfairPresetStatusText.Text = "No Roblox session seen yet - join a game first, or type a place above and save.";
+            return;
+        }
+
+        preset.PlaceId = place;
+        bool saved = _presetStore.Save(_presets);
+        UnfairPresetStatusText.Text = saved
+            ? $"Bound '{preset.Name}' to place {place}."
+            : "Bound here, but unfair-presets.json could not be written.";
+        RenderUnfairPresets();
+    }
+
+    // ------------------------------------------------------------- hotkeys
+
+    private void BuildHotkeyRows()
+    {
+        HotkeyRowsPanel.Children.Clear();
+        _hotkeyBoxes.Clear();
+
+        string lastGroup = "";
+        foreach (var entry in HotkeyCatalog.Switches)
+        {
+            if (!string.Equals(entry.Group, lastGroup, StringComparison.Ordinal))
+            {
+                lastGroup = entry.Group;
+                HotkeyRowsPanel.Children.Add(new TextBlock
+                {
+                    Text = entry.Group.ToUpperInvariant(),
+                    Style = (Style)FindResource("ZoxSectionLabel"),
+                    Margin = new Thickness(12, 10, 12, 2),
+                });
+            }
+
+            var grid = new Grid { Margin = new Thickness(12, 4, 12, 4) };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 18, 0) };
+            text.Children.Add(new TextBlock
+            {
+                Text = entry.Label,
+                Style = (Style)FindResource("ZoxRowTitle"),
+            });
+            text.Children.Add(new TextBlock
+            {
+                Text = entry.Kind + ".",
+                Style = (Style)FindResource("ZoxRowDescription"),
+            });
+            Grid.SetColumn(text, 0);
+            grid.Children.Add(text);
+
+            var box = new Wpf.Ui.Controls.TextBox
+            {
+                Width = 170,
+                VerticalAlignment = VerticalAlignment.Center,
+                IsReadOnly = true,
+                Style = (Style)FindResource("ZoxTextBox"),
+                Tag = entry.Id,
+                ToolTip = "Focus this box and press a key to bind it; Backspace clears",
+            };
+            box.PreviewKeyDown += OnFeatureHotkeyKeyDown;
+            Grid.SetColumn(box, 1);
+            grid.Children.Add(box);
+
+            _hotkeyBoxes[entry.Id] = box;
+            HotkeyRowsPanel.Children.Add(grid);
+        }
+    }
+
+    private void RefreshHotkeyBoxes()
+    {
+        foreach (var (id, box) in _hotkeyBoxes)
+        {
+            var entry = HotkeyCatalog.Find(id);
+            if (entry is not null)
+                box.Text = AutoClicker.KeyName(entry.Get(App.Settings));
+        }
+    }
+
+    private void OnFeatureHotkeyKeyDown(object sender, KeyEventArgs e)
+    {
+        if (_loading)
+            return;
+        if (sender is not Wpf.Ui.Controls.TextBox { Tag: string id } box)
+            return;
+
+        var entry = HotkeyCatalog.Find(id);
+        if (entry is null)
+            return;
+
+        if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            box.Text = AutoClicker.KeyName(entry.Get(App.Settings));
+            return;
+        }
+
+        int virtualKey;
+        if (e.Key == Key.Back)
+        {
+            e.Handled = true;
+            virtualKey = 0;
+        }
+        else
+        {
+            virtualKey = KeyInterop.VirtualKeyFromKey(
+                e.Key == Key.System ? e.SystemKey : e.Key);
+            if (virtualKey <= 0)
+                return;
+            e.Handled = true;
+        }
+
+        entry.Set(App.Settings, virtualKey);
+        App.Settings.Normalize();
+        bool saved = SaveSettingsQuiet();
+
+        RefreshHotkeyBoxes();
+        RenderHotkeyConflicts();
+        SaveStatusText.Text = saved
+            ? ""
+            : "Could not write settings.json - check permissions on the Zox data folder.";
+        App.RaiseSettingsChanged(App.Settings);
+    }
+
+    private void RenderHotkeyConflicts()
+    {
+        var conflicts = HotkeyCatalog.FindConflicts(App.Settings);
+        var gameKeys = HotkeyCatalog.FindGameKeyWarnings(App.Settings);
+
+        if (conflicts.Count == 0 && gameKeys.Count == 0)
+        {
+            HotkeyConflictText.Text = "No conflicts. Every bound key is used once.";
+            return;
+        }
+
+        var lines = new List<string>();
+        foreach (var conflict in conflicts)
+        {
+            lines.Add($"Conflict - {conflict.KeyName}: " +
+                      $"{string.Join(", ", conflict.Labels)} share this key; one press fires both.");
+        }
+        foreach (var warning in gameKeys)
+        {
+            lines.Add($"Game key - {warning.KeyName}: " +
+                      $"{string.Join(", ", warning.Labels)} " +
+                      $"{(warning.Labels.Count == 1 ? "uses" : "use")} a key Roblox games commonly bind.");
+        }
+        HotkeyConflictText.Text = string.Join(Environment.NewLine, lines);
+    }
+
+    // ------------------------------------------------------------- remote sync
+
+    private void OnSettingsChanged(ZoxSettings _)
+    {
+        if (_remoteSyncQueued)
+            return;
+        _remoteSyncQueued = true;
+        Dispatcher.BeginInvoke(() =>
+        {
+            _remoteSyncQueued = false;
+            ReloadFromSettings();
+        });
+    }
+
+    private void ReloadFromSettings()
+    {
+        _loading = true;
+        try
+        {
+            LoadFrom(App.Settings);
+            ApplyFeatureLayout();
+        }
+        finally
+        {
+            _loading = false;
+        }
+
+        RenderClickerState();
+        RenderMacroState();
+        RenderItemDesyncState();
+        RenderCharacterDesyncState();
+        RenderFakeLagState();
+        RenderTriggerbotState();
+        RenderAutoAfkState();
+        RenderPresetStatus();
+        RenderHotkeyConflicts();
+        RenderCheatState();
+        RenderOffsetsBanner();
+        RenderNoClipState();
+        RenderFlyState();
+        RenderWorldState();
+        RenderInfJumpState();
+        RenderFreezeState();
+        RenderProxyState();
+    }
+
+    private static bool SaveSettingsQuiet()
+    {
+        try
+        {
+            return new SettingsStore().Save(App.Settings);
+        }
+        catch (Exception ex)
+        {
+            App.Log.Error($"unfair: could not save settings: {ex.Message}");
+            return false;
+        }
+    }
+
+    private static void ApplyLiveServices(ZoxSettings s)
+    {
+        SnapTapService.Apply(s);
+        AutoClickerService.Apply(s);
+        KeyMacroService.Apply(s);
+        if (!s.CharacterDesyncEnabled || !s.FakeLagEnabled)
+            CharacterDesyncHost.Release();
+    }
+
     // ------------------------------------------------------------- freeze
 
     private void OnFreezeChanged(object sender, RoutedEventArgs e) => Commit();
@@ -442,12 +1175,12 @@ public partial class UnfairPage : UserControl
     {
         var s = App.Settings;
 
-        if (!s.AimbotEnabled && !s.EspEnabled && !s.FovEnabled &&
+        if (!s.AimbotEnabled && !s.TriggerbotEnabled && !s.EspEnabled && !s.FovEnabled &&
             !s.WalkSpeedEnabled && !s.JumpPowerEnabled && !s.NoclipEnabled &&
             !s.FlyEnabled && !s.FullbrightEnabled && !s.HitboxExpanderEnabled &&
             !s.InfiniteJumpEnabled)
         {
-            CheatStatusText.Text = "Aimbot, ESP, FOV and movement are off.";
+            CheatStatusText.Text = "Aimbot, Triggerbot, ESP, FOV and movement are off.";
             return;
         }
 
@@ -490,6 +1223,7 @@ public partial class UnfairPage : UserControl
         }
 
         LagSwitchText.Text = LagSwitchHost.Describe();
+        ApplyFeatureLayout();
     }
 
     private void RenderProxyState()
@@ -614,6 +1348,9 @@ public partial class UnfairPage : UserControl
         s.KeyMacroHoldMs = (int)(MacroHoldBox.Value ?? KeyMacro.DefaultHoldMs);
         s.KeyMacroIntervalMs = (int)(MacroIntervalBox.Value ?? KeyMacro.DefaultIntervalMs);
 
+        s.ItemDesyncEnabled = ItemDesyncToggle.IsChecked == true;
+        s.ItemDesyncSlot = (int)(ItemDesyncSlotBox.Value ?? ItemDesync.DefaultSlot);
+
         s.AimbotEnabled = AimbotToggle.IsChecked == true;
         s.AimbotMode = AimbotModeCombo.SelectedItem as string ?? AimModes.Hold;
         s.AimbotTargetPart = AimbotPartCombo.SelectedItem as string ?? AimParts.Head;
@@ -624,6 +1361,15 @@ public partial class UnfairPage : UserControl
         s.AimbotPredictionFactor = (float)(PredictionFactorBox.Value ?? 1);
         s.AimbotHardLock = HardLockToggle.IsChecked == true;
         s.AimbotAutoSwitch = AutoSwitchToggle.IsChecked == true;
+        s.TargetIgnoreNames = TargetIgnoreBox.Text ?? "";
+        s.TargetMaxDistance = (int)(TargetMaxDistanceBox.Value ?? 0);
+
+        s.TriggerbotEnabled = TriggerbotToggle.IsChecked == true;
+        s.TriggerbotHotkey = _triggerbotHotkey;
+        s.TriggerbotMode = TriggerbotModeCombo.SelectedItem as string ?? HotkeyModes.DefaultLabel;
+        s.TriggerbotPart = TriggerbotPartCombo.SelectedItem as string ?? AimParts.DefaultLabel;
+        s.TriggerbotRadius = (float)(TriggerbotRadiusBox.Value ?? Triggerbot.DefaultRadius);
+        s.TriggerbotCooldownMs = (int)(TriggerbotCooldownBox.Value ?? Triggerbot.DefaultCooldownMs);
 
         s.EspEnabled = EspToggle.IsChecked == true;
         s.EspBox = EspBoxToggle.IsChecked == true;
@@ -635,6 +1381,14 @@ public partial class UnfairPage : UserControl
         s.EspChams = EspChamsToggle.IsChecked == true;
         s.EspMaxDistance = (int)(EspDistanceBox.Value ?? 2000);
         s.EspFps = (int)(EspFpsBox.Value ?? 60);
+        s.EspTracersFromCenter = EspTracersFromCenterToggle.IsChecked == true;
+        s.EspRadar = EspRadarToggle.IsChecked == true;
+        s.EspRadarRange = (int)(EspRadarRangeBox.Value ?? EspRadar.DefaultRange);
+        s.EspColorRule = EspColorRuleCombo.SelectedItem as string ?? EspColorRules.DefaultLabel;
+        s.EspObjects = EspObjectsToggle.IsChecked == true;
+        s.EspObjectFilter = EspObjectFilterBox.Text ?? "";
+        s.EspObjectMaxDistance = (int)(EspObjectMaxDistanceBox.Value ?? 500);
+        s.EspPlayerList = EspPlayerListToggle.IsChecked == true;
 
         s.FovEnabled = FovToggle.IsChecked == true;
         s.FovDegrees = (float)(FovDegreesBox.Value ?? 90);
@@ -659,6 +1413,19 @@ public partial class UnfairPage : UserControl
         s.LagSwitchHotkey = _lagHotkey;
         s.LagSwitchSeconds = (int)(LagSecondsBox.Value ?? 3);
 
+        s.CharacterDesyncEnabled = CharacterDesyncToggle.IsChecked == true;
+        s.CharacterDesyncHotkey = _characterDesyncHotkey;
+        s.CharacterDesyncMode = CharacterDesyncModeCombo.SelectedItem as string ?? HotkeyModes.DefaultLabel;
+
+        s.FakeLagEnabled = FakeLagToggle.IsChecked == true;
+        s.FakeLagHotkey = _fakeLagHotkey;
+        s.FakeLagMode = FakeLagModeCombo.SelectedItem as string ?? HotkeyModes.DefaultLabel;
+        s.FakeLagDelayMs = (int)(FakeLagDelayMsBox.Value ?? Zox.Core.Network.FakeLag.DefaultDelayMs);
+
+        s.AutoAfkEnabled = AutoAfkToggle.IsChecked == true;
+        s.AutoAfkIntervalSeconds = (int)(AutoAfkIntervalBox.Value ?? 300);
+        s.UnfairPresetAutoApply = UnfairPresetAutoToggle.IsChecked == true;
+
         s.FlagProxyEnabled = ProxyToggle.IsChecked == true;
 
         // Normalize is where the clamps live; re-reading afterwards makes a
@@ -670,6 +1437,15 @@ public partial class UnfairPage : UserControl
         MacroIntervalBox.Value = s.KeyMacroIntervalMs;
         MacroHotkeyBox.Text = AutoClicker.KeyName(s.KeyMacroHotkey);
         MacroKeyBox.Text = AutoClicker.KeyName(s.KeyMacroVirtualKey);
+        ItemDesyncSlotBox.Value = s.ItemDesyncSlot;
+        TargetIgnoreBox.Text = s.TargetIgnoreNames;
+        TargetMaxDistanceBox.Value = s.TargetMaxDistance;
+        TriggerbotRadiusBox.Value = s.TriggerbotRadius;
+        TriggerbotCooldownBox.Value = s.TriggerbotCooldownMs;
+        EspRadarRangeBox.Value = s.EspRadarRange;
+        EspObjectMaxDistanceBox.Value = s.EspObjectMaxDistance;
+        FakeLagDelayMsBox.Value = s.FakeLagDelayMs;
+        AutoAfkIntervalBox.Value = s.AutoAfkIntervalSeconds;
 
         bool ok;
         try
@@ -703,8 +1479,23 @@ public partial class UnfairPage : UserControl
             LagSwitchText.Text = LagSwitchHost.Describe();
         }
 
+        // Same rule for the WinDivert features: turning either off releases
+        // the filter now; the host re-arms the other one on its next 20 ms pass
+        // if it was still active.
+        if (!s.CharacterDesyncEnabled || !s.FakeLagEnabled)
+            CharacterDesyncHost.Release();
+
+        ApplyFeatureLayout();
+
         RenderClickerState();
         RenderMacroState();
+        RenderItemDesyncState();
+        RenderCharacterDesyncState();
+        RenderFakeLagState();
+        RenderTriggerbotState();
+        RenderAutoAfkState();
+        RenderPresetStatus();
+        RenderHotkeyConflicts();
         RenderCheatState();
         RenderOffsetsBanner();
         RenderNoClipState();

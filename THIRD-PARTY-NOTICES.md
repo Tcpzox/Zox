@@ -35,9 +35,19 @@ Behaviour in `src/Zox.Core` that is derived from that work: the deployment
 client/package model and install flow, the driver-settings wrapper behind the
 texture-detail control, and parts of the FPS-cap, cleaner and settings layout.
 
+## WinDivert
+
+Character desync embeds the official WinDivert 2.2.2 x64 runtime
+(`WinDivert.dll` and the signed `WinDivert64.sys`) from
+<https://github.com/basil00/WinDivert>. WinDivert is dual-licensed under the
+GNU Lesser General Public License v3-or-later or the GNU General Public
+License v2; Zox uses it under the LGPL v3-or-later option. The licence text
+travels with the binaries in `third_party/windivert/LICENSE`. The files are
+shipped unmodified and extracted to `%LOCALAPPDATA%\Zox\native` at runtime.
+
 ## Libraries
 
-- **WPF UI** — Copyright (c) lepo.co, MIT. The control library behind every
+- **WPF UI** - Copyright (c) lepo.co, MIT. The control library behind every
   window in `src/Zox.App`.
 - **CommunityToolkit.Mvvm** — .NET Foundation, MIT.
 - **System.Text.Json** and the .NET runtime — .NET Foundation, MIT.

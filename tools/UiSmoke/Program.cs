@@ -32,7 +32,7 @@ internal static class Program
 
     private static readonly string[] Tags =
     [
-        "Overview", "FastFlags", "FlagEditor", "Offsets", "Blacklist", "Presets",
+        "Overview", "Multi", "Launch", "FastFlags", "FlagEditor", "Offsets", "Blacklist", "Presets",
         "Community", "ListFix", "Tweaks", "Unfair", "Logs", "Test",
         "Updates", "Settings", "About",
     ];

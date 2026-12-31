@@ -56,10 +56,100 @@
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="Bg" Property="Background" Value="#14FFFFFF" />
+                <Setter TargetName="Bg" Property="Background" Value="#0DFFFFFF" />
               </Trigger>
               <Trigger Property="IsSelected" Value="True">
-                <Setter TargetName="Bg" Property="Background" Value="#1FFFFFFF" />
+                <Setter TargetName="Bg" Property="Background" Value="#14FFFFFF" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- Title-bar search field: same border language as the page inputs. -->
+    <Style x:Key="ZoxTitleSearchBox" TargetType="Border">
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Background" Value="{StaticResource SurfaceInput}" />
+      <Setter Property="BorderBrush" Value="{StaticResource BorderControl}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Style.Triggers>
+        <Trigger Property="IsMouseOver" Value="True">
+          <Setter Property="BorderBrush" Value="{StaticResource CardBorderHover}" />
+        </Trigger>
+        <Trigger Property="IsKeyboardFocusWithin" Value="True">
+          <Setter Property="BorderBrush" Value="{StaticResource CardBorderFocus}" />
+        </Trigger>
+      </Style.Triggers>
+    </Style>
+
+    <!-- Sidebar rows: plain radio buttons and category toggles, so the rail
+         has no WPF-UI NavigationView scroll host and no stock chrome. The
+         selected row keeps a quiet tonal pill and adds a 2px accent notch at
+         the left edge instead of a bright white slab. -->
+    <Style x:Key="ZoxNavItem" TargetType="RadioButton">
+      <Setter Property="Foreground" Value="{StaticResource TextSecondary}" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="FocusVisualStyle" Value="{StaticResource ZoxFocusRing}" />
+      <Setter Property="Height" Value="32" />
+      <Setter Property="Margin" Value="14,2,14,2" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="FontFamily" Value="{StaticResource ZoxFontUi}" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="RadioButton">
+            <Border x:Name="Root" Background="Transparent" CornerRadius="6"
+                    Padding="10,0" SnapsToDevicePixels="True">
+              <Grid>
+                <Border x:Name="Indicator" Width="2" Height="14" CornerRadius="1"
+                        HorizontalAlignment="Left" VerticalAlignment="Center"
+                        Margin="-10,0,0,0"
+                        Background="{StaticResource ZoxAccentBrush}" Opacity="0" />
+                <ContentPresenter VerticalAlignment="Center" />
+              </Grid>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Root" Property="Background" Value="#0DFFFFFF" />
+                <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
+              </Trigger>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="Root" Property="Background" Value="#14FFFFFF" />
+                <Setter TargetName="Indicator" Property="Opacity" Value="1" />
+                <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="0.5" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="ZoxNavCategory" TargetType="ToggleButton">
+      <Setter Property="Foreground" Value="{StaticResource TextTertiary}" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="FocusVisualStyle" Value="{StaticResource ZoxFocusRing}" />
+      <Setter Property="Height" Value="32" />
+      <Setter Property="Margin" Value="14,6,14,2" />
+      <Setter Property="FontSize" Value="10.5" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="FontFamily" Value="{StaticResource ZoxFontUi}" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ToggleButton">
+            <Border x:Name="Root" Background="Transparent" CornerRadius="6"
+                    Padding="10,0" SnapsToDevicePixels="True">
+              <ContentPresenter VerticalAlignment="Center" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Root" Property="Background" Value="#0AFFFFFF" />
+                <Setter Property="Foreground" Value="{StaticResource TextSecondary}" />
+              </Trigger>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter Property="Foreground" Value="{StaticResource TextSecondary}" />
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -114,8 +204,7 @@
     <Border Grid.Row="0" Panel.ZIndex="20"
             HorizontalAlignment="Right" VerticalAlignment="Center"
             Width="300" Height="30" Margin="0,0,156,0"
-            CornerRadius="8" Background="#14FFFFFF"
-            BorderBrush="{StaticResource CardBorder}" BorderThickness="1">
+            Style="{StaticResource ZoxTitleSearchBox}">
       <Grid>
         <TextBlock x:Name="SearchPlaceholder"
                    Text="Search features and options  (Ctrl+K)"
@@ -134,127 +223,190 @@
       </Grid>
     </Border>
 
-    <!-- Rail backing, no divider: the rail and the page are one canvas. Width is
-         218, not the 208 pane width, because the navigation template's content
-         starts at 218 and the 10px between is the only place the page fill does
-         not reach - there the scrim showed as a lighter band, which read as a
-         stray border after the sidebar. The label inset is unchanged. -->
-    <!-- One hairline on the rail's right edge, by request: it separates the
-         navigation from the content window on purpose. It rides on the rail
-         backing, so it disappears with the backing in no state - the line is
-         always the same colour as every other card edge. -->
+    <!-- Rail backing and the whole sidebar. Width 218 matches the old
+         NavigationView's content offset. The rail is NOT a scrolling pane:
+         groups collapse (one open at a time), so everything fits even at the
+         620px minimum height and no scrollbar is drawn. Hidden (not Disabled)
+         lets a mouse wheel still reach an item if the window is ever shorter. -->
     <Border Grid.Row="1" x:Name="RailSurface" Width="218" HorizontalAlignment="Left"
             Background="Transparent"
-            BorderBrush="{StaticResource CardBorder}" BorderThickness="0,0,1,0" />
+            BorderBrush="{StaticResource CardBorder}" BorderThickness="0,0,1,0">
+      <ScrollViewer VerticalScrollBarVisibility="Hidden"
+                    HorizontalScrollBarVisibility="Disabled"
+                    Focusable="False">
+        <StackPanel x:Name="SidebarNav" Margin="0,11,0,8">
 
-    <ui:NavigationView x:Name="Nav" Grid.Row="1"
-                       PaneDisplayMode="Left"
-                       IsBackButtonVisible="Collapsed"
-                       IsPaneOpen="True"
-                       IsPaneToggleVisible="False"
-                       OpenPaneLength="208"
-                       FrameMargin="0"
-                       Background="Transparent">
+          <!-- Pinned destinations -->
+          <RadioButton Style="{StaticResource ZoxNavItem}" GroupName="ZoxNav"
+                       Tag="Overview" Click="OnNavItemClick"
+                       AutomationProperties.Name="Overview">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+              <ui:SymbolIcon Symbol="Home24" FontSize="16" VerticalAlignment="Center" Margin="0,0,10,0" />
+              <TextBlock Text="Overview" VerticalAlignment="Center" />
+            </StackPanel>
+          </RadioButton>
+          <RadioButton Style="{StaticResource ZoxNavItem}" GroupName="ZoxNav"
+                       Tag="Multi" Click="OnNavItemClick"
+                       AutomationProperties.Name="Multi">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+              <ui:SymbolIcon Symbol="PeopleTeam32" FontSize="16" VerticalAlignment="Center" Margin="0,0,10,0" />
+              <TextBlock Text="Multi" VerticalAlignment="Center" />
+            </StackPanel>
+          </RadioButton>
 
-      <ui:NavigationView.Resources>
-        <!-- Own item template. The stock one draws a 1px stroke around the
-             selected row (a light outline that read as a focused button) plus
-             a blue indicator bar, and neither can be reached by overriding
-             brushes. Navigation is driven by the per-item Click handlers in
-             OnLoaded, so the template only has to render icon + label and
-             answer hover/active. -->
-        <Style TargetType="ui:NavigationViewItem">
-          <Setter Property="Margin" Value="8,2" />
-          <Setter Property="Foreground" Value="{StaticResource TextSecondary}" />
-          <Setter Property="Cursor" Value="Hand" />
-          <Setter Property="FocusVisualStyle" Value="{StaticResource ZoxFocusRing}" />
-          <Setter Property="Template">
-            <Setter.Value>
-              <ControlTemplate TargetType="ui:NavigationViewItem">
-                <Border x:Name="Root" Background="Transparent" CornerRadius="6"
-                        Height="32" Padding="10,0" SnapsToDevicePixels="True">
-                  <Grid>
-                    <Grid.ColumnDefinitions>
-                      <ColumnDefinition Width="Auto" />
-                      <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
-                    <ContentPresenter Grid.Column="0" Content="{TemplateBinding Icon}"
-                                      VerticalAlignment="Center"
-                                      Margin="0,0,10,0" Opacity="0.8" />
-                    <ContentPresenter Grid.Column="1" Content="{TemplateBinding Content}"
-                                      VerticalAlignment="Center" TextBlock.FontSize="13" />
-                  </Grid>
-                </Border>
-                <ControlTemplate.Triggers>
-                  <Trigger Property="IsMouseOver" Value="True">
-                    <Setter TargetName="Root" Property="Background" Value="#12FFFFFF" />
-                    <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
-                  </Trigger>
-                  <Trigger Property="IsActive" Value="True">
-                    <Setter TargetName="Root" Property="Background" Value="#1FFFFFFF" />
-                    <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
-                  </Trigger>
-                </ControlTemplate.Triggers>
-              </ControlTemplate>
-            </Setter.Value>
-          </Setter>
-        </Style>
-      </ui:NavigationView.Resources>
+          <!-- Flags -->
+          <ToggleButton x:Name="CategoryFlags" Style="{StaticResource ZoxNavCategory}"
+                        Tag="Flags" Click="OnNavCategoryClick"
+                        AutomationProperties.Name="Flags category">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+              <ui:SymbolIcon Symbol="Flag24" FontSize="14" VerticalAlignment="Center" Margin="0,0,10,0" />
+              <TextBlock Text="FLAGS" VerticalAlignment="Center" />
+            </StackPanel>
+          </ToggleButton>
+          <StackPanel x:Name="GroupFlags" Visibility="Collapsed">
+            <RadioButton Style="{StaticResource ZoxNavItem}" GroupName="ZoxNav" Margin="24,1,12,1"
+                         Tag="FastFlags" Click="OnNavItemClick" AutomationProperties.Name="Flag Manager">
+              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <ui:SymbolIcon Symbol="Flag24" FontSize="16" VerticalAlignment="Center" Margin="0,0,10,0" />
+                <TextBlock Text="Flag Manager" VerticalAlignment="Center" />
+              </StackPanel>
+            </RadioButton>
+            <RadioButton Style="{StaticResource ZoxNavItem}" GroupName="ZoxNav" Margin="24,1,12,1"
+                         Tag="FlagEditor" Click="OnNavItemClick" AutomationProperties.Name="Fast Flags">
+              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <ui:SymbolIcon Symbol="Beaker20" FontSize="16" VerticalAlignment="Center" Margin="0,0,10,0" />
+                <TextBlock Text="Fast Flags" VerticalAlignment="Center" />
+              </StackPanel>
+            </RadioButton>
+            <RadioButton Style="{StaticResource ZoxNavItem}" GroupName="ZoxNav" Margin="24,1,12,1"
+                         Tag="Offsets" Click="OnNavItemClick" AutomationProperties.Name="Offsets">
+              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <ui:SymbolIcon Symbol="DocumentTable20" FontSize="16" VerticalAlignment="Center" Margin="0,0,10,0" />
+                <TextBlock Text="Offsets" VerticalAlignment="Center" />
+              </StackPanel>
+            </RadioButton>
+            <RadioButton Style="{StaticResource ZoxNavItem}" GroupName="ZoxNav" Margin="24,1,12,1"
+                         Tag="Blacklist" Click="OnNavItemClick" AutomationProperties.Name="Blacklist">
+              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <ui:SymbolIcon Symbol="Shield20" FontSize="16" VerticalAlignment="Center" Margin="0,0,10,0" />
+                <TextBlock Text="Blacklist" VerticalAlignment="Center" />
+              </StackPanel>
+            </RadioButton>
+            <RadioButton Style="{StaticResource ZoxNavItem}" GroupName="ZoxNav" Margin="24,1,12,1"
+                         Tag="Presets" Click="OnNavItemClick" AutomationProperties.Name="Presets">
+              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <ui:SymbolIcon Symbol="Bookmark20" FontSize="16" VerticalAlignment="Center" Margin="0,0,10,0" />
+                <TextBlock Text="Presets" VerticalAlignment="Center" />
+              </StackPanel>
+            </RadioButton>
+            <RadioButton Style="{StaticResource ZoxNavItem}" GroupName="ZoxNav" Margin="24,1,12,1"
+                         Tag="ListFix" Click="OnNavItemClick" AutomationProperties.Name="Listfix">
+              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <ui:SymbolIcon Symbol="Cut24" FontSize="16" VerticalAlignment="Center" Margin="0,0,10,0" />
+                <TextBlock Text="Listfix" VerticalAlignment="Center" />
+              </StackPanel>
+            </RadioButton>
+          </StackPanel>
 
-      <!-- Click is wired per item in OnLoaded; SelectionChanged is dead in
-           WPF-UI 3.0.5 for tag-only items. Home is gone: the hub is the
-           landing surface, so the manager opens on Flag Manager. Offset Table
-           is removed: its table still lives in Settings > Offsets. -->
-      <ui:NavigationView.MenuItems>
-        <!-- The first item carries the rail's top inset. -->
-        <ui:NavigationViewItem Content="Overview" TargetPageTag="Overview"
-                                Margin="8,11,8,2"
-                                Icon="{ui:SymbolIcon Symbol=Home24}" />
-        <ui:NavigationViewItem Content="Flag Manager" TargetPageTag="FastFlags"
-                                Icon="{ui:SymbolIcon Symbol=Flag24}" />
-        <ui:NavigationViewItem Content="Fast Flags" TargetPageTag="FlagEditor"
-                                Icon="{ui:SymbolIcon Symbol=Beaker20}" />
-        <ui:NavigationViewItem Content="Offsets" TargetPageTag="Offsets"
-                                Icon="{ui:SymbolIcon Symbol=DocumentTable20}" />
-        <ui:NavigationViewItem Content="Blacklist" TargetPageTag="Blacklist"
-                                Icon="{ui:SymbolIcon Symbol=Shield20}" />
-        <ui:NavigationViewItem Content="Presets" TargetPageTag="Presets"
-                                Icon="{ui:SymbolIcon Symbol=Bookmark20}" />
-        <ui:NavigationViewItem Content="Community" TargetPageTag="Community"
-                                Icon="{ui:SymbolIcon Symbol=People20}" />
-        <ui:NavigationViewItem Content="Listfix" TargetPageTag="ListFix"
-                                Icon="{ui:SymbolIcon Symbol=Cut24}" />
+          <!-- Tools -->
+          <ToggleButton x:Name="CategoryTools" Style="{StaticResource ZoxNavCategory}"
+                        Tag="Tools" Click="OnNavCategoryClick"
+                        AutomationProperties.Name="Tools category">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+              <ui:SymbolIcon Symbol="Wrench20" FontSize="14" VerticalAlignment="Center" Margin="0,0,10,0" />
+              <TextBlock Text="TOOLS" VerticalAlignment="Center" />
+            </StackPanel>
+          </ToggleButton>
+          <StackPanel x:Name="GroupTools" Visibility="Collapsed">
+            <RadioButton Style="{StaticResource ZoxNavItem}" GroupName="ZoxNav" Margin="24,1,12,1"
+                         Tag="Launch" Click="OnNavItemClick" AutomationProperties.Name="Quick Launch">
+              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <ui:SymbolIcon Symbol="Rocket20" FontSize="16" VerticalAlignment="Center" Margin="0,0,10,0" />
+                <TextBlock Text="Quick Launch" VerticalAlignment="Center" />
+              </StackPanel>
+            </RadioButton>
+            <RadioButton Style="{StaticResource ZoxNavItem}" GroupName="ZoxNav" Margin="24,1,12,1"
+                         Tag="Community" Click="OnNavItemClick" AutomationProperties.Name="Community">
+              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <ui:SymbolIcon Symbol="People20" FontSize="16" VerticalAlignment="Center" Margin="0,0,10,0" />
+                <TextBlock Text="Community" VerticalAlignment="Center" />
+              </StackPanel>
+            </RadioButton>
+            <RadioButton Style="{StaticResource ZoxNavItem}" GroupName="ZoxNav" Margin="24,1,12,1"
+                         Tag="Tweaks" Click="OnNavItemClick" AutomationProperties.Name="Tweaks">
+              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <ui:SymbolIcon Symbol="Wrench20" FontSize="16" VerticalAlignment="Center" Margin="0,0,10,0" />
+                <TextBlock Text="Tweaks" VerticalAlignment="Center" />
+              </StackPanel>
+            </RadioButton>
+            <RadioButton Style="{StaticResource ZoxNavItem}" GroupName="ZoxNav" Margin="24,1,12,1"
+                         Tag="Unfair" Click="OnNavItemClick" AutomationProperties.Name="Unfair">
+              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <ui:SymbolIcon Symbol="CursorClick24" FontSize="16" VerticalAlignment="Center" Margin="0,0,10,0" />
+                <TextBlock Text="Unfair" VerticalAlignment="Center" />
+              </StackPanel>
+            </RadioButton>
+          </StackPanel>
 
-        <ui:NavigationViewItem Content="Tweaks" TargetPageTag="Tweaks"
-                                Icon="{ui:SymbolIcon Symbol=Wrench20}" />
-        <ui:NavigationViewItem Content="Unfair" TargetPageTag="Unfair"
-                                Icon="{ui:SymbolIcon Symbol=CursorClick24}" />
-        <ui:NavigationViewItem Content="Logs" TargetPageTag="Logs"
-                                Icon="{ui:SymbolIcon Symbol=DocumentText20}" />
-        <ui:NavigationViewItem Content="Test" TargetPageTag="Test"
-                                Icon="{ui:SymbolIcon Symbol=Rocket20}" />
-        <ui:NavigationViewItem Content="Updates" TargetPageTag="Updates"
-                                Icon="{ui:SymbolIcon Symbol=ArrowSync20}" />
-        <ui:NavigationViewItem Content="Settings" TargetPageTag="Settings"
-                                Icon="{ui:SymbolIcon Symbol=Settings20}" />
-        <ui:NavigationViewItem Content="About" TargetPageTag="About"
-                                Icon="{ui:SymbolIcon Symbol=Info12}" />
-      </ui:NavigationView.MenuItems>
+          <!-- System -->
+          <ToggleButton x:Name="CategorySystem" Style="{StaticResource ZoxNavCategory}"
+                        Tag="System" Click="OnNavCategoryClick"
+                        AutomationProperties.Name="System category">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+              <ui:SymbolIcon Symbol="Settings20" FontSize="14" VerticalAlignment="Center" Margin="0,0,10,0" />
+              <TextBlock Text="SYSTEM" VerticalAlignment="Center" />
+            </StackPanel>
+          </ToggleButton>
+          <StackPanel x:Name="GroupSystem" Visibility="Collapsed">
+            <RadioButton Style="{StaticResource ZoxNavItem}" GroupName="ZoxNav" Margin="24,1,12,1"
+                         Tag="Logs" Click="OnNavItemClick" AutomationProperties.Name="Logs">
+              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <ui:SymbolIcon Symbol="DocumentText20" FontSize="16" VerticalAlignment="Center" Margin="0,0,10,0" />
+                <TextBlock Text="Logs" VerticalAlignment="Center" />
+              </StackPanel>
+            </RadioButton>
+            <RadioButton Style="{StaticResource ZoxNavItem}" GroupName="ZoxNav" Margin="24,1,12,1"
+                         Tag="Test" Click="OnNavItemClick" AutomationProperties.Name="Test">
+              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <ui:SymbolIcon Symbol="Rocket20" FontSize="16" VerticalAlignment="Center" Margin="0,0,10,0" />
+                <TextBlock Text="Test" VerticalAlignment="Center" />
+              </StackPanel>
+            </RadioButton>
+            <RadioButton Style="{StaticResource ZoxNavItem}" GroupName="ZoxNav" Margin="24,1,12,1"
+                         Tag="Updates" Click="OnNavItemClick" AutomationProperties.Name="Updates">
+              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <ui:SymbolIcon Symbol="ArrowSync20" FontSize="16" VerticalAlignment="Center" Margin="0,0,10,0" />
+                <TextBlock Text="Updates" VerticalAlignment="Center" />
+              </StackPanel>
+            </RadioButton>
+            <RadioButton Style="{StaticResource ZoxNavItem}" GroupName="ZoxNav" Margin="24,1,12,1"
+                         Tag="Settings" Click="OnNavItemClick" AutomationProperties.Name="Settings">
+              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <ui:SymbolIcon Symbol="Settings20" FontSize="16" VerticalAlignment="Center" Margin="0,0,10,0" />
+                <TextBlock Text="Settings" VerticalAlignment="Center" />
+              </StackPanel>
+            </RadioButton>
+            <RadioButton Style="{StaticResource ZoxNavItem}" GroupName="ZoxNav" Margin="24,1,12,1"
+                         Tag="About" Click="OnNavItemClick" AutomationProperties.Name="About">
+              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <ui:SymbolIcon Symbol="Info12" FontSize="16" VerticalAlignment="Center" Margin="0,0,10,0" />
+                <TextBlock Text="About" VerticalAlignment="Center" />
+              </StackPanel>
+            </RadioButton>
+          </StackPanel>
+        </StackPanel>
+      </ScrollViewer>
+    </Border>
 
-      <ui:NavigationView.ContentOverlay>
-        <Grid>
+    <Grid Grid.Row="1" Margin="218,0,0,0">
           <Grid.RowDefinitions>
             <RowDefinition Height="*" />
             <RowDefinition Height="60" />
           </Grid.RowDefinitions>
 
-          <!-- Page host. OPAQUE PURE BLACK on purpose.
-               This used to be ZoxContentFill (#00000000, transparent) so the
-               image-mode artwork could show through the gutters. WPF-UI's own
-               NavigationView template paints the content area #4C3A3A3A behind
-               it (gotcha 38), and the window-scope overrides to Transparent do
-               NOT reach that template in this build, so every page sat on a
-               grey film instead of black. Nothing shows through now. -->
+          <!-- Page host. Transparent so pure mode stays true black and image
+               mode lets the artwork show through; Zox has no NavigationView
+               pane behind it any more, so no grey content plate. -->
           <Border Grid.Row="0" x:Name="ContentPanel"
                   Background="Transparent"
                   SnapsToDevicePixels="True"
@@ -313,9 +465,7 @@
               </StackPanel>
             </Grid>
           </Border>
-        </Grid>
-      </ui:NavigationView.ContentOverlay>
-    </ui:NavigationView>
+    </Grid>
 
     <!-- Search results drop under the title-bar box, above the page. -->
     <Border x:Name="SearchResultsPanel" Grid.Row="1" Panel.ZIndex="35"

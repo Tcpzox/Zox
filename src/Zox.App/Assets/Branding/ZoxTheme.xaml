@@ -667,18 +667,18 @@
        text; product UIs (Vercel, Linear) run a tight 20/13 pair instead, which
        is most of what makes the page read calm at a glance. -->
   <Style x:Key="ZoxPageHeading" TargetType="TextBlock">
-    <Setter Property="FontSize" Value="20" />
+    <Setter Property="FontSize" Value="21" />
     <Setter Property="FontWeight" Value="SemiBold" />
     <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
-    <Setter Property="LineHeight" Value="26" />
+    <Setter Property="LineHeight" Value="27" />
   </Style>
 
   <Style x:Key="ZoxPageSubtitle" TargetType="TextBlock">
-    <Setter Property="FontSize" Value="13" />
+    <Setter Property="FontSize" Value="12.5" />
     <Setter Property="FontWeight" Value="Normal" />
     <Setter Property="Foreground" Value="{StaticResource TextTertiary}" />
-    <Setter Property="Margin" Value="0,4,0,0" />
-    <Setter Property="LineHeight" Value="18" />
+    <Setter Property="Margin" Value="0,5,0,0" />
+    <Setter Property="LineHeight" Value="19" />
   </Style>
 
   <Style x:Key="ZoxSectionHeading" TargetType="TextBlock">
@@ -706,7 +706,7 @@
 
   <!-- Captions use tertiary, not quaternary: 11px text needs the contrast. -->
   <Style x:Key="ZoxCaption" TargetType="TextBlock">
-    <Setter Property="FontSize" Value="11.5" />
+    <Setter Property="FontSize" Value="11" />
     <Setter Property="FontWeight" Value="Normal" />
     <Setter Property="Foreground" Value="{StaticResource TextTertiary}" />
     <Setter Property="LineHeight" Value="16" />
@@ -735,19 +735,20 @@
 
   <!-- Row Title: 13px, SemiBold, 100% -->
   <Style x:Key="ZoxRowTitle" TargetType="TextBlock">
-    <Setter Property="FontSize" Value="14" />
+    <Setter Property="FontSize" Value="13.5" />
     <Setter Property="FontWeight" Value="SemiBold" />
     <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
     <Setter Property="TextWrapping" Value="Wrap" />
   </Style>
 
-  <!-- Row Description: 12px, Regular, 64% -->
+  <!-- Row Description: 12px, Regular, quiet. A little more leading than the
+       old 18px so two-line descriptions breathe against the row title. -->
   <Style x:Key="ZoxRowDescription" TargetType="TextBlock">
-    <Setter Property="FontSize" Value="12.5" />
+    <Setter Property="FontSize" Value="12" />
     <Setter Property="FontWeight" Value="Normal" />
     <Setter Property="Foreground" Value="{StaticResource TextTertiary}" />
     <Setter Property="Margin" Value="0,3,0,0" />
-    <Setter Property="LineHeight" Value="18" />
+    <Setter Property="LineHeight" Value="17" />
     <Setter Property="TextWrapping" Value="Wrap" />
   </Style>
 
@@ -755,10 +756,19 @@
        is the label voice of a developer product; 12px secondary competed with
        the row titles it was supposed to sit above. -->
   <Style x:Key="ZoxSectionLabel" TargetType="TextBlock">
-    <Setter Property="FontSize" Value="11" />
+    <Setter Property="FontSize" Value="10.5" />
     <Setter Property="FontWeight" Value="SemiBold" />
     <Setter Property="Foreground" Value="{StaticResource TextTertiary}" />
-    <Setter Property="Margin" Value="0,0,0,8" />
+    <Setter Property="Margin" Value="0,0,0,7" />
+  </Style>
+
+  <!-- Group Label: the named bucket above a run of feature sections on a
+       long page. Monochrome, small and tracked by case, so it sits a clear
+       step above the section labels without adding a second accent colour. -->
+  <Style x:Key="ZoxGroupLabel" TargetType="TextBlock">
+    <Setter Property="FontSize" Value="10.5" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Foreground" Value="{StaticResource TextSecondary}" />
   </Style>
 
   <!-- Status label, not a capsule: RadiusFull now resolves to 6. -->

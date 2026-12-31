@@ -58,4 +58,16 @@ internal static class MouseInput
 
         SendInput(1, [input], Marshal.SizeOf<INPUT>());
     }
+
+    private const uint MOUSEEVENTF_LEFTDOWN = 0x0002;
+    private const uint MOUSEEVENTF_LEFTUP = 0x0004;
+
+    /// <summary>One batched left click (down then up) at the cursor's current position.</summary>
+    public static bool LeftClick()
+    {
+        var inputs = new INPUT[2];
+        inputs[0] = new INPUT { type = INPUT_MOUSE, mi = new MOUSEINPUT { dwFlags = MOUSEEVENTF_LEFTDOWN } };
+        inputs[1] = new INPUT { type = INPUT_MOUSE, mi = new MOUSEINPUT { dwFlags = MOUSEEVENTF_LEFTUP } };
+        return SendInput(2, inputs, Marshal.SizeOf<INPUT>()) == 2;
+    }
 }

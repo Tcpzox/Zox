@@ -28,6 +28,13 @@ public sealed class AppPaths
     public string ListFixFile => Path.Combine(Root, "listfix.json");
     public string OverridesFile => Path.Combine(Root, "overrides.json");
 
+    /// <summary>Unfair presets + per-place auto-apply bindings.</summary>
+    public string UnfairPresetsFile => Path.Combine(Root, "unfair-presets.json");
+
+    /// <summary>Quick Launch pinned places (<c>launch/favourites.json</c>).</summary>
+    public string QuickLaunchDir => Path.Combine(Root, "launch");
+    public string QuickLaunchFile => Path.Combine(QuickLaunchDir, "favourites.json");
+
     /// <summary>When the user last clicked the "Support with ad" link; used
     /// for the 24-hour timer on About and the hub's Donate button.</summary>
     public string SupportAdFile => Path.Combine(Root, "support-ad.json");
@@ -45,6 +52,11 @@ public sealed class AppPaths
     public string CommunityIdentityFile => Path.Combine(CommunityDir, "identity.json");
     /// <summary>Last good board list, shown when the board is offline.</summary>
     public string CommunityCacheFile => Path.Combine(CacheDir, "community.json");
+    /// <summary>Multi-account manager: DPAPI-protected cookies and list.</summary>
+    public string MultiDir => Path.Combine(Root, "multi");
+    public string MultiAccountsFile => Path.Combine(MultiDir, "accounts.json");
+    /// <summary>Native helpers extracted at runtime (the bundled WinDivert DLL/driver).</summary>
+    public string NativeDir => Path.Combine(Root, "native");
     public string LogsDir => Path.Combine(Root, "logs");
 
     /// <summary>
@@ -86,6 +98,9 @@ public sealed class AppPaths
         Directory.CreateDirectory(PresetsDir);
         Directory.CreateDirectory(CacheDir);
         Directory.CreateDirectory(CommunityDir);
+        Directory.CreateDirectory(MultiDir);
+        Directory.CreateDirectory(QuickLaunchDir);
+        Directory.CreateDirectory(NativeDir);
         Directory.CreateDirectory(LogsDir);
     }
 

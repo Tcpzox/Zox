@@ -11,13 +11,13 @@ public sealed partial class GameSession : IDisposable
     /// Pick a target and return it, or null. <paramref name="cursor"/> is in
     /// the same pixel space as the projection, i.e. client-relative.
     /// </summary>
-    public AimTarget? PickTarget(AimOptions options, Vec2 cursor)
+    public AimTarget? PickTarget(AimOptions options, Vec2 cursor, long preferPlayer = 0)
     {
         var view = ViewMatrix;
         var viewport = Viewport;
 
         // Read first so LastPlayerCount/LastPlayersNote are populated even when
-        // the viewport is broken — the aim diagnostic then says whether there
+        // the viewport is broken - the aim diagnostic then says whether there
         // were no players or no view.
         var players = ReadPlayers();
         if (viewport.X <= 1f || viewport.Y <= 1f || !view.IsFinite)
@@ -27,7 +27,7 @@ public sealed partial class GameSession : IDisposable
 
         return AimRules.PickBest(players, options, cursor,
             world => GameMath.WorldToScreen(view, viewport, world, Vec2.Zero, out var s) ? s : null,
-            _localPlayer);
+            _localPlayer, preferPlayer, CameraPosition);
     }
 
     /// <summary>

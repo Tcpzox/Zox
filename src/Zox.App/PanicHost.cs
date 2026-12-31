@@ -11,9 +11,10 @@ namespace Zox.App;
 ///   * stops the re-assert sweeper and drops queued writes,
 ///   * restores every flag baseline captured by InjectionService,
 ///   * switches off every Unfair feature (aimbot, ESP, FOV, movement, noclip,
-///     fly, fullbright, hitbox, infinite jump, freeze, lag switch, proxy,
-///     snap tap, auto clicker, key macro),
-///   * unfreezes the client and cancels any lag-switch burst,
+///     fly, fullbright, hitbox, infinite jump, freeze, lag switch, character
+///     desync, item desync, proxy, snap tap, auto clicker, key macro),
+///   * unfreezes the client, cancels any lag-switch burst and releases the
+///     character-desync packet filter,
 ///   * hides the ESP overlay and restores walk speed / jump / FOV / noclip /
 ///     fullbright / hitbox / infinite jump on the live session.
 ///
@@ -111,7 +112,9 @@ public static class PanicHost
             s.SnapTapEnabled = false;
             s.AutoClickerEnabled = false;
             s.KeyMacroEnabled = false;
+            s.ItemDesyncEnabled = false;
             s.AimbotEnabled = false;
+            s.TriggerbotEnabled = false;
             s.EspEnabled = false;
             s.FovEnabled = false;
             s.FlyEnabled = false;
@@ -123,6 +126,9 @@ public static class PanicHost
             s.InfiniteJumpEnabled = false;
             s.FreezeEnabled = false;
             s.LagSwitchEnabled = false;
+            s.CharacterDesyncEnabled = false;
+            s.FakeLagEnabled = false;
+            s.AutoAfkEnabled = false;
             s.FlagProxyEnabled = false;
             s.ReassertEnabled = false;
 
@@ -142,6 +148,7 @@ public static class PanicHost
             {
                 FreezeHost.Unfreeze();
                 LagSwitchHost.Cancel();
+                CharacterDesyncHost.Release();
                 SnapTapService.Apply(s);
                 AutoClickerService.Apply(s);
                 KeyMacroService.Apply(s);

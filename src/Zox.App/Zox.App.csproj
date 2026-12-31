@@ -22,7 +22,7 @@
          Version + Windows metadata (SINGLE authoritative source).
          Override on the CLI / CI:  -p:Version=1.2.3
          ============================================================ -->
-    <Version>0.1.14</Version>
+    <Version>0.1.15</Version>
     <VersionSuffix Condition="'$(VersionSuffix)' == ''"></VersionSuffix>
     <Product>Zox</Product>
     <Description>Zox Roblox Launcher and FastFlag Manager</Description>
@@ -97,6 +97,20 @@
     <None Include="..\..\branding\zox.ico" Link="Assets\Branding\zox.ico"
           CopyToOutputDirectory="PreserveNewest" />
     <Resource Include="..\..\branding\zox.ico" Link="Assets\Branding\zox.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- WinDivert 2.2.2 (LGPL-3.0-or-later / GPL-2.0 dual, see
+         third_party/windivert/LICENSE). The packet filter behind Character
+         desync. Embedded so the single-file publish carries the pair; at
+         runtime they are extracted to %LOCALAPPDATA%\Zox\native and loaded by
+         absolute path (WinDivert.dll finds WinDivert64.sys beside itself). -->
+    <EmbeddedResource Include="..\..\third_party\windivert\WinDivert.dll"
+                      Link="Native\WinDivert.dll"
+                      LogicalName="Zox.Native.WinDivert.dll" />
+    <EmbeddedResource Include="..\..\third_party\windivert\WinDivert64.sys"
+                      Link="Native\WinDivert64.sys"
+                      LogicalName="Zox.Native.WinDivert64.sys" />
   </ItemGroup>
 
   <ItemGroup>

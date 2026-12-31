@@ -40,7 +40,7 @@ public partial class App : Application
 
     private static void OnWindowLoaded(object sender, RoutedEventArgs e)
     {
-        if (sender is not Window window || window is EspOverlayWindow)
+        if (sender is not Window window || window is EspOverlayWindow or PlayerListWindow)
             return;
 
         window.Closed -= OnWindowClosed;
@@ -78,7 +78,7 @@ public partial class App : Application
     /// </summary>
     private static void OnWindowClosed(object? sender, EventArgs e)
     {
-        if (_closingForGood || sender is EspOverlayWindow)
+        if (_closingForGood || sender is EspOverlayWindow or PlayerListWindow)
             return;
 
         var app = Current;
@@ -87,7 +87,7 @@ public partial class App : Application
 
         foreach (Window window in app.Windows)
         {
-            if (window is EspOverlayWindow)
+            if (window is EspOverlayWindow or PlayerListWindow)
                 continue;
             if (window.IsVisible)
                 return;                 // a real window is still on screen
@@ -95,12 +95,18 @@ public partial class App : Application
 
         _closingForGood = true;
 
-        // Close the overlay for good first: it is the one window that would
-        // otherwise refuse to close and keep the dispatcher alive.
+        // Close the overlay/player list for good first: they are the windows
+        // that would otherwise refuse to close and keep the dispatcher alive.
         TrayIcon.Stop();
         FreezeHost.Stop();
+        ItemDesyncService.Stop();
+        CharacterDesyncHost.Stop();
+        FeatureHotkeyHost.Stop();
+        AutoAfkService.Stop();
+        LaunchSessionHost.Stop();
         PanicHost.Stop();
         CheatHost.Stop();
+        MultiHost.Release();
         app.Shutdown();
     }
 
@@ -123,9 +129,15 @@ public partial class App : Application
 
         TrayIcon.Stop();
         FreezeHost.Stop();
+        ItemDesyncService.Stop();
+        CharacterDesyncHost.Stop();
+        FeatureHotkeyHost.Stop();
+        AutoAfkService.Stop();
+        LaunchSessionHost.Stop();
         PanicHost.Stop();
         CheatHost.Stop();
         LagSwitch.Remove();
+        MultiHost.Release();
         app.Shutdown();
     }
 
@@ -228,6 +240,10 @@ public partial class App : Application
         // cannot connect", so it is cleared before anything is shown.
         LagSwitch.Remove();
 
+        // Multi-instance: hold ROBLOX_singletonMutex from startup when enabled
+        // so every client launched while Zox runs is allowed to coexist.
+        MultiHost.Apply(Settings);
+
         base.OnStartup(e);
 
         // Without a tray icon there would be no way back into a window-less
@@ -286,9 +302,21 @@ public partial class App : Application
             CheatHost.Start();
             FlagProxyHost.Start();
 
-            // The hotkey works with every memory feature off — it is not part
+            // The hotkey works with every memory feature off - it is not part
             // of the cheat worker's loop.
             LagSwitchHost.Start();
+
+            // Item desync is another input poller; character desync + fake lag
+            // share one WinDivert host, also independent of the cheat worker.
+            ItemDesyncService.Start();
+            CharacterDesyncHost.Start();
+
+            // Optional per-feature toggle keys, Auto-AFK, and the log follower
+            // behind auto-rejoin and per-place Unfair presets. All three park
+            // when their features are off.
+            FeatureHotkeyHost.Start();
+            AutoAfkService.Start();
+            LaunchSessionHost.Start();
 
             // Freeze polls its own hotkey, like the lag switch.
             FreezeHost.Start();
@@ -507,7 +535,13 @@ public partial class App : Application
             CheatHost.Stop();
             FlagProxyHost.Stop();
 
-            // Never leave the client blocked after Zox is gone.
+            // Never leave the client blocked or a macro polling after Zox is
+            // gone: release the WinDivert hold and stop the item-desync loop.
+            ItemDesyncService.Stop();
+            CharacterDesyncHost.Stop();
+            FeatureHotkeyHost.Stop();
+            AutoAfkService.Stop();
+            LaunchSessionHost.Stop();
             LagSwitchHost.Stop();
             LagSwitch.Remove();
             Log.Info("app: cleanup complete, shutting down");

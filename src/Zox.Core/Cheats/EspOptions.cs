@@ -20,6 +20,21 @@ public sealed record EspOptions
     public float AimFovRadius { get; init; }
     public bool SkipLocal { get; init; } = true;
 
+    /// <summary>Snaplines start at the centre of the client instead of the bottom edge.</summary>
+    public bool TracersFromCenter { get; init; } = false;
+
+    /// <summary>Corner radar of nearby players.</summary>
+    public bool Radar { get; init; } = false;
+    public int RadarRange { get; init; } = EspRadar.DefaultRange;
+
+    /// <summary>Box colour rule - see <see cref="EspColorRules"/>.</summary>
+    public string ColorRule { get; init; } = EspColorRules.DefaultLabel;
+
+    /// <summary>Name/distance labels for matching BaseParts in Workspace.</summary>
+    public bool Objects { get; init; } = false;
+    public string ObjectFilter { get; init; } = "";
+    public int ObjectMaxDistance { get; init; } = 500;
+
     /// <summary>Team checking is deliberately absent: the reference reads a
     /// team reference from the character at +28, which is a per-build offset
     /// with no name in the offset dump, so it cannot be kept honest here.</summary>

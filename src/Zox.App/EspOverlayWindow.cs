@@ -30,13 +30,8 @@ public sealed class EspOverlayWindow : Window
     // unreadable-text fix uses: contrast without changing the colour.
     private static readonly Pen BoxOutlinePen = Freeze(new Pen(
         new SolidColorBrush(Color.FromArgb(150, 0, 0, 0)), 2.8));
-    private static readonly Pen BoxPen = Freeze(new Pen(AccentBrush, 1.4));
-    private static readonly Brush ChamsFill = Freeze(new SolidColorBrush(
-        Color.FromArgb(40, AccentColor.R, AccentColor.G, AccentColor.B)));
     private static readonly Pen SkeletonPen = Freeze(new Pen(
         new SolidColorBrush(Color.FromArgb(210, 255, 255, 255)), 1));
-    private static readonly Pen TracerPen = Freeze(new Pen(
-        new SolidColorBrush(Color.FromArgb(120, 0x6A, 0xA6, 0xFF)), 1));
     private static readonly Brush ShadowBrush = Freeze(new SolidColorBrush(
         Color.FromArgb(120, 0, 0, 0)));
     private static readonly Brush HealthBack = Freeze(new SolidColorBrush(
@@ -49,6 +44,18 @@ public sealed class EspOverlayWindow : Window
         Color.FromRgb(0xF2, 0x5F, 0x5F)));
     private static readonly Brush TextBrush = Freeze(new SolidColorBrush(
         Color.FromRgb(0xF4, 0xF4, 0xF5)));
+
+    // Radar palette: one quiet plate, a hairline edge, a faint inner ring.
+    private static readonly Brush RadarPlate = Freeze(new SolidColorBrush(
+        Color.FromArgb(0xB8, 0x0A, 0x0A, 0x0C)));
+    private static readonly Pen RadarBorder = Freeze(new Pen(
+        new SolidColorBrush(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF)), 1));
+    private static readonly Pen RadarRing = Freeze(new Pen(
+        new SolidColorBrush(Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF)), 1));
+
+    // One cached brush/pen set per RGB colour the colour rules can produce.
+    private sealed record PlayerStyle(Brush Fill, Pen Pen, Pen Tracer, Brush Dot);
+    private static readonly Dictionary<int, PlayerStyle> StyleCache = new();
 
     private readonly DrawingVisual _visual = new();
     private bool _allowClose;
@@ -110,8 +117,8 @@ public sealed class EspOverlayWindow : Window
     ///
     /// <paramref name="rect"/> is in physical pixels; WPF positions windows and
     /// draws in device-independent units, so every coordinate is divided by the
-    /// window's DPI scale here — otherwise a 125 % display draws every box a
-    /// quarter of its size in the wrong place.
+    /// window's DPI scale here - otherwise at 125 % every box draws a quarter
+    /// of its size in the wrong place.
     /// </summary>
     public void UpdateFrame(EspFrame frame, Vec2 cursor, Rect rect)
     {
@@ -135,8 +142,7 @@ public sealed class EspOverlayWindow : Window
 
         // Plain assignments: a dependency property whose value did not change
         // does not raise its changed callback, so WPF already skips the
-        // reposition when the geometry is stable. A hand-written equality guard
-        // here was duplicating that and earned nothing.
+        // reposition when the geometry is stable.
         Left = rect.X / sx;
         Top = rect.Y / sy;
         Width = rect.Width / sx;
@@ -144,7 +150,7 @@ public sealed class EspOverlayWindow : Window
 
         LogPlacement(rect, sx, sy);
 
-        Render(frame, cursor, sx, sy, dpi.PixelsPerDip);
+        Render(frame, cursor, sx, sy, rect.Width / sx, rect.Height / sy, dpi.PixelsPerDip);
     }
 
     // The overlay is placed in device-independent units over a client rectangle
@@ -166,13 +172,11 @@ public sealed class EspOverlayWindow : Window
     }
 
     private void Render(EspFrame frame, Vec2 cursor, double sx, double sy,
-        double pixelsPerDip)
+        double dipWidth, double dipHeight, double pixelsPerDip)
     {
         using DrawingContext dc = _visual.RenderOpen();
 
-        // The Unfair page's switches decide what is painted. Without this the
-        // frame's options were built and then ignored, so every element drew
-        // whether it was switched on or not — the "saved and did nothing" bug.
+        // The Unfair page's switches decide what is painted.
         var style = frame.Options;
 
         foreach (var player in frame.Players)
@@ -190,7 +194,7 @@ public sealed class EspOverlayWindow : Window
             double h = player.BoxH / sy;
 
             // Guards: a 1-pixel box is noise, and an explosion means a teleport
-            // or a camera-plane glitch — either way, not something to paint.
+            // or a camera-plane glitch - either way, not something to paint.
             if (w < 4) { x -= (4 - w) / 2; w = 4; }
             if (h < 4) { y -= (4 - h) / 2; h = 4; }
             if (!double.IsFinite(x) || !double.IsFinite(y) ||
@@ -198,7 +202,11 @@ public sealed class EspOverlayWindow : Window
                 w > 5000 || h > 5000)
                 continue;
 
-            var pen = BoxPen;
+            float healthFraction = player.MaxHealth > 0f
+                ? Math.Clamp(player.Health / player.MaxHealth, 0f, 1f)
+                : 1f;
+            var (r, g, b) = EspColorRules.Resolve(style.ColorRule, healthFraction, (float)alpha);
+            PlayerStyle colors = GetStyle(r, g, b);
 
             if (style.Chams && player.PartHulls.Count > 0)
             {
@@ -208,29 +216,30 @@ public sealed class EspOverlayWindow : Window
                         continue;
 
                     var geometry = BuildPolygon(hull, sx, sy);
-                    dc.DrawGeometry(ChamsFill, null, geometry);
-                    dc.DrawGeometry(null, pen, geometry);
+                    dc.DrawGeometry(colors.Fill, null, geometry);
+                    dc.DrawGeometry(null, colors.Pen, geometry);
                 }
             }
 
             if (style.Tracers)
             {
-                // From the bottom of the client to the target's head: the
-                // overlay is client-sized, so its own bottom edge is the screen
-                // edge. A head that is off-screen falls back to the box.
-                var fromPoint = new Point(frame.Viewport.X / 2 / sx,
-                    frame.Viewport.Y / sy);
+                // From the bottom of the client (or its centre) to the target's
+                // head: the overlay is client-sized, so its own edges are the
+                // screen edges. A head off-screen falls back to the box.
+                var fromPoint = style.TracersFromCenter
+                    ? new Point(dipWidth / 2, dipHeight / 2)
+                    : new Point(frame.Viewport.X / 2 / sx, dipHeight);
                 var toPoint = player.Head.IsFinite
                     ? new Point(player.Head.X / sx, player.Head.Y / sy)
                     : new Point(x + w / 2, y);
-                dc.DrawLine(TracerPen, fromPoint, toPoint);
+                dc.DrawLine(colors.Tracer, fromPoint, toPoint);
             }
 
             if (style.Skeleton)
             {
                 foreach (var (from, to) in player.Skeleton)
                 {
-                    dc.DrawLine(pen: SkeletonPen,
+                    dc.DrawLine(SkeletonPen,
                         new Point(from.X / sx, from.Y / sy),
                         new Point(to.X / sx, to.Y / sy));
                 }
@@ -240,18 +249,17 @@ public sealed class EspOverlayWindow : Window
             {
                 var box = new Rect(x, y, w, h);
                 dc.DrawRectangle(null, BoxOutlinePen, box);
-                dc.DrawRectangle(null, BoxPen, box);
+                dc.DrawRectangle(null, colors.Pen, box);
             }
 
             if (style.Health && player.Health > 0)
             {
-                double ratio = Math.Clamp(player.Health / Math.Max(1f, player.MaxHealth), 0f, 1f);
-                double barHeight = Math.Max(h * ratio, 1);
+                double barHeight = Math.Max(h * healthFraction, 1);
                 var barRect = new Rect(x - 5, y + (h - barHeight), 3, barHeight);
 
                 dc.DrawRectangle(HealthBack, null, new Rect(x - 5, y, 3, h));
                 dc.DrawRectangle(
-                    ratio > 0.5 ? HealthHigh : ratio > 0.25 ? HealthMid : HealthLow,
+                    healthFraction > 0.5f ? HealthHigh : healthFraction > 0.25f ? HealthMid : HealthLow,
                     null, barRect);
             }
 
@@ -278,12 +286,98 @@ public sealed class EspOverlayWindow : Window
             }
         }
 
+        // Optional object labels: a dot and "Name 12m" at the projected part.
+        if (style.Objects && frame.Objects.Count > 0)
+        {
+            var objectText = new Typeface("Segoe UI");
+            foreach (var item in frame.Objects)
+            {
+                double ox = item.Screen.X / sx;
+                double oy = item.Screen.Y / sy;
+                if (!double.IsFinite(ox) || !double.IsFinite(oy))
+                    continue;
+                if (ox < -20 || oy < -20 || ox > dipWidth + 20 || oy > dipHeight + 20)
+                    continue;
+
+                dc.DrawRectangle(AccentBrush, null, new Rect(ox - 2, oy - 2, 4, 4));
+
+                string text = $"{item.Name} {Math.Round(item.Distance)}m";
+                var label = new FormattedText(text, CultureInfo.InvariantCulture,
+                    FlowDirection.LeftToRight, objectText, 10, TextBrush, pixelsPerDip);
+                dc.DrawRectangle(ShadowBrush, null,
+                    new Rect(ox + 5, oy - label.Height / 2, label.Width, label.Height));
+                dc.DrawText(label, new Point(ox + 5, oy - label.Height / 2));
+            }
+        }
+
+        if (style.Radar && frame.CameraPosition.IsFinite)
+            DrawRadar(dc, frame, style, sx, sy, pixelsPerDip);
+
         if (style.ShowAimFov && frame.AimFovRadius > 0 && cursor.IsFinite && cursor.X >= 0)
         {
             var center = new Point(cursor.X / sx, cursor.Y / sy);
             double radius = frame.AimFovRadius / sx;
             dc.DrawEllipse(null, AccentPen, center, radius, radius);
         }
+    }
+
+    private static void DrawRadar(DrawingContext dc, EspFrame frame, EspOptions style,
+        double sx, double sy, double pixelsPerDip)
+    {
+        const double size = 116;
+        const double margin = 14;
+        double left = Math.Max(margin, frame.Viewport.X / sx - size - margin);
+        double top = margin;
+        var plate = new Rect(left, top, size, size);
+        dc.DrawRoundedRectangle(RadarPlate, RadarBorder, plate, 8, 8);
+
+        double cx = left + size / 2;
+        double cy = top + size / 2;
+        double radius = size / 2 - 8;
+        dc.DrawEllipse(null, RadarRing, new Point(cx, cy), radius, radius);
+
+        float range = EspRadar.ClampRange(style.RadarRange);
+        foreach (var player in frame.Players)
+        {
+            if (player.World.IsZero || !player.World.IsFinite)
+                continue;
+            var (ox, oy) = EspRadar.Offset(player.World, frame.CameraPosition, frame.CameraYaw, range);
+            if (ox == 0f && oy == 0f)
+                continue;
+
+            float healthFraction = player.MaxHealth > 0f
+                ? Math.Clamp(player.Health / player.MaxHealth, 0f, 1f)
+                : 1f;
+            var (r, g, b) = EspColorRules.Resolve(style.ColorRule, healthFraction, player.Alpha);
+            PlayerStyle colors = GetStyle(r, g, b);
+            dc.DrawEllipse(colors.Dot, null,
+                new Point(cx + ox * radius, cy + oy * radius), 2.6, 2.6);
+        }
+
+        // Self at the centre.
+        dc.DrawEllipse(AccentBrush, null, new Point(cx, cy), 2.2, 2.2);
+
+        var rangeText = new FormattedText($"{Math.Round(range)}m",
+            CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface("Segoe UI"),
+            9, TextBrush, pixelsPerDip);
+        dc.DrawText(rangeText, new Point(left + 7, top + size - rangeText.Height - 4));
+    }
+
+    private static PlayerStyle GetStyle(byte r, byte g, byte b)
+    {
+        int key = (r << 16) | (g << 8) | b;
+        if (StyleCache.TryGetValue(key, out PlayerStyle? cached))
+            return cached;
+
+        var color = Color.FromRgb(r, g, b);
+        var solid = Freeze(new SolidColorBrush(color));
+        var style = new PlayerStyle(
+            Fill: Freeze(new SolidColorBrush(Color.FromArgb(40, r, g, b))),
+            Pen: Freeze(new Pen(solid, 1.4)),
+            Tracer: Freeze(new Pen(Freeze(new SolidColorBrush(Color.FromArgb(120, r, g, b))), 1)),
+            Dot: solid);
+        StyleCache[key] = style;
+        return style;
     }
 
     private static StreamGeometry BuildPolygon(IReadOnlyList<Vec2> points,

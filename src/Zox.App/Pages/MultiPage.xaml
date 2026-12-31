@@ -1,0 +1,286 @@
+<UserControl x:Class="Zox.App.Pages.MultiPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
+
+  <Grid Margin="{StaticResource PageMargin}">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="*" />
+      <RowDefinition Height="Auto" />
+    </Grid.RowDefinitions>
+
+    <!-- Header -->
+    <Grid Grid.Row="0">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*" />
+        <ColumnDefinition Width="Auto" />
+      </Grid.ColumnDefinitions>
+      <StackPanel Grid.Column="0">
+        <TextBlock Style="{StaticResource ZoxPageHeading}" Text="Multi" />
+        <TextBlock Style="{StaticResource ZoxPageSubtitle}"
+                   Text="Save several Roblox accounts and launch them into the same place at once." />
+      </StackPanel>
+      <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+        <ui:Button Content="Add account" VerticalAlignment="Center"
+                   Style="{StaticResource ZoxButtonPrimary}"
+                   Click="OnAddAccount" Height="36" MinWidth="120" />
+      </StackPanel>
+    </Grid>
+
+    <ScrollViewer Grid.Row="1" Margin="0,24,0,0" Padding="0,0,8,24"
+                  VerticalScrollBarVisibility="Auto">
+      <StackPanel>
+
+        <!-- Launch card -->
+        <Border Style="{StaticResource ZoxCard}" Margin="0,0,0,16">
+          <StackPanel Margin="20,16">
+            <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Launch accounts" />
+            <TextBlock Style="{StaticResource ZoxRowDescription}" TextWrapping="Wrap"
+                       Text="Paste a Place ID or any roblox.com/games/… link. Tick the accounts below, then launch them into the same server." />
+
+            <Grid Margin="0,14,0,0">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="160" />
+                <ColumnDefinition Width="76" />
+                <ColumnDefinition Width="116" />
+              </Grid.ColumnDefinitions>
+
+              <StackPanel Grid.Column="0" Margin="0,0,12,0">
+                <TextBlock Text="Place ID or game link" FontSize="11.5" FontWeight="SemiBold"
+                           Foreground="{StaticResource TextSecondary}" Margin="0,0,0,5" />
+                <Grid>
+                  <TextBlock x:Name="TargetHintPlaceholder" Text="e.g. 1818 or https://www.roblox.com/games/1818/…"
+                             Margin="13,0,10,0" VerticalAlignment="Center" IsHitTestVisible="False"
+                             Style="{StaticResource ZoxCaption}" />
+                  <TextBox x:Name="TargetBox" Height="36" Padding="12,7" FontSize="13"
+                           Style="{StaticResource ZoxTextBox}"
+                           Foreground="{StaticResource TextPrimary}"
+                           CaretBrush="{StaticResource TextPrimary}"
+                           TextChanged="OnTargetChanged"
+                           LostKeyboardFocus="OnTargetLostFocus"
+                           ToolTip="Place ID, game URL, or private server link" />
+                </Grid>
+              </StackPanel>
+
+              <StackPanel Grid.Column="1" Margin="0,0,12,0">
+                <TextBlock Text="Job ID (optional)" FontSize="11.5" FontWeight="SemiBold"
+                           Foreground="{StaticResource TextSecondary}" Margin="0,0,0,5" />
+                <TextBox x:Name="JobBox" Height="36" Padding="12,7" FontSize="13"
+                         Style="{StaticResource ZoxTextBox}"
+                         Foreground="{StaticResource TextPrimary}"
+                         CaretBrush="{StaticResource TextPrimary}"
+                         TextChanged="OnJobChanged"
+                         LostKeyboardFocus="OnJobLostFocus"
+                         ToolTip="Send every account to one specific server" />
+              </StackPanel>
+
+              <StackPanel Grid.Column="2" Margin="0,0,12,0">
+                <TextBlock Text="Delay (s)" FontSize="11.5" FontWeight="SemiBold"
+                           Foreground="{StaticResource TextSecondary}" Margin="0,0,0,5" />
+                <TextBox x:Name="DelayBox" Height="36" Padding="12,7" FontSize="13"
+                         Style="{StaticResource ZoxTextBox}"
+                         Foreground="{StaticResource TextPrimary}"
+                         CaretBrush="{StaticResource TextPrimary}"
+                         LostKeyboardFocus="OnDelayLostFocus"
+                         ToolTip="Seconds between account launches (0-60)" />
+              </StackPanel>
+
+              <StackPanel Grid.Column="3">
+                <TextBlock Text="RAM target (MB)" FontSize="11.5" FontWeight="SemiBold"
+                           Foreground="{StaticResource TextSecondary}" Margin="0,0,0,5" />
+                <TextBox x:Name="RamTargetBox" Height="36" Padding="12,7" FontSize="13"
+                         Style="{StaticResource ZoxTextBox}"
+                         Foreground="{StaticResource TextPrimary}"
+                         CaretBrush="{StaticResource TextPrimary}"
+                         LostKeyboardFocus="OnRamTargetLostFocus"
+                         ToolTip="Soft working-set target per alt client in MB (0 = off). Idle pages are pushed to standby; a live game still needs real memory." />
+              </StackPanel>
+            </Grid>
+
+            <Grid Margin="0,14,0,0">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+
+              <StackPanel Grid.Column="0" Margin="0,0,12,0">
+                <TextBlock Text="Join a server one account is already in" FontSize="11.5" FontWeight="SemiBold"
+                           Foreground="{StaticResource TextSecondary}" Margin="0,0,0,5" />
+                <ComboBox x:Name="DetectedClientBox"
+                          Style="{StaticResource ZoxComboBox}"
+                          DisplayMemberPath="Label"
+                          SelectionChanged="OnDetectedClientChanged"
+                          MaxDropDownHeight="240"
+                          ToolTip="Roblox clients currently connected to a server" />
+              </StackPanel>
+
+              <ui:Button x:Name="RefreshDetectedButton" Grid.Column="1" Content="Refresh"
+                         VerticalAlignment="Bottom" Margin="0,0,8,0"
+                         Style="{StaticResource ZoxButtonSecondary}"
+                         Click="OnRefreshRunningClients" Height="36" MinWidth="84"
+                         ToolTip="Rescan running Roblox clients and their logs" />
+              <ui:Button x:Name="UseDetectedButton" Grid.Column="2" Content="Use server"
+                         VerticalAlignment="Bottom" Margin="0,0,8,0"
+                         Style="{StaticResource ZoxButtonSecondary}"
+                         Click="OnUseDetectedServer" Height="36" MinWidth="96"
+                         ToolTip="Copy the selected client's Place ID and Job ID into the target" />
+              <ui:Button x:Name="TrimRunningButton" Grid.Column="3" Content="Trim running"
+                         VerticalAlignment="Bottom"
+                         Style="{StaticResource ZoxButtonSecondary}"
+                         Click="OnTrimRunningClients" Height="36" MinWidth="108"
+                         ToolTip="Apply the RAM target to every running Roblox client now (idle pages only)" />
+            </Grid>
+
+            <TextBlock x:Name="DetectedHintText" Margin="0,8,0,0"
+                       Style="{StaticResource ZoxCaption}" TextWrapping="Wrap"
+                       Text="Detecting running Roblox clients…" />
+            <TextBlock x:Name="RamSummaryText" Margin="0,3,0,0"
+                       Style="{StaticResource ZoxCaption}" TextWrapping="Wrap"
+                       Text="" />
+
+            <Grid Margin="0,14,0,0">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <TextBlock x:Name="TargetSummary" Grid.Column="0" VerticalAlignment="Center"
+                         TextWrapping="Wrap" Style="{StaticResource ZoxCaption}"
+                         Text="Enter a Place ID or link." />
+              <ui:Button x:Name="StopButton" Grid.Column="1" Content="Stop"
+                         Margin="0,0,10,0" Visibility="Collapsed"
+                         Style="{StaticResource ZoxButtonSecondary}"
+                         Click="OnStopLaunch" Height="36" MinWidth="80" />
+              <ui:Button x:Name="LaunchButton" Grid.Column="2" Content="Launch selected"
+                         Style="{StaticResource ZoxButtonPrimary}"
+                         Click="OnLaunchSelected" Height="36" MinWidth="160" />
+            </Grid>
+          </StackPanel>
+        </Border>
+
+        <!-- Accounts card -->
+        <Border Style="{StaticResource ZoxCard}" Margin="0,0,0,16">
+          <StackPanel>
+            <Border Margin="20,14,20,0" Padding="0,0,0,14" BorderThickness="0,0,0,1"
+                    BorderBrush="{StaticResource CardBorder}">
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="Auto" />
+                  <ColumnDefinition Width="Auto" />
+                  <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0" Style="{StaticResource ZoxSectionLabel}"
+                           Text="Accounts" VerticalAlignment="Center" />
+                <TextBlock x:Name="ListCountText" Grid.Column="1" Margin="0,0,12,0"
+                           Style="{StaticResource ZoxSectionLabel}" VerticalAlignment="Center" />
+                <ui:Button x:Name="SelectAllButton" Grid.Column="2" Content="Select all"
+                           Margin="0,0,8,0"
+                           Style="{StaticResource ZoxButtonGhost}"
+                           Click="OnToggleSelectAll" Height="32" MinWidth="80" />
+                <ui:Button Grid.Column="3" Content="Import cookies"
+                           Style="{StaticResource ZoxButtonSecondary}"
+                           Click="OnImportCookies" Height="32" MinWidth="112" />
+              </Grid>
+            </Border>
+
+            <ScrollViewer MaxHeight="420" VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled">
+              <ItemsControl x:Name="AccountList" Background="Transparent" Margin="0,0,0,4">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Grid Margin="20,10">
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                      </Grid.ColumnDefinitions>
+
+                      <CheckBox Grid.Column="0" Margin="0,0,12,0" VerticalAlignment="Center"
+                                Style="{StaticResource ZoxGridCheck}"
+                                IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                ToolTip="Include this account in Launch selected" />
+
+                      <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Title}" FontSize="13.5" FontWeight="SemiBold"
+                                   Foreground="{StaticResource TextPrimary}"
+                                   TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{Binding Detail}" FontSize="11.5" Margin="0,2,0,0"
+                                   Foreground="{StaticResource TextTertiary}"
+                                   TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{Binding Status}" FontSize="11.5" Margin="0,2,0,0"
+                                   Foreground="{Binding StatusBrush}"
+                                   TextWrapping="Wrap" />
+                      </StackPanel>
+
+                      <ui:Button Grid.Column="2" Content="Launch" Margin="10,0,0,0"
+                                 VerticalAlignment="Center" Tag="{Binding}"
+                                 Style="{StaticResource ZoxButtonSecondary}"
+                                 Click="OnLaunchRow" Height="32" MinWidth="72"
+                                 ToolTip="Launch this account now" />
+                      <ui:Button Grid.Column="3" Content="Edit" Margin="8,0,0,0"
+                                 VerticalAlignment="Center" Tag="{Binding}"
+                                 Style="{StaticResource ZoxButtonSecondary}"
+                                 Click="OnEditRow" Height="32" MinWidth="64" />
+                      <ui:Button Grid.Column="4" Content="Delete" Margin="8,0,0,0"
+                                 VerticalAlignment="Center" Tag="{Binding}"
+                                 Style="{StaticResource ZoxButtonDanger}"
+                                 Click="OnDeleteRow" Height="32" MinWidth="72" />
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+
+            <!-- Empty state -->
+            <StackPanel x:Name="EmptyState" Margin="24,32,24,36">
+              <ui:SymbolIcon Symbol="PeopleTeam32" FontSize="32" HorizontalAlignment="Center"
+                             Foreground="{StaticResource TextTertiary}" />
+              <TextBlock Text="No accounts saved yet" FontSize="18" FontWeight="SemiBold"
+                         HorizontalAlignment="Center" Foreground="{StaticResource TextPrimary}"
+                         Margin="0,16,0,0" />
+              <TextBlock MaxWidth="420" TextAlignment="Center" TextWrapping="Wrap"
+                         Style="{StaticResource ZoxRowDescription}"
+                         Text="Add an account with its Roblox cookie, or import a list of cookies. Cookies are encrypted with Windows DPAPI on this PC." />
+            </StackPanel>
+          </StackPanel>
+        </Border>
+
+        <!-- Multi-instance card -->
+        <Border Style="{StaticResource ZoxCard}" Margin="0,0,0,16">
+          <Grid Margin="20,16">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Grid.Column="0" Margin="0,0,18,0">
+              <TextBlock Style="{StaticResource ZoxRowTitle}" Text="Multi-instance" />
+              <TextBlock Style="{StaticResource ZoxRowDescription}" TextWrapping="Wrap"
+                         Text="Zox holds Roblox's single-instance lock while this is on and unlocks every running client before a Multi launch, so each account gets its own window." />
+              <TextBlock x:Name="MultiStateText" Margin="0,8,0,0" TextWrapping="Wrap"
+                         Style="{StaticResource ZoxCaption}" Text="" />
+              <ui:ToggleSwitch x:Name="MultiToggle" Margin="0,10,0,0"
+                               Content="Enable multi-instance"
+                               Checked="OnMultiToggled" Unchecked="OnMultiToggled"
+                               ToolTip="Hold ROBLOX_singletonMutex while Zox runs" />
+            </StackPanel>
+            <ui:Button Grid.Column="1" Content="Close all Roblox" VerticalAlignment="Center"
+                       Style="{StaticResource ZoxButtonSecondary}"
+                       Click="OnCloseAllRoblox" Height="36" MinWidth="130"
+                       ToolTip="End every running Roblox client" />
+          </Grid>
+        </Border>
+
+      </StackPanel>
+    </ScrollViewer>
+
+    <TextBlock x:Name="PageStatusText" Grid.Row="2" Margin="0,16,0,0"
+               TextWrapping="Wrap" Style="{StaticResource ZoxCaption}" />
+  </Grid>
+</UserControl>

@@ -38,6 +38,30 @@ public sealed partial class ZoxSettings
     /// <summary>Show the notification-area icon while Zox runs.</summary>
     public bool TrayIconEnabled { get; set; } = true;
 
+    // ---- multi account --------------------------------------------------
+    /// <summary>
+    /// Hold ROBLOX_singletonMutex while Zox runs and release every client's
+    /// ROBLOX_singletonEvent before a Multi launch, so several clients can
+    /// run at once. On by default: the Multi tab's launches depend on it.
+    /// </summary>
+    public bool MultiInstanceEnabled { get; set; } = true;
+
+    /// <summary>Seconds between account launches on the Multi tab (0..60).</summary>
+    public int MultiLaunchDelaySeconds { get; set; } = 8;
+
+    /// <summary>Last Place ID or game link typed on the Multi tab.</summary>
+    public string MultiLastTarget { get; set; } = "";
+
+    /// <summary>Last Job ID typed or copied from a running client on the Multi tab.</summary>
+    public string MultiLastJobId { get; set; } = "";
+
+    /// <summary>
+    /// Soft working-set target in MiB for clients launched from the Multi tab
+    /// (0 = off). A background trimmer pages idle memory out when the client
+    /// sits above the number; it is not a hard commit cap.
+    /// </summary>
+    public int MultiRamTargetMb { get; set; } = 0;
+
     // ---- performance ---------------------------------------------------
     //
     // FPS cap via GlobalBasicSettings_13.xml (the file Roblox actually reads).
@@ -186,6 +210,20 @@ public sealed partial class ZoxSettings
     /// <summary>How often one press starts, in milliseconds.</summary>
     public int KeyMacroIntervalMs { get; set; } = Input.KeyMacro.DefaultIntervalMs;
 
+    // ---- item desync -----------------------------------------------------
+
+    /// <summary>ARMED: hold the hotkey with Roblox focused to rapidly tap the
+    /// selected hotbar slot so the client and server disagree about the held
+    /// item. A pure input macro - no memory or network writes.</summary>
+    public bool ItemDesyncEnabled { get; set; } = false;
+
+    /// <summary>Virtual-key code of the item desync hotkey. F5 unless changed;
+    /// 0 means no hotkey is bound.</summary>
+    public int ItemDesyncHotkey { get; set; } = Input.ItemDesync.DefaultHotkey;
+
+    /// <summary>Hotbar slot whose number key is tapped while held, 0-9. 5 by default.</summary>
+    public int ItemDesyncSlot { get; set; } = Input.ItemDesync.DefaultSlot;
+
     // ---- freeze -----------------------------------------------------------
 
     /// <summary>ARMED: the hotkey freezes and unfreezes the client. Nothing is
@@ -253,6 +291,38 @@ public sealed partial class ZoxSettings
     /// again" behaviour, and does nothing when hard lock itself is off.</summary>
     public bool AimbotAutoSwitch { get; set; } = false;
 
+    // ---- target filters ----------------------------------------------------
+
+    /// <summary>Comma-separated player name fragments the aimbot and triggerbot
+    /// never pick (case-insensitive). Empty means no name filter.</summary>
+    public string TargetIgnoreNames { get; set; } = "";
+
+    /// <summary>Studs from the camera; 0 means no distance limit. Applies to
+    /// both the aimbot and the triggerbot.</summary>
+    public int TargetMaxDistance { get; set; } = 0;
+
+    // ---- triggerbot -------------------------------------------------------
+
+    /// <summary>Click the left mouse button while a player is under the
+    /// crosshair (inside <see cref="TriggerbotRadius"/>). External input only:
+    /// same player read as the aimbot, then SendInput.</summary>
+    public bool TriggerbotEnabled { get; set; } = false;
+
+    /// <summary>F2 unless changed; 0 means no hotkey.</summary>
+    public int TriggerbotHotkey { get; set; } = Cheats.Triggerbot.DefaultHotkey;
+
+    /// <summary>"Hold the key" or "Press to toggle" - <see cref="Input.HotkeyModes"/>.</summary>
+    public string TriggerbotMode { get; set; } = Input.HotkeyModes.Hold;
+
+    /// <summary>Which part of the target is checked against the cursor.</summary>
+    public string TriggerbotPart { get; set; } = Cheats.AimParts.Head;
+
+    /// <summary>Pixel radius around the cursor, 0-100.</summary>
+    public float TriggerbotRadius { get; set; } = Cheats.Triggerbot.DefaultRadius;
+
+    /// <summary>Minimum time between clicks, 50-1000 ms.</summary>
+    public int TriggerbotCooldownMs { get; set; } = Cheats.Triggerbot.DefaultCooldownMs;
+
     // ---- esp -------------------------------------------------------------
 
     public bool EspEnabled { get; set; } = false;
@@ -269,6 +339,38 @@ public sealed partial class ZoxSettings
 
     /// <summary>Overlay redraw rate. 60 is plenty; higher only costs CPU.</summary>
     public int EspFps { get; set; } = 60;
+
+    /// <summary>Draw tracers from the centre of the client instead of the bottom edge.</summary>
+    public bool EspTracersFromCenter { get; set; } = false;
+
+    /// <summary>Small corner radar of nearby players rotated with the camera.</summary>
+    public bool EspRadar { get; set; } = false;
+    public int EspRadarRange { get; set; } = Cheats.EspRadar.DefaultRange;
+
+    /// <summary>Colour rule for player boxes: see <see cref="Cheats.EspColorRules"/>.</summary>
+    public string EspColorRule { get; set; } = Cheats.EspColorRules.DefaultLabel;
+
+    /// <summary>Name/distance labels for matching BaseParts in Workspace.</summary>
+    public bool EspObjects { get; set; } = false;
+
+    /// <summary>Comma-separated name fragments the object scan looks for. Empty = scan skipped.</summary>
+    public string EspObjectFilter { get; set; } = "";
+    public int EspObjectMaxDistance { get; set; } = 500;
+
+    /// <summary>Compact clickable list of other players (name, distance, health).</summary>
+    public bool EspPlayerList { get; set; } = false;
+
+    // Optional per-feature toggle hotkeys (0 = none). Pressed with Roblox
+    // focused they flip the feature's own switch; FeatureHotkeyHost owns them.
+    public int EspHotkey { get; set; } = 0;
+    public int FovHotkey { get; set; } = 0;
+    public int NoclipHotkey { get; set; } = 0;
+    public int FlyHotkey { get; set; } = 0;
+    public int WalkSpeedHotkey { get; set; } = 0;
+    public int JumpPowerHotkey { get; set; } = 0;
+    public int FullbrightHotkey { get; set; } = 0;
+    public int HitboxHotkey { get; set; } = 0;
+    public int InfJumpHotkey { get; set; } = 0;
 
     // ---- camera ----------------------------------------------------------
 
@@ -338,6 +440,53 @@ public sealed partial class ZoxSettings
     /// <summary>Virtual-key code that starts (or ends early) a lag burst while
     /// playing. F8 by default; 0 means no hotkey.</summary>
     public int LagSwitchHotkey { get; set; } = 0x77;
+
+    /// <summary>
+    /// Holds the local player's server position while the character keeps
+    /// moving locally. Implemented with the bundled WinDivert driver: outbound
+    /// movement payloads are dropped while small keep-alive packets pass, with
+    /// a brief all-pass pulse on an interval so the session survives. The
+    /// handle is closed when this goes off, the panic key fires, Roblox exits
+    /// or Zox shuts down - no Windows Firewall rule is involved.
+    /// </summary>
+    public bool CharacterDesyncEnabled { get; set; } = false;
+
+    /// <summary>F4 by default; 0 means no hotkey. Hold or toggle per
+    /// <see cref="CharacterDesyncMode"/>.</summary>
+    public int CharacterDesyncHotkey { get; set; } = 0x73;
+    public string CharacterDesyncMode { get; set; } = Input.HotkeyModes.Toggle;
+
+    /// <summary>Fake lag / ping spike: while active, every outbound Roblox UDP
+    /// packet is held for <see cref="FakeLagDelayMs"/> ms and then sent in
+    /// order through the same WinDivert engine as character desync. Needs
+    /// administrator, like character desync.</summary>
+    public bool FakeLagEnabled { get; set; } = false;
+    public int FakeLagHotkey { get; set; } = Zox.Core.Network.FakeLag.DefaultHotkey;
+    public string FakeLagMode { get; set; } = Input.HotkeyModes.Toggle;
+    /// <summary>50-500 ms.</summary>
+    public int FakeLagDelayMs { get; set; } = Zox.Core.Network.FakeLag.DefaultDelayMs;
+
+    // ---- idle / auto-afk ---------------------------------------------------
+
+    /// <summary>Nudge the mouse a couple of pixels every interval while Roblox
+    /// is focused so AFK kickers do not drop the session. Pure input.</summary>
+    public bool AutoAfkEnabled { get; set; } = false;
+    /// <summary>Seconds between nudges, 30-3600.</summary>
+    public int AutoAfkIntervalSeconds { get; set; } = 300;
+
+    // ---- unfair presets ------------------------------------------------------
+
+    /// <summary>Apply a saved Unfair preset automatically when a place it is
+    /// bound to is joined. Off by default.</summary>
+    public bool UnfairPresetAutoApply { get; set; } = false;
+
+    // ---- quick launch / rejoin ------------------------------------------------
+
+    /// <summary>Relaunch the last place and server when Roblox's log reports a
+    /// disconnect, if the client is still running at the menu.</summary>
+    public bool AutoRejoinEnabled { get; set; } = false;
+    /// <summary>Seconds to wait after the disconnect before relaunching, 1-30.</summary>
+    public int AutoRejoinDelaySeconds { get; set; } = 3;
 
     // ---- community board ------------------------------------------------
 

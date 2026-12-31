@@ -42,6 +42,10 @@ public sealed class PlayerSnapshot
 /// </summary>
 public sealed class EspPlayer
 {
+    /// <summary>The Player instance address - the same key the player list and
+    /// the aimbot's priority target use.</summary>
+    public long Address { get; init; }
+
     public string Name { get; init; } = "";
     public float Health { get; init; }
     public float MaxHealth { get; init; }
@@ -57,8 +61,19 @@ public sealed class EspPlayer
     public Vec2 Head { get; init; }
     public Vec2 Root { get; init; }
 
+    /// <summary>World-space root position, used by the radar.</summary>
+    public Vec3 World { get; init; }
+
     public IReadOnlyList<(Vec2 From, Vec2 To)> Skeleton { get; init; } = [];
     public IReadOnlyList<List<Vec2>> PartHulls { get; init; } = [];
+}
+
+/// <summary>One matched BasePart from the optional object scan, projected to screen.</summary>
+public sealed class EspObject
+{
+    public string Name { get; init; } = "";
+    public float Distance { get; init; }
+    public Vec2 Screen { get; init; }
 }
 
 /// <summary>One frame of ESP data plus the view it was built with.</summary>
@@ -67,8 +82,13 @@ public sealed class EspFrame
     public static readonly EspFrame Empty = new();
 
     public IReadOnlyList<EspPlayer> Players { get; init; } = [];
+    public IReadOnlyList<EspObject> Objects { get; init; } = [];
     public Vec2 Viewport { get; init; }
     public Vec2 WindowOrigin { get; init; }
+
+    /// <summary>Camera root and yaw for the radar.</summary>
+    public Vec3 CameraPosition { get; init; }
+    public float CameraYaw { get; init; }
 
     /// <summary>The aimbot's FOV circle, in client pixels, or 0 to draw none.</summary>
     public float AimFovRadius { get; init; }
@@ -84,7 +104,9 @@ public sealed record AimOptions(
     float FovRadius = 150f,
     bool UseFov = true,
     bool Prediction = false,
-    float PredictionFactor = 1f);
+    float PredictionFactor = 1f,
+    IReadOnlyList<string>? IgnoreNames = null,
+    float MaxDistance = 0f);
 
 /// <summary>
 /// A chosen target: which player it belongs to, the part's primitive (so the

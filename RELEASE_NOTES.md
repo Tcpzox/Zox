@@ -9,6 +9,93 @@ Not affiliated with Roblox Corporation.
 ---
 
 
+## 0.1.15 - Unfair batch: triggerbot, ESP extras, network controls, presets and Quick Launch
+
+Everything saves immediately and reads live. Launch profiles, click teleport
+and an overlay HUD are not in this build.
+
+**Combat.**
+- **Triggerbot** (F2, hold or toggle): clicks the left mouse button when
+  another player is inside a small circle around the cursor. Reuses the
+  aimbot's external player read and projection, clicks through `SendInput`
+  with a 50-1000 ms cooldown (120 ms default) and a 0-100 px radius (6 px
+  default). Polls at 50 Hz when nobody is under the cursor so idle CPU stays
+  flat.
+- **Target filters**: comma-separated name fragments to ignore and a maximum
+  distance in studs, shared by the aimbot and triggerbot. Bound count and
+  token length are capped, and the parsed list is cached by the raw setting.
+- **Priority target**: the player list overlay marks one player; aimbot and
+  triggerbot prefer that player while they are visible and in range. Clears
+  when the player leaves or ESP turns off.
+
+**ESP.**
+- Tracer origin toggle: bottom or centre of the client.
+- Colour rule: accent, white, by health or by distance (unknown values fall
+  back to accent).
+- Corner **radar** with a 50-500 stud range (default 150), rotated by camera
+  yaw, dots clamped to the edge, same colour rule as the boxes.
+- **Object labels**: workspace parts matching a comma-separated name filter,
+  nearest 64 only. The tree walk runs at most every 1.5 s, stops at 700 nodes
+  and caches at most 400 candidates; an empty filter skips the walk entirely.
+- **Player list**: a clickable, no-activate panel beside the client showing
+  the 12 nearest players with distance and health. Clicking a row sets the
+  priority target; clicking it again clears it. It shares the single ESP
+  frame, so it costs no extra memory reads.
+- Team check is not included - the active offset table has no reliable team
+  reference.
+
+**Network.**
+- **Character desync** now has a hotkey (F4 default) with hold/toggle mode.
+  With no key bound, armed means holding immediately, same as before.
+- **Fake lag**: delays every outbound Roblox UDP datagram by 50-500 ms
+  (default 150) through the same WinDivert engine and reinjects in order.
+  Hotkey F3, separate hold/toggle mode. Uses one 1024-slot ring over two
+  fixed unmanaged blocks (about 2 MiB) allocated on start and freed on stop;
+  no per-packet allocation while active. Both WinDivert features need an
+  elevated Zox and a running Roblox session.
+- **Server hop / rejoin**: the new **Launch** sidebar page lists a place's
+  public servers (ping, players, fps) from the public games API and opens the
+  chosen server through `roblox://experiences/start?...&gameInstanceId=...`.
+  No cookie or ticket is touched. Private-server links and codes are accepted
+  in favourites.
+- **Auto-rejoin**: follows the newest Roblox player log incrementally (one
+  small read every 1.5 s), detects a disconnect while Roblox is still open,
+  waits 1-30 s (default 3 s) and reopens the last good place + job through
+  the deep link, once per disconnect.
+
+**Utility.**
+- **Auto-AFK**: nudges the mouse two pixels and back every 30-3600 s
+  (default 300 s) while Roblox is the foreground window. No clicks and no
+  memory access. If Roblox is not focused when the interval expires it waits
+  and nudges on the first focused tick.
+- **Quick Launch**: pinned favourites in
+  `%LOCALAPPDATA%\Zox\launch\favourites.json` (place ID, game link, or
+  private-server link + code), a current-session card with Rejoin, and the
+  server browser.
+- **Unfair presets**: save the current Unfair switches under a name and
+  optionally bind it to a place ID or game link; auto-apply applies that
+  preset once when the log reports the bound place joined. The preset stores
+  an explicit whitelist of Unfair settings only
+  (`%LOCALAPPDATA%\Zox\unfair-presets.json`).
+- **Per-feature hotkeys and conflict check**: bind a key to flip ESP, FOV,
+  Fullbright, Noclip, Fly, Walk speed, Jump power, Infinite jump or Hitbox
+  expander while Roblox is focused. One `HotkeyCatalog` registry backs the
+  rows, the poller and the conflict check on the Unfair page, which reports
+  duplicate bindings and keys Roblox games commonly use (WASD, Space, Shift,
+  Ctrl, Tab, E/Q/R/F/G, V/B/C/M and the mouse buttons). No optional keys are
+  bound by default.
+
+**Memory.** New background threads park at 250-500 ms when idle, the
+triggerbot throttles empty polls to 50 Hz, the ESP object scan is cached and
+bounded, and the shared ESP frame feeds both overlay windows. Character
+desync and fake lag share one WinDivert handle.
+
+**Verification.** 1167 tests (1157 pass, 10 live skipped), `UiSmoke` and
+`NavProbe` pass. Live desync and fake lag need an elevated Zox with Roblox
+running and were not exercised here.
+
+---
+
 ## 0.1.14 - Device tab folded into diagnostics, lighter background use
 
 **Device tab removed.** The device report (Windows, CPU, RAM, GPU, Roblox

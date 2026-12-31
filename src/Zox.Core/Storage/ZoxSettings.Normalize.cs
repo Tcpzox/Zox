@@ -104,6 +104,12 @@ public sealed partial class ZoxSettings
         if (KeyMacroVirtualKey is < 1 or > 0xFF)
             KeyMacroVirtualKey = Input.KeyMacro.DefaultKey;
 
+        // 0 is a deliberate "no hotkey" for the item desync; anything outside
+        // the byte range is a bad file and falls back to F5.
+        if (ItemDesyncHotkey is < 0 or > 0xFF)
+            ItemDesyncHotkey = Input.ItemDesync.DefaultHotkey;
+        ItemDesyncSlot = Input.ItemDesync.ClampSlot(ItemDesyncSlot);
+
         if (FreezeHotkey is < 0 or > 0xFF)
             FreezeHotkey = 0x78;
         if (PanicHotkey is < 0 or > 0xFF)
@@ -132,6 +138,52 @@ public sealed partial class ZoxSettings
 
         EspMaxDistance = Math.Clamp(EspMaxDistance, 50, 5000);
         EspFps = Math.Clamp(EspFps, 5, 144);
+        EspRadarRange = Cheats.EspRadar.ClampRange(EspRadarRange);
+        EspColorRule = Cheats.EspColorRules.Normalize(EspColorRule);
+        EspObjectMaxDistance = Math.Clamp(EspObjectMaxDistance, 50, 5000);
+        EspObjectFilter = (EspObjectFilter ?? "").Trim();
+        if (EspObjectFilter.Length > 256)
+            EspObjectFilter = EspObjectFilter[..256];
+
+        // Optional feature toggle hotkeys: 0 means unbound; anything outside a
+        // virtual-key byte is a bad file and disables the binding.
+        EspHotkey = NormalizeOptionalHotkey(EspHotkey);
+        FovHotkey = NormalizeOptionalHotkey(FovHotkey);
+        NoclipHotkey = NormalizeOptionalHotkey(NoclipHotkey);
+        FlyHotkey = NormalizeOptionalHotkey(FlyHotkey);
+        WalkSpeedHotkey = NormalizeOptionalHotkey(WalkSpeedHotkey);
+        JumpPowerHotkey = NormalizeOptionalHotkey(JumpPowerHotkey);
+        FullbrightHotkey = NormalizeOptionalHotkey(FullbrightHotkey);
+        HitboxHotkey = NormalizeOptionalHotkey(HitboxHotkey);
+        InfJumpHotkey = NormalizeOptionalHotkey(InfJumpHotkey);
+
+        // Target filters.
+        TargetIgnoreNames = (TargetIgnoreNames ?? "").Trim();
+        if (TargetIgnoreNames.Length > 256)
+            TargetIgnoreNames = TargetIgnoreNames[..256];
+        TargetMaxDistance = Math.Clamp(TargetMaxDistance, 0, 5000);
+
+        // Triggerbot.
+        if (TriggerbotHotkey is < 0 or > 0xFF)
+            TriggerbotHotkey = Cheats.Triggerbot.DefaultHotkey;
+        TriggerbotMode = Input.HotkeyModes.Normalize(TriggerbotMode);
+        TriggerbotPart = Cheats.AimParts.IsKnown(TriggerbotPart)
+            ? TriggerbotPart
+            : Cheats.AimParts.DefaultLabel;
+        TriggerbotRadius = Cheats.Triggerbot.ClampRadius(TriggerbotRadius);
+        TriggerbotCooldownMs = Cheats.Triggerbot.ClampCooldownMs(TriggerbotCooldownMs);
+
+        // Character desync hotkey / fake lag.
+        if (CharacterDesyncHotkey is < 0 or > 0xFF)
+            CharacterDesyncHotkey = 0x73;
+        CharacterDesyncMode = Input.HotkeyModes.Normalize(CharacterDesyncMode);
+        if (FakeLagHotkey is < 0 or > 0xFF)
+            FakeLagHotkey = Zox.Core.Network.FakeLag.DefaultHotkey;
+        FakeLagMode = Input.HotkeyModes.Normalize(FakeLagMode);
+        FakeLagDelayMs = Zox.Core.Network.FakeLag.ClampDelayMs(FakeLagDelayMs);
+
+        AutoAfkIntervalSeconds = Math.Clamp(AutoAfkIntervalSeconds, 30, 3600);
+        AutoRejoinDelaySeconds = Math.Clamp(AutoRejoinDelaySeconds, 1, 30);
 
         if (!float.IsFinite(FovDegrees))
             FovDegrees = 90f;
@@ -154,10 +206,17 @@ public sealed partial class ZoxSettings
         OffsetTableClientVersion ??= "";
         CommunityBoardUrl = Community.CommunityClient.NormalizeBaseUrl(CommunityBoardUrl);
         CommunityAdminKey = (CommunityAdminKey ?? "").Trim();
+        MultiLaunchDelaySeconds = Math.Clamp(MultiLaunchDelaySeconds, 0, 60);
+        MultiLastTarget = (MultiLastTarget ?? "").Trim();
+        MultiLastJobId = (MultiLastJobId ?? "").Trim();
+        MultiRamTargetMb = Math.Clamp(MultiRamTargetMb, 0, 4096);
         // StreamMode is a simple bool with no normalization needed.
     }
 
-    /// <summary>Digits only, at most 32 — a Discord application id, or nothing.</summary>
+    private static int NormalizeOptionalHotkey(int key) =>
+        key is >= 0 and <= 0xFF ? key : 0;
+
+    /// <summary>Digits only, at most 32 - a Discord application id, or nothing.</summary>
     private static string NormalizeClientId(string? value)
     {
         string id = value ?? "";

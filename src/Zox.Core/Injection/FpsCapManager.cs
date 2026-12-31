@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO;
+using System.Text;
 using System.Text.RegularExpressions;
 using Zox.Core.Logging;
 using Zox.Core.Storage;
@@ -28,6 +29,10 @@ public static class FpsCapManager
     private static volatile int _currentCap = 0;
     private static bool _started;
     private static EventSink? _log;
+    private static string? _pathOverride;
+
+    /// <summary>Test-only: point reads and writes at a scratch file.</summary>
+    internal static void SetPathForTests(string? path) => _pathOverride = path;
 
     /// <summary>Current cap value (0 = uncapped/not set).</summary>
     public static int CurrentCap => _currentCap;
@@ -50,6 +55,9 @@ public static class FpsCapManager
     {
         get
         {
+            if (_pathOverride is not null)
+                return _pathOverride;
+
             string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             return Path.Combine(localAppData, "Roblox", "GlobalBasicSettings_13.xml");
         }
@@ -117,29 +125,11 @@ public static class FpsCapManager
                 string xml;
                 if (File.Exists(path))
                 {
-                    // Update existing file
-                    string text = File.ReadAllText(path);
-                    var match = CapRegex.Match(text);
-                    if (match.Success)
+                    xml = ApplyCap(File.ReadAllText(path), cap);
+                    if (xml is null)
                     {
-                        xml = CapRegex.Replace(text, $"<int name=\"FramerateCap\"> {cap} </int>");
-                    }
-                    else
-                    {
-                        // No existing cap entry — insert BEFORE the closing
-                        // tag. The old fallback appended after </settings>,
-                        // which produces a second root element: not XML, and
-                        // silently ignored by Roblox. Refuse instead.
-                        int close = text.LastIndexOf("</settings>",
-                            StringComparison.OrdinalIgnoreCase);
-                        if (close < 0)
-                        {
-                            _log?.Error("FPS cap write failed: settings XML has no </settings> tag");
-                            return false;
-                        }
-                        xml = text[..close]
-                              + $"  <int name=\"FramerateCap\"> {cap} </int>\n"
-                              + text[close..];
+                        _log?.Error("FPS cap write failed: settings XML has no </settings> tag");
+                        return false;
                     }
                 }
                 else
@@ -151,10 +141,39 @@ public static class FpsCapManager
                           "</settings>";
                 }
 
-                // Atomic write
+                // Atomic write. Roblox (and crash recovery after it) can leave
+                // GlobalBasicSettings_13.xml with the ReadOnly attribute set;
+                // File.Move then throws UnauthorizedAccessException even though
+                // the folder and the temp file are fully writable. Clear the
+                // attribute on both sides of the swap, and drop a stale .tmp
+                // left behind by an earlier failed write.
                 string tmp = path + ".tmp";
+                ClearReadOnly(tmp);
+                if (File.Exists(tmp))
+                    File.Delete(tmp);
                 File.WriteAllText(tmp, xml);
-                File.Move(tmp, path, overwrite: true);
+
+                // Retry the swap briefly: Roblox rewrites this file itself and
+                // can hold it for a few milliseconds at a time.
+                Exception? last = null;
+                for (int attempt = 0; attempt < 4; attempt++)
+                {
+                    try
+                    {
+                        ClearReadOnly(path);
+                        File.Move(tmp, path, overwrite: true);
+                        last = null;
+                        break;
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        last = ex;
+                        Thread.Sleep(60);
+                    }
+                }
+
+                if (last is not null)
+                    throw last;
 
                 _currentCap = cap;
                 _lastWriteUtc = File.GetLastWriteTimeUtc(path);
@@ -167,6 +186,50 @@ public static class FpsCapManager
                 return false;
             }
         }
+    }
+
+    /// <summary>
+    /// Put <paramref name="cap"/> into the settings XML. Keeps one entry when
+    /// the file already has duplicates (older builds could add a second one),
+    /// replaces every existing value, and inserts before &lt;/settings&gt; when
+    /// none exists. Returns null when the XML has no closing settings tag.
+    /// </summary>
+    internal static string? ApplyCap(string text, int cap)
+    {
+        var matches = CapRegex.Matches(text);
+        if (matches.Count > 0)
+        {
+            var builder = new StringBuilder(text.Length + 8);
+            int last = 0;
+            for (int index = 0; index < matches.Count; index++)
+            {
+                Match match = matches[index];
+                builder.Append(text, last, match.Index - last);
+                if (index == 0)
+                    builder.Append($"<int name=\"FramerateCap\"> {cap} </int>");
+                last = match.Index + match.Length;
+            }
+            builder.Append(text, last, text.Length - last);
+            return builder.ToString();
+        }
+
+        int close = text.LastIndexOf("</settings>", StringComparison.OrdinalIgnoreCase);
+        if (close < 0)
+            return null;
+
+        return text[..close]
+               + $"  <int name=\"FramerateCap\"> {cap} </int>\n"
+               + text[close..];
+    }
+
+    private static void ClearReadOnly(string path)
+    {
+        if (!File.Exists(path))
+            return;
+
+        FileAttributes attributes = File.GetAttributes(path);
+        if ((attributes & FileAttributes.ReadOnly) != 0)
+            File.SetAttributes(path, attributes & ~FileAttributes.ReadOnly);
     }
 
     /// <summary>Apply the user's FPS cap setting if enabled.</summary>

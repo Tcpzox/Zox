@@ -33,6 +33,11 @@ public sealed partial class GameSession : IDisposable
             };
 
         Vec3 cameraPosition = CameraPosition;
+        var cameraAngles = GameMath.MatrixAngles(CameraRotation);
+        float cameraYaw = float.IsFinite(cameraAngles.Yaw) ? cameraAngles.Yaw : 0f;
+        var objects = options.Objects
+            ? ReadObjects(options, view, viewport, cameraPosition)
+            : [];
         var output = new List<EspPlayer>(players.Count);
 
         foreach (var player in players)
@@ -159,7 +164,9 @@ public sealed partial class GameSession : IDisposable
 
             output.Add(new EspPlayer
             {
+                Address = player.Address,
                 Name = player.Name,
+                World = player.Root,
                 Health = player.Health,
                 MaxHealth = player.MaxHealth,
                 Distance = distance,
@@ -179,8 +186,11 @@ public sealed partial class GameSession : IDisposable
         return new EspFrame
         {
             Players = output,
+            Objects = objects,
             Viewport = viewport,
             WindowOrigin = windowOrigin,
+            CameraPosition = cameraPosition,
+            CameraYaw = cameraYaw,
             AimFovRadius = options.ShowAimFov ? options.AimFovRadius : 0f,
             Options = options,
         };

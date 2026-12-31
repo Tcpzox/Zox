@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
@@ -233,6 +234,97 @@ public static class Motion
                 EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
             });
     }
+
+    /// <summary>
+    /// Open or close a sidebar category panel with a height + fade slide.
+    ///
+    /// Animates MaxHeight between zero and the panel's measured content height
+    /// rather than Height, so the list keeps its natural size after the motion
+    /// and never clips its last item at fractional DPI. The animation clock is
+    /// detached and MaxHeight returned to infinity on completion: leaving
+    /// MaxHeight on a value would freeze the group at that height when its
+    /// content changes.
+    ///
+    /// Rapid clicks replace the clock; a generation token makes the stale
+    /// Completed callback a no-op instead of collapsing the panel the newest
+    /// click just opened. Off-screen or with animations disabled, the state is
+    /// applied synchronously.
+    /// </summary>
+    public static void Accordion(FrameworkElement element, bool open)
+    {
+        ArgumentNullException.ThrowIfNull(element);
+
+        var token = new object();
+        AccordionTokens.AddOrUpdate(element, token);
+
+        element.BeginAnimation(FrameworkElement.MaxHeightProperty, null);
+        element.BeginAnimation(UIElement.OpacityProperty, null);
+        element.MaxHeight = double.PositiveInfinity;
+        element.Opacity = 1;
+
+        bool animate = Enabled && Window.GetWindow(element) is { IsVisible: true };
+        if (!animate)
+        {
+            element.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+            element.ClipToBounds = false;
+            return;
+        }
+
+        if (open)
+            element.Visibility = Visibility.Visible;
+
+        double width = element.ActualWidth > 0 ? element.ActualWidth : 218;
+        double target;
+        if (open)
+        {
+            element.Measure(new Size(width, double.PositiveInfinity));
+            target = element.DesiredSize.Height;
+        }
+        else
+        {
+            target = element.ActualHeight > 0 ? element.ActualHeight : element.DesiredSize.Height;
+        }
+
+        if (double.IsNaN(target) || target <= 0)
+        {
+            element.MaxHeight = double.PositiveInfinity;
+            element.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+            element.ClipToBounds = false;
+            return;
+        }
+
+        var duration = TimeSpan.FromMilliseconds(
+            Math.Clamp(App.Settings.AnimationDurationMs * 0.34, 90, 240));
+        var ease = new CubicEase { EasingMode = open ? EasingMode.EaseOut : EasingMode.EaseIn };
+
+        element.ClipToBounds = true;
+        element.MaxHeight = open ? 0 : target;
+        element.Opacity = open ? 0 : 1;
+
+        var height = new DoubleAnimation(
+            open ? 0 : target, open ? target : 0, duration) { EasingFunction = ease };
+        var fade = new DoubleAnimation(open ? 0 : 1, open ? 1 : 0, duration) { EasingFunction = ease };
+
+        height.Completed += (_, _) =>
+        {
+            if (!AccordionTokens.TryGetValue(element, out object? current) ||
+                !ReferenceEquals(current, token))
+                return;
+
+            element.BeginAnimation(FrameworkElement.MaxHeightProperty, null);
+            element.BeginAnimation(UIElement.OpacityProperty, null);
+            element.MaxHeight = double.PositiveInfinity;
+            element.Opacity = 1;
+            element.ClipToBounds = false;
+            if (!open)
+                element.Visibility = Visibility.Collapsed;
+        };
+
+        element.BeginAnimation(FrameworkElement.MaxHeightProperty, height);
+        element.BeginAnimation(UIElement.OpacityProperty, fade);
+    }
+
+    private static readonly ConditionalWeakTable<FrameworkElement, object> AccordionTokens = new();
 
     /// <summary>
     /// Play a staggered cascade down a list, in order. Each element is delayed

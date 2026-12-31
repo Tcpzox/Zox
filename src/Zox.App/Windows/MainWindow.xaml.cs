@@ -18,33 +18,11 @@ using Zox.Core.Storage;
 namespace Zox.App.Windows;
 
 /// <summary>
-/// Main shell (Phase 6): NavigationView sidebar + titlebar + bottom action
-/// bar, hosting pages in a Frame.
-///
-/// Navigation is driven from code-behind rather than NavigationView's
-/// TargetPageType, because four of the five pages are placeholders that all
-/// resolve to <see cref="PlaceholderPage"/> — the tag decides what the
-/// placeholder calls itself.
-///
-/// That decision dictates the wiring. WPF-UI 3.0.5's
-/// <c>NavigationViewItem.OnClick</c> bails out before doing anything unless
-/// <c>TargetPageType</c> is set:
-///
-/// <code>
-/// protected override void OnClick()
-/// {
-///     if (TargetPageType is not null)
-///         navigationView.OnNavigationViewItemClick(this);
-///     base.OnClick();
-/// }
-/// </code>
-///
-/// So tag-only items swallow every click — they never activate and never
-/// navigate. Worse, <c>SelectionChanged</c> is raised from exactly one place,
-/// inside WPF-UI's own <c>NavigateInternal</c>, so with tag-only items that
-/// event can never fire either. Each item therefore gets its own
-/// <see cref="ButtonBase.Click"/> handler and <see cref="Navigate"/> is called
-/// directly.
+/// Main shell: a custom grouped sidebar (radio leaves + accordion category
+/// toggles), the titlebar, and the bottom command bar hosting pages in a
+/// Frame. Navigation is driven from code-behind so destination tags, active
+/// row state and category open state all share the same <see cref="GoToPage"/>
+/// path, whether the click came from a sidebar row, feature search, or the hub.
 /// </summary>
 public partial class MainWindow : FluentWindow
 {
@@ -80,6 +58,21 @@ public partial class MainWindow : FluentWindow
     /// machine, exactly like the hub's source picker.</summary>
     private readonly BootstrapperScanner _scanner = new();
 
+    // Sidebar index, built once in the constructor from the XAML controls.
+    // Leaf rows are RadioButtons keyed by destination tag; category toggles
+    // and their child panels are keyed by category name. At most one category
+    // is open at a time (accordion).
+    private readonly Dictionary<string, RadioButton> _navItems = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, ToggleButton> _navCategories = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, StackPanel> _navCategoryPanels = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _navTagCategory = new(StringComparer.Ordinal);
+
+    // Which sidebar category is meant to be open. Kept beside the controls so
+    // an animated open/close is not restarted every time a page inside the
+    // same category is clicked. null means every category is closed.
+    private string? _openCategory;
+    private bool _navCategoryInitialised;
+
     /// <summary>True while <see cref="LoadChannels"/> pushes items into the
     /// combo, so the population itself does not re-save the settings.</summary>
     private bool _suppressChannelEvents;
@@ -88,6 +81,7 @@ public partial class MainWindow : FluentWindow
     {
         InitializeComponent();
         Instance = this;
+        BuildNavIndex();
 
         // The manager shows the image at the user's chosen strength; a scrim in
         // the XAML keeps cards and text readable over it. Pure mode collapses
@@ -169,7 +163,6 @@ public partial class MainWindow : FluentWindow
         // and the overlay tint are. Nothing on top fills in a dark plate, so
         // the same base shows through the rail, the page and every card.
         ContentPanel.Background = Brushes.Transparent;
-        Nav.Background = Brushes.Transparent;
         RailSurface.Background = Brushes.Transparent;
     }
 
@@ -226,6 +219,8 @@ public partial class MainWindow : FluentWindow
         {
             // Pages
             new("Overview", "Status, quick actions and what Zox is doing", "Overview", Keywords: "home start dashboard status"),
+            new("Multi", "Multi-account launcher: save accounts and open them together", "Multi", Keywords: "accounts alts multi instance roblox cookies launch"),
+            new("Quick Launch", "Pinned places, public server browser and auto-rejoin", "Launch", Keywords: "quick launch favourites favorites pins server hop rejoin join code private server deep link"),
             new("Flag Manager", "Import, edit, inject and undo your flag list", "FastFlags", Keywords: "flags inject list undo import"),
             new("Fast Flags", "Local ClientAppSettings flags without injection", "FlagEditor", Keywords: "clientappsettings launch flags"),
             new("Offsets", "Update or dump the flag and struct offset tables", "Offsets", Keywords: "dump struct table"),
@@ -234,7 +229,7 @@ public partial class MainWindow : FluentWindow
             new("Community", "Shared flag lists and struct offsets", "Community", Keywords: "board posts share"),
             new("Listfix", "Clean and repair a flag list", "ListFix", Keywords: "list fix repair clean"),
             new("Tweaks", "Windows tweaks, one toggle each", "Tweaks", Keywords: "windows performance privacy"),
-            new("Unfair", "Movement, aimbot, ESP, freeze, noclip and network tools", "Unfair", Keywords: "cheats aimbot esp noclip freeze snap tap"),
+            new("Unfair", "Movement, aimbot, ESP, freeze, noclip and network tools", "Unfair", Keywords: "cheats aimbot esp noclip freeze snap tap desync"),
             new("Logs", "Logs, support bundle and the device report", "Logs", Keywords: "errors diagnostics device report bundle support"),
             new("Test", "Health check, live write method test and injection doctor", "Test", Keywords: "health doctor diagnostics method test working"),
             new("Updates", "Check for and install Zox updates", "Updates", Keywords: "update version github"),
@@ -296,6 +291,7 @@ public partial class MainWindow : FluentWindow
             new("Snap Tap", "Priority key groups", "Unfair", "Snap Tap", Keywords: "movement keys"),
             new("Auto clicker", "Automatic clicking with a hotkey", "Unfair", "Auto clicker", Keywords: "clicker cps"),
             new("Key macro", "Record and replay keys", "Unfair", "Key macro", Keywords: "macro keys"),
+            new("Item desync", "Hold the hotkey to swap the hotbar slot and desync the held item", "Unfair", "Item desync", Keywords: "desync item hotbar slot swap macro"),
             new("Noclip", "Walk through walls", "Unfair", "Noclip", Keywords: "cheat noclip"),
             new("Freeze Roblox", "Pause the Roblox process", "Unfair", "Freeze Roblox", Keywords: "freeze cheat"),
             new("Aimbot", "Aim assist with hotkey and smoothing", "Unfair", "Aimbot", Keywords: "cheat aim"),
@@ -304,6 +300,15 @@ public partial class MainWindow : FluentWindow
             new("Walk speed", "Change walk speed", "Unfair", "Walk speed", Keywords: "movement speed"),
             new("Jump power", "Change jump strength", "Unfair", "Jump power", Keywords: "movement jump"),
             new("Lag switch", "Burst firewall block for Roblox", "Unfair", "Lag switch", Keywords: "network lag firewall"),
+            new("Character desync", "Hold your server position while moving locally", "Unfair", "Character desync", Keywords: "desync server position hold outbound network windivert hotkey"),
+            new("Fake lag", "Delay outbound packets by 50-500 ms while active", "Unfair", "Fake lag", Keywords: "fake lag ping spike delay network windivert"),
+            new("Triggerbot", "Click when another player is under the crosshair", "Unfair", "Triggerbot", Keywords: "triggerbot auto fire click aim crosshair combat"),
+            new("ESP extras", "Object labels, radar, player list, tracer origin and colour rule", "Unfair", "Player list overlay", Keywords: "esp objects radar player list colour color rule tracers"),
+            new("Auto-AFK", "Nudge the mouse every few minutes while Roblox is focused", "Unfair", "Auto-AFK", Keywords: "afk idle kick nudge mouse"),
+            new("Hotkeys", "All feature hotkeys in one list with conflict warnings", "Unfair", "Hotkeys", Keywords: "hotkey keybind conflict bind key list"),
+            new("Unfair presets", "Save Unfair settings and auto-apply them per place", "Unfair", "Unfair presets", Keywords: "preset unfair per place auto apply"),
+            new("Auto-rejoin", "Reopen the last place when Roblox disconnects", "Launch", "Auto-rejoin", Keywords: "rejoin disconnect auto launch"),
+            new("Server browser", "Fetch public servers and join one", "Launch", "Server hop", Keywords: "server hop browser join job id ping"),
             new("Flags without memory", "Write flags via client settings instead", "Unfair", "Flags without memory", Keywords: "launch flags"),
 
             // Offsets page actions
@@ -484,47 +489,23 @@ public partial class MainWindow : FluentWindow
         // shell sits on two square feet next to a seamless content panel.
         DwmCorner.SetRound(new WindowInteropHelper(this).Handle);
 
-        // Every sidebar entry drives navigation itself — see the class remarks
-        // for why SelectionChanged is unusable here. Items without a tag are
-        // not destinations and get no handler.
-        foreach (var entry in Nav.MenuItems)
-        {
-            if (entry is not NavigationViewItem item)
-                continue;                       // NavigationViewItemHeader
-
-            if (item.TargetPageTag is not { } tag)
-                continue;
-
-            item.Click += (_, _) => GoToPage(tag);
-        }
-
-        RoundNavItemFills();
-
-        // The rail builds itself item by item. Animating the whole Nav instead
-        // read as one slow fade; a 22ms cascade on the rows makes the sidebar
-        // feel assembled rather than switched on, and leaves the page's own
-        // entrance as the only large fade on screen.
-        var navRows = Nav.MenuItems
-            .OfType<NavigationViewItem>()
-            .Cast<FrameworkElement?>()
+        // The rail builds itself row by row (pinned items + category headers).
+        // A short cascade makes the sidebar feel assembled rather than switched
+        // on and leaves the page's entrance as the only large fade on screen.
+        var navRows = SidebarNav.Children
+            .OfType<FrameworkElement>()
             .ToList();
         Motion.EnterStaggered(navRows, firstDelayMs: 40, stepMs: 22, rise: 6);
 
-        // Land on the first page (Overview) — unless the hub already asked for
-        // a specific page before we finished loading.
-        var first = Nav.MenuItems
-            .OfType<NavigationViewItem>()
-            .FirstOrDefault(i => i.TargetPageTag is not null);
-
         // First run lands on Test so the health-check banner is the first thing
-        // seen; after that the landing page is the first sidebar entry.
+        // seen; after that the landing page is Overview. If the hub already
+        // asked for a page, GoToPage has opened its category and set its row.
         string landingChoice = App.Settings.HealthCheckDone ? "Overview" : "Test";
-        var landingItem = Nav.MenuItems.OfType<NavigationViewItem>()
-            .FirstOrDefault(i => i.TargetPageTag == landingChoice) ?? first;
-        if (_currentTag.Length == 0 && landingItem?.TargetPageTag is { } landing)
+        if (_currentTag.Length == 0 && _navItems.ContainsKey(landingChoice))
         {
-            landingItem.IsActive = true;
-            Navigate(landing);
+            SetOpenCategory(_navTagCategory.TryGetValue(landingChoice, out string? category) ? category : null);
+            SetActiveNav(landingChoice);
+            Navigate(landingChoice);
         }
         // The channel picker is the real installs on this machine, not a
         // hardcoded "Roblox" — same pattern as the hub's source picker.
@@ -544,16 +525,81 @@ public partial class MainWindow : FluentWindow
         // when the new page has been painted.
         _navWatch.Restart();
 
-        // Exactly one entry wears the active highlight. WPF-UI normally does
-        // this inside NavigateInternal, which tag-only items never reach.
-        foreach (var entry in Nav.MenuItems)
-        {
-            if (entry is NavigationViewItem item)
-                item.IsActive = item.TargetPageTag == tag;
-        }
+        SetActiveNav(tag);
+        if (_navTagCategory.TryGetValue(tag, out string? category))
+            SetOpenCategory(category);
 
         Navigate(tag);
         App.Log.Info($"main: nav -> {tag}");
+    }
+
+    // ------------------------------------------------------------ sidebar
+
+    private void BuildNavIndex()
+    {
+        foreach (var child in SidebarNav.Children)
+        {
+            if (child is RadioButton { Tag: string tag } item && tag.Length > 0)
+                _navItems[tag] = item;
+        }
+        RegisterNavCategory("Flags", CategoryFlags, GroupFlags);
+        RegisterNavCategory("Tools", CategoryTools, GroupTools);
+        RegisterNavCategory("System", CategorySystem, GroupSystem);
+    }
+
+    private void RegisterNavCategory(string name, ToggleButton header, StackPanel panel)
+    {
+        _navCategories[name] = header;
+        _navCategoryPanels[name] = panel;
+        foreach (var child in panel.Children.OfType<RadioButton>())
+        {
+            if (child.Tag is not string tag || tag.Length == 0)
+                continue;
+            _navItems[tag] = child;
+            _navTagCategory[tag] = name;
+        }
+    }
+
+    private void OnNavItemClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is RadioButton { Tag: string tag } && tag.Length > 0)
+            GoToPage(tag);
+    }
+
+    /// <summary>
+    /// Accordion category header: opening one category closes all the others;
+    /// clicking the open category closes it too.
+    /// </summary>
+    private void OnNavCategoryClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not ToggleButton { Tag: string name } header)
+            return;
+        SetOpenCategory(header.IsChecked == true ? name : null);
+    }
+
+    private void SetOpenCategory(string? openName)
+    {
+        // Navigating between pages in the same category must not replay the
+        // open motion: the accordion only moves when the open category changes.
+        if (_navCategoryInitialised &&
+            string.Equals(_openCategory, openName, StringComparison.Ordinal))
+            return;
+
+        _navCategoryInitialised = true;
+        _openCategory = openName;
+
+        foreach (var (name, header) in _navCategories)
+            header.IsChecked = string.Equals(name, openName, StringComparison.Ordinal);
+        foreach (var (name, panel) in _navCategoryPanels)
+        {
+            Motion.Accordion(panel, string.Equals(name, openName, StringComparison.Ordinal));
+        }
+    }
+
+    private void SetActiveNav(string tag)
+    {
+        foreach (var (name, item) in _navItems)
+            item.IsChecked = string.Equals(name, tag, StringComparison.Ordinal);
     }
 
     /// <summary>Click-to-paint stopwatch for the page swap.</summary>
@@ -575,6 +621,8 @@ public partial class MainWindow : FluentWindow
         _pendingPage = tag switch
         {
             "Overview" => PageUri("OverviewPage"),
+            "Multi" => PageUri("MultiPage"),
+            "Launch" => PageUri("QuickLaunchPage"),
             "FastFlags" => PageUri("FastFlagsPage"),
             "Blacklist" => PageUri("BlacklistPage"),
             "Updates" => PageUri("UpdatePage"),
@@ -1054,59 +1102,6 @@ public partial class MainWindow : FluentWindow
         var compact = new CompactWindow();
         compact.Show();
         Close();
-    }
-
-    // --------------------------------------------------------- sidebar fill
-
-    /// <summary>
-    /// Round the hover and selection fills in the rail.
-    ///
-    /// WPF-UI 3.0.5 draws both with a Border named "MainBorder" inside
-    /// NavigationViewItem's template, with a square CornerRadius taken from a
-    /// StaticResource. StaticResource resolves inside the template's OWN
-    /// dictionary before anything this window declares, so overriding
-    /// ControlCornerRadius app-wide changes nothing — measured: the band stayed
-    /// exactly 12..207 on every row. The only handle that works is the border
-    /// itself, addressed by the name its template gives it rather than by
-    /// guessing at shapes.
-    ///
-    /// A local value outranks a template trigger, so this survives an item
-    /// going active, inactive and hovered afterwards.
-    /// </summary>
-    private void RoundNavItemFills()
-    {
-        foreach (var entry in Nav.MenuItems)
-        {
-            if (entry is not NavigationViewItem item)
-                continue;
-
-            // Hooked, not just applied once: an entry realized later (pane
-            // rebuild, theme reload) gets the same treatment.
-            item.Loaded += (_, _) => RoundItemFill(item);
-            RoundItemFill(item);
-        }
-    }
-
-    private static void RoundItemFill(NavigationViewItem item)
-    {
-        if (FindByName(item, "MainBorder") is Border border)
-            border.CornerRadius = new CornerRadius(6);
-    }
-
-    /// <summary>Depth-first search for a named element in the visual tree.</summary>
-    private static DependencyObject? FindByName(DependencyObject root, string name)
-    {
-        if (root is FrameworkElement { Name: var n } fe && n == name)
-            return fe;
-
-        int count = VisualTreeHelper.GetChildrenCount(root);
-        for (int i = 0; i < count; i++)
-        {
-            if (FindByName(VisualTreeHelper.GetChild(root, i), name) is { } hit)
-                return hit;
-        }
-
-        return null;
     }
 
     // ------------------------------------------------------------ chrome
